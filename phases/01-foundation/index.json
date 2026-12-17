@@ -10,11 +10,37 @@
       "requirements": [
         "P01",
         "P02",
+        "P05",
         "P14"
       ]
     },
     {
       "step": 1,
+      "name": "design-foundation",
+      "status": "pending",
+      "requirements": [
+        "P01",
+        "P02",
+        "P06",
+        "P12",
+        "P14"
+      ]
+    },
+    {
+      "step": 2,
+      "name": "storage-contracts",
+      "status": "pending",
+      "requirements": [
+        "P01",
+        "P02",
+        "P05",
+        "P14",
+        "P17",
+        "P19"
+      ]
+    },
+    {
+      "step": 3,
       "name": "access-boundaries",
       "status": "pending",
       "requirements": [
@@ -25,24 +51,27 @@
       ]
     },
     {
-      "step": 2,
+      "step": 4,
       "name": "jira-evidence",
       "status": "pending",
       "requirements": [
         "P02",
-        "P14"
+        "P05",
+        "P14",
+        "P19"
       ]
     },
     {
-      "step": 3,
+      "step": 5,
       "name": "safety-engine",
       "status": "pending",
       "requirements": [
+        "P05",
         "P16"
       ]
     },
     {
-      "step": 4,
+      "step": 6,
       "name": "usage-budget",
       "status": "pending",
       "requirements": [
@@ -51,10 +80,23 @@
       ]
     },
     {
-      "step": 5,
+      "step": 7,
       "name": "shared-analysis",
       "status": "pending",
       "requirements": [
+        "P14",
+        "P16",
+        "P17",
+        "P19"
+      ]
+    },
+    {
+      "step": 8,
+      "name": "run-engine",
+      "status": "pending",
+      "requirements": [
+        "P04",
+        "P07",
         "P16",
         "P17",
         "P19"

@@ -7,7 +7,7 @@
 | [공식 제품 명세](docs/SPEC.md) | P01–P19별 동작·인수 기준과 기술·디자인 계약의 출발점 |
 | [전체 제품 PRD](docs/PRD.md) | Codegeist 전체 개발 목표와 사용자 여정, 기능 P01–P19, 데이터와 권한 경계 |
 | [Codegeist MVP PRD](docs/MVP_PRD.md) | 첫 통합 검증 M01–M10과 보너스 B01 |
-| [전체 실행 계획](docs/DELIVERY.md) | 단계별 인수 기준과 제출 전 검증 |
+| [전체 실행 계획](docs/DELIVERY.md) | 7개 단계·41개 작업의 인수 기준과 제출 전 검증 |
 | [기존 v0.2 기획안](PRODUCT_PLAN.md) | 기존 자산 및 프로젝트 분석 기능의 상세 참고 자료 |
 
 [v0.2 클릭형 와이어프레임](wireframes/index.html) · [화면별 UX와 체험 순서](docs/WIREFRAMES.md) · [대회 제출 체크리스트](docs/CODEGEIST.md)
@@ -46,6 +46,6 @@ python scripts/execute.py 01-foundation --agent claude
 
 ## 검증 범위
 
-npm run check는 Forge 도구 버전 고정 확인, TypeScript 타입 검사와 빌드, 프로젝트 설정 테스트, 하네스 회귀 테스트를 실행한다. Forge CLI 16.2.0의 자체 shrinkwrap이 두 패키지의 구버전을 다시 설치하므로 postinstall에서 lockfile로 검증된 최상위 패치 버전을 해당 CLI 내부에 반영한다. npm audit에는 이전 버전이 계속 표시될 수 있다. CLI 업데이트 시 고정 필요성을 재검토한다.
+npm run check는 Forge 도구 버전 고정 확인, TypeScript 타입 검사와 빌드, 프로젝트 설정과 명세·개발 계획 정합성 테스트, 하네스 회귀 테스트를 실행한다. Forge CLI 16.2.0의 자체 shrinkwrap이 두 패키지의 구버전을 다시 설치하므로 postinstall에서 lockfile로 검증된 최상위 패치 버전을 해당 CLI 내부에 반영한다. npm audit에는 이전 버전이 계속 표시될 수 있다. CLI 업데이트 시 고정 필요성을 재검토한다.
 
-현재 실제 Jira 사이트 연결, Forge 앱 등록·배포 및 유료 모델 호출은 포함하지 않는다. 전체 제품의 첫 검증은 실제 Forge 사이트에서 세 화면의 진입점과 Jira 이슈 읽기, 모델 접근을 확인하는 것이다.
+현재 실제 Jira 사이트 연결, Forge 앱 등록·배포 및 유료 모델 호출은 포함하지 않는다. 첫 통합은 실제 Forge 사이트의 전역·프로젝트·이슈 3개 진입점에서 Jira 읽기와 팀 위임을 검증한다. 전체 회귀에는 프로젝트 설정 전용 진입점과 승인된 Jira 변경도 포함한다.

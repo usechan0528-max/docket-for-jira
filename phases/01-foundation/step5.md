@@ -1,12 +1,29 @@
-# shared-analysis · P16, P17, P19
+# safety-engine · P05, P16
 
 ## 준비
-AGENTS.md, docs/PRD.md의 P16, P17, P19, docs/DELIVERY.md와 직전 작업의 계약 및 테스트를 확인한다.
+
+- AGENTS.md, docs/PRD.md, docs/SPEC.md, docs/DELIVERY.md, docs/ARCHITECTURE.md, docs/ADR.md, phases/01-foundation/index.json을 확인한다.
+- 세부 계약은 docs/AGENT_ENGINE.md, docs/PERMISSIONS.md에서 확인한다. 시험 번호는 docs/MVP_PRD.md와 docs/ACCEPTANCE.md를 따른다.
+- 선행 작업 [jira-evidence](../01-foundation/step4.md)의 검증 요약을 확인한다. src/contracts.ts와 관련 테스트를 먼저 읽는다.
+- 연동할 선행 모듈 후보는 `src/domain/access`, `src/forge/storage`이다. 경로가 달라졌다면 인계된 실제 파일을 사용한다.
 
 ## 작업
-Jira 근거를 접근 범위별로 정규화하고 변경분과 관련 역할만 선별한다.
+
+큐 등록·실행·확정 전에 권한·기한·승인·중지 세대와 최초 업무 경로를 검사한다. 영역별 속도·동시성·변경량·알림 한도와 반복 결과 차단, 긴급 정지를 구현한다.
+
+구현 위치 예시 `src/domain/safety` · 인터페이스 예시 `checkExecution(rootTaskId, checkpoint, stopEpoch)`
+
+기존 계약을 우선 재사용하고 실제 산출물 경로를 인계한다.
 
 ## 인수 기준
-5개 역할과 규칙으로 판정할 수 있는 이슈 1,000건에서 이슈별 전처리 1회, 모델 호출 0회다. 한 건 수정 시 한 건만 재처리하고 권한 회수 시 파생 결과도 숨긴다.
+자기 호출·순환 위임·앱 이벤트 재진입·재시도 폭주를 AI 없이 차단한다. 중지 후 늦은 응답과 재개 전 큐가 새 실행을 만들지 않는다.
 
-먼저 실패하는 테스트 또는 재현 절차를 작성한다. 자동 테스트에는 가짜 Jira·모델·시계를 사용하고 npm run check를 실행한다. 실제 설치·외부 호출은 별도 검증으로 구분한다. 검증 결과와 미확인 항목을 단계 요약에 기록한다.
+## 검증 절차
+
+먼저 실패하는 테스트 또는 재현 절차를 작성한다. 자동 테스트는 가짜 Jira·모델·시계를 사용한다. 실제 설치와 외부 호출 결과는 따로 기록한다.
+
+```sh
+npm run check
+```
+
+빌드·대상 역할·입력·예상값·실제값·미검증 항목을 남긴다. .claude/commands/harness.md에 따라 해당 작업의 결과만 기록한다.

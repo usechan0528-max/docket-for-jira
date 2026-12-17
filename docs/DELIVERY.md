@@ -10,11 +10,11 @@
 
 | 날짜 | 집중 작업 | 확인할 결과 |
 |---|---|---|
-| 12/18 | 01-foundation, 02-review 착수 | Forge 설치·모델 접근과 세 화면의 연결을 먼저 확인하고 권한·실행 통제·예산 예약·공통 분석을 검증 |
-| 12/19 | 02-review, 03-studio | 실제 Jira에서 첫 배포 검토를 완주하고 Guardian·Safety Center와 팀 구성·재배치 확인 |
+| 12/18 | 01-foundation, 02-review 착수 | Forge 설치·모델 접근과 네 진입점과 공통 저장 계약을 먼저 확인하고 권한·실행 통제·예산 예약·공통 분석을 검증 |
+| 12/19 | 02-review, 03-studio | 두 번째 환경까지 첫 배포 검토를 재현하고 Guardian·Safety Center와 팀 구성·재배치 확인 |
 | 12/20 | 04-workspace, 05-collaboration | 다중 프로젝트·개인 업무·권한별 실행과 대화·위임·보고 검증 |
-| 12/21 | 06-learning, 07-release 착수 | 스킬·지식·기억·코칭, 두 번째 환경 설치 및 영문 영상 리허설 |
-| 12/22 | 07-release 완료 목표 | 회귀 검증, 영문 안내와 영상, 22시 제출 목표. 공식 마감은 12/23 05시 |
+| 12/21 | 06-learning, 07-release 착수 | 스킬·지식·기억·코칭, Overview 연결과 네 진입점 UI 검수, 영문 영상 리허설 |
+| 12/22 | 07-release 완료 목표 | 전체 회귀, 선택적 Rovo 검증, 영문 안내와 영상, 22시 제출 목표. 공식 마감은 12/23 05시 |
 
 ## 판정 방법
 
@@ -25,40 +25,73 @@
 
 ## 선행 조건과 검증 기록
 
-7개 단계의 세부 작업 29개를 순서대로 진행한다. 첫 모델 실행 전에 P16·P17·P19를 연결한다. 02-review의 첫 통합은 Guardian을 끄고 검증한 뒤 같은 입력으로 감시를 켜서 비교한다. 이후 추가하는 모든 실행 경로는 공통 검사와 정산을 거친다.
+7개 단계의 세부 작업 41개를 순서대로 진행한다. 첫 모델 실행 전에 P16·P17·P19를 연결한다. 02-review의 첫 통합은 Guardian을 끄고 검증한 뒤 같은 입력으로 감시를 켜서 비교한다. 이후 추가하는 모든 실행 경로는 공통 검사와 정산을 거친다.
 
 회귀 기록에는 가짜 시계와 모델의 조건, 입력 건수, 재처리 건수, 역할별 호출 수, 규칙 차단 사유, Guardian 호출 수, 예약·정산·미확정 금액을 남긴다. 실제 청구액과 추정액을 분리한다. 한도 우회, 정지 후 신규 실행, 이중 정산, 권한 밖 캐시 노출이 하나라도 있으면 출시를 보류한다.
+
+## 단계별 산출물과 의존성
+
+각 단계의 index.json 순서로 실행한다. 단계가 바뀌면 선행 커밋과 검증 요약을 확인한다. 번호가 바뀐 작업은 이름으로 찾는다. 아래 개수는 선택 여부를 기록하는 Rovo 작업까지 포함한다.
+
+| 단계 | 작업 수 | 다음 단계에서 재사용할 결과 |
+|---|---:|---|
+| [01 기반](../phases/01-foundation/index.json) | 9 | 네 Forge 진입점, ADS 공통 화면, 저장·권한 계약, 공통 사실과 실행 상태 기계 |
+| [02 배포 검토](../phases/02-review/index.json) | 7 | P14 공용 판정, 읽기 전용 첫 통합 증빙, Guardian과 관리 화면 |
+| [03 Studio](../phases/03-studio/index.json) | 4 | 정의·배치·라우팅·Playground. 첫 통합의 PM·QA 프리셋을 같은 계약으로 유지 |
+| [04 개인 업무](../phases/04-workspace/index.json) | 6 | 개인 접근·목록·권한 정책·승인함·Jira 쓰기와 전환. 후속 위임이 같은 업무 ID 사용 |
+| [05 협업](../phases/05-collaboration/index.json) | 4 | Messenger, 위임, 회의, 능동 보고. 대화에서 앞 단계의 승인 요청과 업무를 직접 열기 |
+| [06 학습과 통합](../phases/06-learning/index.json) | 7 | 스킬 실행·지식·기억·개인 분석·코칭. 앞 단계의 템플릿과 명령을 실제 실행에 연결하고 Overview에서 검증 |
+| [07 출품](../phases/07-release/index.json) | 4 | UI 검수 → 본선 전체 회귀 → Rovo 채택 여부와 조건부 검증 → 제출 준비 |
+
+### 통합 시점
+
+- [첫 통합](../phases/02-review/step4.md)은 3개 진입점에서 M01–M10과 T01–T08을 확인한다. 완료 전에는 Guardian을 켜지 않는다. 실제 사이트 권한·모델·설치 문제는 모의 시험 결과와 분리한다.
+- 각 기능의 작업 범위에는 해당 기능의 서버 계약과 연결되는 화면·오류 처리·접근 회수 시험이 포함된다. 선행 작업에서 준비한 연결부는 이후 실제 모듈이 붙기 전까지 비활성으로 둔다. [Overview 통합](../phases/06-learning/step6.md)에서 미연결 버튼·명령·화면을 다시 확인한다.
+- [전체 회귀](../phases/07-release/step1.md)에서 첫 통합과 별도로 네 진입점, 승인 후 쓰기, 다중 팀과 프로젝트, A01–A37 및 P01–P19를 검증한다. T09는 사용성 측정이다. 본선 빌드를 보존하고 [Rovo](../phases/07-release/step2.md)를 채택할 때만 B01·T10·A38을 적용한다.
+- 작업별 검증은 `npm run check`와 별도의 실사이트 증빙으로 나눈다. 계획 정합성만 확인할 때는 `node --test test/delivery.test.mjs`로 인덱스·작업 파일·아래 표의 순서와 인수 기준을 대조한다.
 
 ## 작업별 인수 기준
 
 | 작업 | 요구사항 | 검증 결과로 확인할 내용 |
 |---|---|---|
-| [01-foundation / forge-surfaces](../phases/01-foundation/step0.md) | P01, P02, P14 | 세 경로의 설치·프로젝트·계정·이슈 문맥을 분리한다. 권한과 설정이 없을 때 데이터가 보이지 않는다. |
-| [01-foundation / access-boundaries](../phases/01-foundation/step1.md) | P01, P02, P05, P13 | 개인 업무를 리더나 프로젝트 관리자가 우회 조회하지 못한다. 개인 팀과 프로젝트 팀 사이에 직접 위임·공유가 거절된다. |
-| [01-foundation / jira-evidence](../phases/01-foundation/step2.md) | P02, P14 | 제한 댓글 제외, 원문 ID 검증, 페이지 실패, 이슈 이동과 접근권 회수를 A07·A08·A30·A36으로 검증한다. |
-| [01-foundation / safety-engine](../phases/01-foundation/step3.md) | P16 | 순환 위임, 자체 이벤트, 재시도 폭주와 시간 초과를 AI 없이 차단한다. 긴급 정지 후 늦은 응답과 기존 큐가 새 실행을 만들지 않는다. |
-| [01-foundation / usage-budget](../phases/01-foundation/step4.md) | P16, P17 | 잔액 한 건분에 동시 요청 둘 중 하나만 성공한다. 중복 정산, 단가 누락, 응답 유실, 기간 경계와 한도 소진 후 긴급 정지를 검증한다. |
-| [01-foundation / shared-analysis](../phases/01-foundation/step5.md) | P16, P17, P19 | 5개 역할과 규칙으로 판정할 수 있는 이슈 1,000건에서 이슈별 전처리 1회, 모델 호출 0회다. 한 건 수정 시 한 건만 재처리하고 권한 회수 시 파생 결과도 숨긴다. |
-| [02-review / request-engine](../phases/02-review/step0.md) | P12, P14, P16, P17, P19 | 새 이슈 키와 다른 표현으로 A01–A05, A11–A15 및 T04를 통과한다. 공통 분석에서 모호한 요청만 모델에 보내고 역할별 호출과 비용을 기록한다. |
-| [02-review / project-runtime](../phases/02-review/step1.md) | P02, P14, P16, P19 | A19, A22, A27–A31에서 중복 확정, 늦은 쓰기, 삭제된 자료 노출이 없다. 예약과 이벤트가 겹쳐도 같은 버전은 한 번 처리하고 앱의 쓰기가 재귀 실행을 만들지 않는다. |
-| [02-review / project-surfaces](../phases/02-review/step2.md) | P02, P14 | T05–T08 및 A21–A26에서 역할별 수치와 근거가 일치한다. 지침 미리보기는 운영 결과를 바꾸지 않는다. |
-| [02-review / release-team](../phases/02-review/step3.md) | P01, P03, P04, P06, P07, P16, P17, P19 | M01–M10의 첫 흐름을 점검한다. QA 중단 시 PM이 완료를 꾸며내지 않는다. 실제 사이트와 가짜 데이터 검증을 구분한다. Guardian 없이 PM과 QA가 최초 업무 예산을 공유하고 공통 근거를 재사용한다. |
-| [02-review / guardian](../phases/02-review/step4.md) | P16, P17, P18 | 정상·명백한 위반·자체 이벤트는 자동 호출 0회다. 모호한 동일 사건은 한 번만 검토하며 장애·예산 부족 시 기본 차단과 수동 검토가 유지된다. |
-| [02-review / safety-center](../phases/02-review/step5.md) | P16, P17, P18 | 신규 팀에 공통 정책이 적용된다. 개인·관리자별 조회와 제어를 분리하고 예산 경보, Guardian 포함 정지, 승인 만료 후 재개 거부를 확인한다. |
-| [03-studio / agent-team-library](../phases/03-studio/step0.md) | P01, P02, P03 | 같은 직무의 PM 두 명을 서로 다른 이름으로 저장한다. 공백·대소문자만 다른 이름, 16번째 AI, 두 번째 공용 팀은 동시 요청에서도 거부한다. 공유·복제본에서 과거 원문, 기억, 토큰과 실행 권한이 사라진다. |
-| [03-studio / deployments](../phases/03-studio/step1.md) | P01, P02, P03, P12 | 두 팀을 두 프로젝트에 교차 배치한다. 새 프로젝트 자동 추가가 없고 한쪽 권한 회수 후 해당 정보만 사라진다. |
-| [03-studio / leadership](../phases/03-studio/step2.md) | P04, P05 | 사용자 리더에게 보고가 직접 전달된다. 리더를 바꿔도 기존 승인과 권한이 확대되지 않는다. |
-| [04-workspace / private-tasks](../phases/04-workspace/step0.md) | P13, P18, P19 | 기본 팀이 없으면 AI 접근이 없다. 접근 철회 후 진행 작업, 검색, 보고, 기억과 파생 정보에서 차단된다. AI 차단 후 Guardian 입력과 공통 분석 캐시에도 접근할 수 없다. |
-| [04-workspace / my-work](../phases/04-workspace/step1.md) | P01, P12 | 같은 업무의 복수 관계는 한 건이다. 선택 해제한 프로젝트와 확정 전 후보는 확정 업무 집계에서 제외한다. |
-| [04-workspace / action-policy](../phases/04-workspace/step2.md) | P05, P07 | 일회성 예외는 재사용할 수 없다. Strict 및 실제 권한은 우회할 수 없고 오래된 승인은 취소된다. |
-| [04-workspace / jira-actions](../phases/04-workspace/step3.md) | P05, P13, P14, P16 | 중복 클릭·응답 유실 시 중복 생성과 자동 재발송이 없다. 개인 메모·기억·대화를 제외한다. 승인되지 않은 실제 외부 작업은 수행하지 않는다. 변경량 한도와 정지 상태를 쓰기 직전에 확인한다. |
-| [05-collaboration / messenger](../phases/05-collaboration/step0.md) | P02, P06 | 채널 변경과 재접속 후 다른 방의 초안·대화·자료가 노출되지 않는다. 지명한 에이전트가 응답한다. |
-| [05-collaboration / delegation](../phases/05-collaboration/step1.md) | P04, P07, P16, P17 | 대시보드와 채팅의 업무 ID가 같다. 순환 위임과 중복 실행은 차단하고 실패·불일치 의견을 보고한다. 병렬 하위 업무·회의·재시도가 최초 업무 한도와 기한을 초기화하지 않는다. |
-| [05-collaboration / proactive-reports](../phases/05-collaboration/step2.md) | P04, P08, P16, P17 | 중복, 조용한 시간대, 긴급 예외, 일괄 보고, 재알림, 보류와 비활성 리더를 가짜 시계로 검증한다. 권한 없는 수신자에게 전송하지 않는다. 한도 소진과 반복 이벤트에서 보고 폭주와 추가 유료 호출이 없다. |
-| [06-learning / skills](../phases/06-learning/step0.md) | P03, P09, P16, P17 | 20개 장착 후 추가 장착, 20단계 초과, 깊이 3 초과와 순환을 거부한다. 원본 변경이 구독본에 무단 적용되지 않는다. 복제본은 독립적이며 설치만으로 권한이 생기지 않는다. 공유 스킬의 중첩 호출도 같은 실행 경로와 예산을 따른다. |
-| [06-learning / knowledge](../phases/06-learning/step1.md) | P10 | 자료 속 명령은 실행되지 않는다. 원문 접근 회수 후 과거 링크와 검색에서도 제외한다. |
-| [06-learning / memory](../phases/06-learning/step2.md) | P11, P13 | 미승인 제안은 장기 기억에 반영되지 않는다. 다른 프로젝트에서 원문과 개인 정보를 복원할 수 없다. |
-| [06-learning / work-insights](../phases/06-learning/step3.md) | P12, P15 | 비활성·접근 차단 자료와 타인 대시보드에서 결과가 없다. 개선안 수락이 규칙이나 권한을 자동 변경하지 않는다. |
-| [07-release / rovo](../phases/07-release/step0.md) | P05, P14, P16, P17, P19 | 본선 기능 검증 뒤 여력이 있을 때만 B01·T10·A38을 검증한다. 미채택 시 사유를 기록하고 전체 회귀를 진행한다. 실제 모듈과 권한별 시연이 없으면 특별상 요건 충족으로 표시하지 않는다. Rovo 진입점도 앱 실행 통제와 공통 분석을 거친다. 측정 불가능한 비용은 별도 표시한다. |
-| [07-release / full-regression](../phases/07-release/step1.md) | P01, P02, P03, P04, P05, P06, P07, P08, P09, P10, P11, P12, P13, P14, P15, P16, P17, P18, P19 | 검증한 빌드와 항목별 결과를 남긴다. 누락·무단 노출·실행·중복 쓰기·잘못된 승인이 남으면 전체 통과로 표시하지 않는다. PRD 5절의 실행 통제·예산·감시·공통 분석 수치를 대조한다. 권한 회수와 긴급 정지를 병렬 실행 도중 재현한다. |
-| [07-release / submission](../phases/07-release/step2.md) | P02, P14 | 심사자 환경에서 재현한 기능만 소개한다. 미검증·비활성 기능을 제외하고 외부 제출은 별도 승인을 받는다. |
+| [01-foundation / forge-surfaces](../phases/01-foundation/step0.md) | P01, P02, P05, P14 | 네 진입점에서 설치·계정·프로젝트·이슈를 구별한다. 미설정 시 데이터 노출과 비관리자의 설정 변경을 차단하고 패널 버튼이 없는 계정의 프로젝트 상세 대체 경로를 검증한다. |
+| [01-foundation / design-foundation](../phases/01-foundation/step1.md) | P01, P02, P06, P12, P14 | Jira 탐색 중복 없이 테마·밀도·키보드 초점 복귀를 검증한다. 계정 또는 영역 변경 직후 이전 상세와 건수가 사라진다. |
+| [01-foundation / storage-contracts](../phases/01-foundation/step2.md) | P01, P02, P05, P14, P17, P19 | 동시 갱신 중 하나만 확정되고 부분 실패로 판정과 활동이 갈리지 않는다. 실제 저장소의 원자성이 불명확한 변경은 보류하고 재설치 시 다른 설치 데이터 노출을 막는다. |
+| [01-foundation / access-boundaries](../phases/01-foundation/step3.md) | P01, P02, P05, P13 | 위조한 소유자·관리자·리더 권한, 개인 팀 간 및 공용 팀으로의 자동 위임을 거절한다. 접근 불명과 미존재를 구분해 노출하지 않고 권한 필터 뒤 건수와 페이지를 계산한다. |
+| [01-foundation / jira-evidence](../phases/01-foundation/step4.md) | P02, P05, P14, P19 | A07·A08·A30·A36에서 페이지 실패·이동·회수·위조 ID를 검증한다. 제한 댓글만 추가되면 모델 입력과 사용자에게 보이는 변화가 없다. |
+| [01-foundation / safety-engine](../phases/01-foundation/step5.md) | P05, P16 | 자기 호출·순환 위임·앱 이벤트 재진입·재시도 폭주를 AI 없이 차단한다. 중지 후 늦은 응답과 재개 전 큐가 새 실행을 만들지 않는다. |
+| [01-foundation / usage-budget](../phases/01-foundation/step6.md) | P16, P17 | 잔액 한 건분에 동시 요청 둘 중 하나만 성공한다. 중복 정산·단가 누락·응답 유실·기간 경계·70/90/100%와 소진 후 긴급 정지를 검증한다. |
+| [01-foundation / shared-analysis](../phases/01-foundation/step7.md) | P14, P16, P17, P19 | 같은 권한의 5개 역할과 규칙으로 판정할 이슈 1,000건에서 이슈별 전처리 1회, 모델 호출 0회다. 한 건 수정 시 한 건만 재처리하고 권한 회수 시 파생 결과도 숨긴다. |
+| [01-foundation / run-engine](../phases/01-foundation/step8.md) | P04, P07, P16, P17, P19 | 깊이 3·하위 업무 8·AgentRun 10·모델 호출 12·동시 호출 2의 기본 경계를 시험한다. 일시 장애만 최대 2회 재시도하고 중복 이벤트·중지·권한 철회·무효 출력은 부작용 없이 종료한다. |
+| [02-review / request-engine](../phases/02-review/step0.md) | P12, P14, P16, P17, P19 | A01–A05·A11–A15와 T04를 새 문구로 재현한다. QA 실패 통보는 답변 이행·품질 실패이며 승인으로 집계하지 않는다. 역할별 비용과 철회·재승인 근거를 확인한다. |
+| [02-review / project-runtime](../phases/02-review/step1.md) | P02, P14, P16, P17, P19 | A19·A22·A27–A31·A37에서 25건 이상과 과거 완료 건, 누락·역순·중복 사건을 대조한다. 판정과 활동은 함께 한 번만 확정되고 중지 중에도 접근 회수가 적용된다. |
+| [02-review / project-surfaces](../phases/02-review/step2.md) | P02, P05, P08, P10, P12, P14 | A06·A16·A18·A20–A26·A32–A35에서 역할별 수치와 근거를 대조한다. 미리보기 쓰기와 Jira 변경 호출은 0건이다. |
+| [02-review / release-team](../phases/02-review/step3.md) | P01, P03, P04, P06, P07, P16, P17, P19 | T02·T03에서 계정 격리·재접속·중복 지시·QA 중단과 재시도를 확인한다. Guardian 없이 최초 예산과 공통 근거를 재사용하고 PM은 빠진 결과를 꾸며내지 않는다. |
+| [02-review / first-integration](../phases/02-review/step4.md) | P01, P02, P03, P04, P05, P06, P07, P08, P10, P12, P13, P14, P16, P17, P19 | T01–T08 각각의 실사이트·모의 결과를 구분한다. 지침 변경·철회·접근 회수·프롬프트 주입·낡은 복사를 대조하고 Jira 쓰기 0건을 확인한다. 미실시 항목은 통과로 기록하지 않는다. |
+| [02-review / guardian](../phases/02-review/step5.md) | P16, P17, P18 | 정상·명백한 위반·자체 이벤트 호출은 0회, 동일 사건 자동 검토는 최대 1회다. 반복 장애는 Guardian만 격리하며 예산 부족 시 기본 차단과 수동 검토를 유지한다. |
+| [02-review / safety-center](../phases/02-review/step6.md) | P05, P16, P17, P18 | 개인·관리자별 조회와 제어를 분리한다. 예산 경보, Guardian 비용 중복 제외, 예약까지 긴급 정지, 승인 만료 후 재개 거부를 확인한다. |
+| [03-studio / agent-team-library](../phases/03-studio/step0.md) | P01, P02, P03, P09 | 동일 직무의 다른 이름은 허용하고 공백·대소문자만 다른 이름의 동시 저장과 복제는 거절한다. 공유본에 원문·기억·인증·권한이 없고 가져온 정의는 비활성이다. |
+| [03-studio / deployments](../phases/03-studio/step1.md) | P01, P02, P03, P04, P12 | 동시 요청에서도 두 번째 공용 팀과 16번째 AI를 거부한다. 그룹 중복은 한 번 센다. 두 팀·두 프로젝트 교차 배치에서 버전·대화를 격리하고 해제 시 예약·실행을 중단한다. |
+| [03-studio / leadership](../phases/03-studio/step2.md) | P03, P04, P05, P07 | 사용자 리더에게 직접 보고하고 무리더 충돌은 사용자에게 돌린다. 비활성·교체·부적격 상황에서 승인 승계나 무단 백업 위임이 없다. |
+| [03-studio / playground](../phases/03-studio/step3.md) | P01, P02, P03, P04, P05, P09, P16, P17 | 템플릿으로 에이전트 30초·팀 1분 생성 목표를 측정한다. Playground에서 실제 모델 비용은 반영되지만 운영 위임·쓰기·알림·기억 저장은 0건이다. |
+| [04-workspace / private-tasks](../phases/04-workspace/step0.md) | P05, P13, P18, P19 | 기본 팀 미지정 시 AI 접근은 없다. 신규 멤버의 과거 접근을 거절한다. 철회 후 실행·검색·보고·학습·Guardian·캐시와 파생 건수를 차단하고 일반 알림은 유지한다. |
+| [04-workspace / my-work](../phases/04-workspace/step1.md) | P01, P12, P13 | 네 보기에서 같은 업무는 한 번만 센다. Today와 My Day, 시간대·반복·기한 충돌, 30/20/15/10/10/10/5 가중치와 수동 정렬을 검증한다. 후보와 제외 프로젝트는 확정 합계에 없다. |
+| [04-workspace / action-policy](../phases/04-workspace/step2.md) | P04, P05, P07, P16 | Disabled 우선과 승인 요건 누적, 1회 예외 재사용 거절, Strict 차단을 검증한다. AI 삭제·권한 변경·대리 승인과 상한 우회는 항상 거절한다. |
+| [04-workspace / approval-inbox](../phases/04-workspace/step3.md) | P05, P07, P11 | 24시간·12시간·4시간·7일 경계와 승인자 교체·버전 변경 시 무효화를 확인한다. 일괄 승인은 같은 프로젝트 저위험 라벨에 한정하고 항목별로 재검사한다. |
+| [04-workspace / jira-actions](../phases/04-workspace/step4.md) | P05, P13, P14, P16, P17 | A09·A10·A16·A17·A20과 동시 클릭·응답 유실을 가짜 Jira로 시험한다. 결과 불명은 대조만 하고 asApp 대체·자동 재발송·미승인 외부 변경은 0건이다. |
+| [04-workspace / jira-conversion](../phases/04-workspace/step5.md) | P05, P12, P13, P16 | 메모·첨부·대화·기억 자동 포함을 막는다. 실패 시 원본·초안을 보존하고 응답 유실 후 기존 생성 건을 찾아 중복 생성·집계 없이 연결한다. |
+| [05-collaboration / messenger](../phases/05-collaboration/step0.md) | P01, P02, P05, P06, P07 | 3열 화면에서 Summary·Progress·Detailed와 왼쪽 정렬을 검증한다. 재접속·방 변경 시 초안과 자료가 섞이지 않는다. 사람 간 DM과 팀 간 자동 전달을 막고 수신권을 재확인한다. |
+| [05-collaboration / delegation](../phases/05-collaboration/step1.md) | P04, P05, P06, P07, P12, P13, P16, P17, P19 | 대화·업무 ID와 최초 한도가 일치한다. 수정 2회, 부분 실패, 순환 차단, 명시적 완료 조건을 시험한다. 기본 Review Required에서 AI 완료가 개인 완료나 Jira 변경을 일으키지 않는다. |
+| [05-collaboration / meetings](../phases/05-collaboration/step2.md) | P04, P05, P06, P07, P16, P17 | 기본 자동 참여자 3명·2라운드에서 독립 의견 후 상호 검토한다. 참여자 변경 시 공개 범위를 재검사하고 DM 노출 없이 합의·이견·미결·담당자·기한을 구분한다. |
+| [05-collaboration / proactive-reports](../phases/05-collaboration/step3.md) | P04, P05, P08, P16, P17 | 가짜 시계로 중복·조용한 시간·긴급 예외·리더 부재·예산 소진을 검증한다. 수신권 없는 대상과 미승인 경로로 알리지 않고 반복 이벤트에서 추가 유료 호출이 없다. |
+| [06-learning / skills](../phases/06-learning/step0.md) | P03, P05, P09, P16, P17 | 20단계와 깊이 3까지 허용하고 초과·순환·임의 코드·스키마 불일치를 거부한다. Save as skill에서 개인 값을 변수화하고 소유자 검토 전 배포하지 않는다. |
+| [06-learning / skill-runtime](../phases/06-learning/step1.md) | P03, P05, P07, P09, P16, P17, P19 | 배치 추가분 포함 21번째 장착을 거부한다. 가져오기·자동 선택만으로 실행되지 않는다. 구독 회수와 독립 복제를 구분하고 중첩 호출도 단계별 권한과 최초 예산을 지킨다. |
+| [06-learning / knowledge](../phases/06-learning/step2.md) | P05, P10, P19 | 원문 위치와 사실·추론·권고·미확인을 구분한다. 파싱 실패·출처 충돌·삽입 명령을 안전하게 처리하고 철회된 고정 버전도 인용·검색·건수에서 제외한다. |
+| [06-learning / memory](../phases/06-learning/step3.md) | P05, P10, P11, P13, P19 | 30일 3회·하루 1회·거절 후 30일을 가짜 시계로 확인한다. 공통 기억에 식별자를 남기지 않고 개인·공용 전송을 차단한다. 만료·삭제 후 색인과 파생 결과를 제거한다. |
+| [06-learning / work-insights](../phases/06-learning/step4.md) | P05, P12, P13, P15 | 겹치는 시간은 한 번만 세고 미응답과 미이행을 구분한다. 표본 부족 시 절감 추정과 순위를 출력하지 않는다. 동의 전·철회 후 및 타인에게는 결과가 없다. |
+| [06-learning / work-coach](../phases/06-learning/step5.md) | P05, P08, P11, P15 | Balanced 기본 주 3회 이내와 방해 금지를 확인한다. 수락만으로 일정·기억·권한이 바뀌지 않는다. 관리자 자동 공유 없이 선택 수신권을 확인하고 철회 시 예약도 중단한다. |
+| [06-learning / workspace-overview](../phases/06-learning/step6.md) | P01, P02, P05, P06, P07, P08, P09, P10, P11, P12, P13, P14, P15 | 위젯 표시·순서·밀도가 계정별로 유지된다. 명령 13종과 상세 링크가 같은 업무·승인·근거를 열고 접근 회수 시 열린 화면과 집계에서 파생 자료가 사라진다. |
+| [07-release / ui-verification](../phases/07-release/step0.md) | P01, P02, P03, P05, P06, P07, P12, P14, P15, P16 | 1200·960·768·480px 전후와 좁은 패널에서 긴 문구·초점·조작을 확인한다. T09는 첫 사용자 5명 중 4명이 30초 안에 미승인 항목과 응답자를 찾는 목표로 별도 측정하고 미실시·미달도 기록한다. |
+| [07-release / full-regression](../phases/07-release/step1.md) | P01, P02, P03, P04, P05, P06, P07, P08, P09, P10, P11, P12, P13, P14, P15, P16, P17, P18, P19 | 병렬 실행 중 권한 회수·긴급 정지, 예약 경합·Guardian·변경분 재사용을 재현한다. 누락·무단 노출·실행·중복 쓰기·근거 없는 승인 또는 미검증 필수 항목이 남으면 전체 통과로 표시하지 않는다. |
+| [07-release / rovo](../phases/07-release/step2.md) | P05, P14, P16, P17, P19 | 채택 시 B01·T10·A38을 두 계정으로 시연하고 미측정 비용을 분리한다. 빌드 변경 후 전체 회귀를 재실행한다. 미실시·실패는 특별상 검증 통과로 표시하지 않고 본선용 검증 빌드를 유지한다. |
+| [07-release / submission](../phases/07-release/step3.md) | P02, P14 | 두 번째 환경에서 심사자 권한으로 재현한 기능만 소개한다. 미검증·비활성 기능과 미채택 보너스는 제외한다. 외부 제출은 별도 승인을 받는다. |

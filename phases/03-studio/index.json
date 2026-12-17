@@ -10,7 +10,8 @@
       "requirements": [
         "P01",
         "P02",
-        "P03"
+        "P03",
+        "P09"
       ]
     },
     {
@@ -21,6 +22,7 @@
         "P01",
         "P02",
         "P03",
+        "P04",
         "P12"
       ]
     },
@@ -29,8 +31,25 @@
       "name": "leadership",
       "status": "pending",
       "requirements": [
+        "P03",
         "P04",
-        "P05"
+        "P05",
+        "P07"
+      ]
+    },
+    {
+      "step": 3,
+      "name": "playground",
+      "status": "pending",
+      "requirements": [
+        "P01",
+        "P02",
+        "P03",
+        "P04",
+        "P05",
+        "P09",
+        "P16",
+        "P17"
       ]
     }
   ]

@@ -8,6 +8,7 @@
       "name": "private-tasks",
       "status": "pending",
       "requirements": [
+        "P05",
         "P13",
         "P18",
         "P19"
@@ -19,7 +20,8 @@
       "status": "pending",
       "requirements": [
         "P01",
-        "P12"
+        "P12",
+        "P13"
       ]
     },
     {
@@ -27,18 +29,42 @@
       "name": "action-policy",
       "status": "pending",
       "requirements": [
+        "P04",
         "P05",
-        "P07"
+        "P07",
+        "P16"
       ]
     },
     {
       "step": 3,
+      "name": "approval-inbox",
+      "status": "pending",
+      "requirements": [
+        "P05",
+        "P07",
+        "P11"
+      ]
+    },
+    {
+      "step": 4,
       "name": "jira-actions",
       "status": "pending",
       "requirements": [
         "P05",
         "P13",
         "P14",
+        "P16",
+        "P17"
+      ]
+    },
+    {
+      "step": 5,
+      "name": "jira-conversion",
+      "status": "pending",
+      "requirements": [
+        "P05",
+        "P12",
+        "P13",
         "P16"
       ]
     }

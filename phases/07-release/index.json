@@ -5,14 +5,19 @@
   "steps": [
     {
       "step": 0,
-      "name": "rovo",
+      "name": "ui-verification",
       "status": "pending",
       "requirements": [
+        "P01",
+        "P02",
+        "P03",
         "P05",
+        "P06",
+        "P07",
+        "P12",
         "P14",
-        "P16",
-        "P17",
-        "P19"
+        "P15",
+        "P16"
       ]
     },
     {
@@ -43,6 +48,18 @@
     },
     {
       "step": 2,
+      "name": "rovo",
+      "status": "pending",
+      "requirements": [
+        "P05",
+        "P14",
+        "P16",
+        "P17",
+        "P19"
+      ]
+    },
+    {
+      "step": 3,
       "name": "submission",
       "status": "pending",
       "requirements": [

@@ -23,6 +23,7 @@
         "P02",
         "P14",
         "P16",
+        "P17",
         "P19"
       ]
     },
@@ -32,6 +33,10 @@
       "status": "pending",
       "requirements": [
         "P02",
+        "P05",
+        "P08",
+        "P10",
+        "P12",
         "P14"
       ]
     },
@@ -52,6 +57,28 @@
     },
     {
       "step": 4,
+      "name": "first-integration",
+      "status": "pending",
+      "requirements": [
+        "P01",
+        "P02",
+        "P03",
+        "P04",
+        "P05",
+        "P06",
+        "P07",
+        "P08",
+        "P10",
+        "P12",
+        "P13",
+        "P14",
+        "P16",
+        "P17",
+        "P19"
+      ]
+    },
+    {
+      "step": 5,
       "name": "guardian",
       "status": "pending",
       "requirements": [
@@ -61,10 +88,11 @@
       ]
     },
     {
-      "step": 5,
+      "step": 6,
       "name": "safety-center",
       "status": "pending",
       "requirements": [
+        "P05",
         "P16",
         "P17",
         "P18"

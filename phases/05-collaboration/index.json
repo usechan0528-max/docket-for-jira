@@ -8,8 +8,11 @@
       "name": "messenger",
       "status": "pending",
       "requirements": [
+        "P01",
         "P02",
-        "P06"
+        "P05",
+        "P06",
+        "P07"
       ]
     },
     {
@@ -18,17 +21,36 @@
       "status": "pending",
       "requirements": [
         "P04",
+        "P05",
+        "P06",
+        "P07",
+        "P12",
+        "P13",
+        "P16",
+        "P17",
+        "P19"
+      ]
+    },
+    {
+      "step": 2,
+      "name": "meetings",
+      "status": "pending",
+      "requirements": [
+        "P04",
+        "P05",
+        "P06",
         "P07",
         "P16",
         "P17"
       ]
     },
     {
-      "step": 2,
+      "step": 3,
       "name": "proactive-reports",
       "status": "pending",
       "requirements": [
         "P04",
+        "P05",
         "P08",
         "P16",
         "P17"
