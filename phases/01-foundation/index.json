@@ -74,12 +74,13 @@
     {
       "step": 5,
       "name": "safety-engine",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P05",
         "P16"
       ],
-      "track": "A"
+      "track": "A",
+      "summary": "4b45b29: Checked stop epochs, call caps, replay, no-progress and retry isolation with fake clocks. npm run check passed on the staged snapshot. Live Forge verification pending."
     },
     {
       "step": 6,
