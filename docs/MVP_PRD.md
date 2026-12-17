@@ -1,6 +1,6 @@
 # Docket for Jira | Codegeist 2026 MVP PRD
 
-2026-12-18 · 첫 통합 검증용 · Apps for Software Teams · [전체 제품과의 관계](PRD.md) · [제출 점검표](CODEGEIST.md)
+2026-12-18 · [공식 명세](SPEC.md) · 첫 통합 검증용 · Apps for Software Teams · [전체 제품과의 관계](PRD.md) · [제출 점검표](CODEGEIST.md)
 
 **The ticket is done. Is the release approved?** 담당자가 내 AI 팀에 배포 검토를 맡기면 QA가 결과를 확인하고 PM이 빠진 승인과 근거를 정리한다. 실제 Jira 댓글이 바뀌면 공용 판정과 이력이 달라진다.
 

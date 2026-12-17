@@ -1,8 +1,31 @@
-# Docket for Jira 아키텍처 v0.2
+# Docket for Jira 아키텍처 v0.3
 
-[PRD](PRD_v0.2.md) · [운영](TEAM_AGENT.md) · [기능](FUNCTIONAL_SPEC.md) · [인수 기준 A01–A38](ACCEPTANCE.md) · [기존 자산](../PRODUCT_PLAN.md)
+[PRD](PRD.md) · [공식 명세](SPEC.md) · [운영](TEAM_AGENT.md) · [기능](FUNCTIONAL_SPEC.md) · [회귀 A01–A37과 선택 A38](ACCEPTANCE.md) · [기존 자산](../PRODUCT_PLAN.md)
 
-## 처리 경로
+## 단일 Forge 앱
+
+React Custom UI → Bridge → Resolver → 도메인 서비스 → 저장소·Jira 어댑터가 동기 경로다. 긴 작업은 Async Events 큐와 체크포인트로 분리한다. Jira 이벤트와 Scheduled Trigger는 같은 분석 경로를 기동한다. 모든 모듈은 한 앱에서 배포한다.
+
+| 계층 | 기술 선택과 책임 |
+|---|---|
+| UI | React, TypeScript, Vite, Atlaskit, ADS 토큰·아이콘. Tailwind와 CSS 변수는 배치 보조, 표준 컴포넌트가 없을 때만 Radix 사용 |
+| 상태·입력 | TanStack Query는 서버 상태, Table은 목록, Zustand는 화면 상태, React Hook Form과 Zod는 폼·계약 검증 |
+| 콘텐츠 | Recharts, Tiptap, react-markdown, date-fns, Motion. 신뢰하지 않는 HTML과 URL을 필터링 |
+| Forge | Node.js 26 대상, TypeScript Resolver, Async Events, Scheduled Trigger, Jira REST v3, 선택적 Confluence 연결 |
+| 실행 | [자체 상태 기계](AGENT_ENGINE.md), 정책·비용 검사, Forge LLMs(@forge/llm) 어댑터. 외부 서버·사용자 모델 키에 의존하지 않음 |
+| 데이터 | [Forge SQL, KVS, Object Store](DATA_MODEL.md), 필요 시 조건부 원자성 검증을 거친 Custom Entity Store |
+| 자료 처리 | pdfjs-dist, mammoth, remark 등으로 출처 위치 보존. 파일 형식별 크기·시간·파서 호환성 시험 |
+| 검증 | 기존 Node test와 pytest, UI용 Vitest·Testing Library, 흐름용 Playwright. 가짜 Jira·모델·시계와 실제 설치 시험 분리 |
+
+위 표는 목표 스택이다. 설치된 의존성과 실제 사이트 지원 여부는 별도로 확인한다. [내부 API](API_SPEC.md)의 기능 경계는 Studio, Messenger, Tasks, Review, Knowledge, Insights, Safety로 둔다. Rovo는 선택적인 읽기 어댑터다.
+
+## P19 공통 분석과 갱신
+
+설치·개인/공용 영역·프로젝트·유효 접근 범위·출처 버전별로 변경분을 수집한다. 서버가 명확한 사실을 먼저 추출하고 모호한 구간만 모델에 보낸다. 역할별 출력 캐시에는 직무·지침·규칙·모델 버전을 추가한다. 같은 근거를 팀원마다 수집하지 않는다. 기한 도래·이동·삭제·지침 변경·접근 회수는 영향받은 결과만 무효화한다. 결정 규칙으로 처리할 이슈 1,000건을 다섯 역할이 읽어도 모델 호출은 0건이어야 한다.
+
+예약 대조는 5분 주기를 초기 후보로 두고 페이지별 체크포인트에서 재개한다. Forge Realtime은 공개 가능한 갱신 신호만 전달하고 사용자 권한으로 다시 조회한다. 비공개 내용·식별자·건수를 전역 채널에 싣지 않는다. 전달 범위를 보장하지 못하면 폴링한다.
+
+## 프로젝트 분석 처리 경로
 
 1. **설정** — 프로젝트 관리자가 연결한 설치와 프로젝트를 서버에서 검증한다. 실행 상태, 유효 지침 버전, 처리 한도, 검토자 목록을 저장한다. 설정 변경은 기준 버전을 비교한다.
 2. **탐색** — 초기 목록을 페이지 단위로 순회하고 중간 위치를 저장한다. 전체 탐색 시작 이후의 변경을 별도로 모은다. 최근 구간과 과거 구간의 중복은 이슈 ID로 제거한다. 마지막 페이지와 변경 대조가 끝나야 탐색을 완료한다.
@@ -26,6 +49,8 @@
 
 ## 모듈과 확인할 사항
 
-- src/contracts.ts는 출발점이다. src/domain은 요청 판정, 지침 제한과 조회자별 집계를 맡는다. src/forge는 입력·작업·저장소·권한·모델·발송을 연결한다. ui는 같은 계약을 쓰는 이슈 패널과 프로젝트 페이지다.
+- src/contracts.ts는 출발점이다. src/domain은 요청 판정, 지침 제한과 조회자별 집계를 맡는다. src/forge는 입력·작업·저장소·권한·모델·발송을 연결한다. ui는 같은 계약을 쓰는 전역 페이지·프로젝트 페이지·설정·이슈 패널이다.
 - 실제 Forge 환경에서 백그라운드 읽기 범위, 제한 댓글 식별, 페이지 대조, 원자적 쓰기, 호출 비용과 실행 시간을 검증한다. 확인하지 못한 권한은 거부한다. 합성 데이터 테스트에 실계정이나 유료 모델을 연결하지 않는다.
 - 원문 전체를 장기 저장하지 않는다. 활동은 근거 참조와 당시 규칙 버전을 사용한다. 비활성화 시 노출과 예약을 중단한다. 설치 제거와 데이터 삭제·만료 정책을 실사용 전 문서화하고 검증한다.
+
+실제 설치에서 사용자 문맥·백그라운드 권한, 패널 진입, SQL 동시성, 첨부 처리, 모델 사용 자격·429·비용을 확인한다. [Forge LLMs 가격표](https://developer.atlassian.com/platform/forge/runtime-reference/forge-llms-api-pricing/)의 검증 시점과 실제 계정 한도를 기록한다. 고정 무료 사용량을 가정하지 않는다.

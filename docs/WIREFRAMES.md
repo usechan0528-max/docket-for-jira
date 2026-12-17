@@ -1,4 +1,27 @@
-# Docket v0.2 화면 설계
+# Docket v0.3 화면 설계
+
+[디자인 시스템](DESIGN_SYSTEM.md) · [검수 기준](UI_GUIDE.md) · [공식 명세](SPEC.md)
+
+## 화면별 구성과 이동
+
+| 진입점 | 첫 화면에서 보이는 정보 | 주 행동과 다음 화면 |
+|---|---|---|
+| Overview | 개인 범위, 오늘 계획, AI 팀 상태, 대기·승인, 주요 위험 | 위젯에서 필터된 원본 목록 열기. 위젯 표시·순서 변경 |
+| My AI Teams | 팀·리더·프로젝트·진행 업무·중지 상태 | 팀 선택 → 구성원·그룹·배치 상세 → 대화 또는 위임 |
+| Studio & Library | Agents, Teams, Skills, Knowledge, Memory와 버전 | New → Quick → Advanced → Playground → 변경 비교 → Deploy |
+| Messenger | 방 목록, 왼쪽 정렬 대화·진행 카드, 접을 수 있는 스레드·업무 상세 | 멘션 → 업무 전환 → 담당자·기한 확인 → 카드에서 개입 |
+| Meeting | 안건·참여자·라운드·소모량, 의견과 근거 | 일시 정지·반론 요청 → 회의록 → 실행 항목 확인 |
+| My Tasks | My Day와 Today, 저장 필터, 네 보기, Quick add | 행 선택 → 세부 정보·AI 접근 → 위임 또는 Jira 공개 초안 비교 |
+| Approval Inbox | 기한·위험·프로젝트별 요청과 승인 순서 | 전후 차이·수신자 확인 → 승인·반려·수정 요청 → 실행 결과 |
+| Work Insights | 동의·기간·표본, 추이·병목·근거 | 사례 열기 → Coach 제안 검토 → 목표와 확인일 저장 |
+| Project AI Team | 공용 범위·분석 진행률·미확인·위험·대기 | 요청 선택 → 근거 펼치기 → 신고·정정 → Agent Activity |
+| Agent Settings | 운영 모드·분석 범위·지침·정책·검토자 | 미리보기 → 영향 확인 → 배포 또는 새 버전 복원 |
+| Safety Center | 중지 범위·사건·Guardian·사용량·예약액 | 사건 확인 → 정지·격리·재개 검토. Emergency Stop은 항상 접근 가능 |
+| Completion Check | Jira 상태 옆 독립된 이행 요약·누락 승인·응답자 | 근거 확장 → 후속 초안 검토 → 허용된 행동 선택 |
+
+## v0.2 클릭형 예시의 적용 범위
+
+아래 HTML은 P14의 네 화면을 설명하는 기존 자산이다. 전체판의 탐색·스타일·범위는 위 표와 디자인 시스템을 따른다.
 
 [클릭형 와이어프레임](../wireframes/index.html) · [기능 명세](FUNCTIONAL_SPEC.md) · [인수 기준](ACCEPTANCE.md)
 
