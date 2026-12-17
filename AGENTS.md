@@ -1,6 +1,6 @@
 # Docket for Jira 개발 규칙
 
-PRODUCT_PLAN.md와 docs/를 먼저 읽고 .claude/commands/harness.md에 따라 phases/를 공유한다. 같은 단계를 동시에 실행하지 않는다. 테스트를 먼저 쓰고 npm run check 후 Conventional Commits로 기록한다. 작업 브랜치는 codex/로 시작한다.
+전체 제품은 docs/PRD.md, Codegeist 구현 범위와 우선순위는 docs/MVP_PRD.md를 먼저 읽는다. PRODUCT_PLAN.md와 기존 phases/는 v0.2 참고 자료다. 출품판은 MVP PRD의 인수 기준을 우선한다. 개발 단계 작업 시 .claude/commands/harness.md에 따라 phases/를 공유한다. 같은 단계를 동시에 실행하지 않는다. 테스트를 먼저 쓰고 npm run check 후 Conventional Commits로 기록한다. 작업 브랜치는 codex/로 시작한다.
 
 ## 언어 정책
 

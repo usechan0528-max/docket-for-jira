@@ -1,12 +1,14 @@
 # Docket for Jira · 제품 및 개발 기획안 v0.2
 
+> v0.2 참고 자료다. 현재 범위와 순서는 [전체 제품 PRD](docs/PRD.md)와 [해커톤 MVP PRD](docs/MVP_PRD.md)를 따른다.
+
 **The ticket is done. The approval is still missing.**
 
 ## 1. 제품
 
 팀이 한 프로젝트에서 공유하는 에이전트다. 관리자가 연결하면 전체 이슈를 자동 분석하고 프로젝트 지침에 따라 요청별 근거를 추적한다. 사용자별 열람 범위는 Jira 권한을 따른다.
 
-[PRD](docs/PRD.md)는 범위와 성공 기준, [운영 명세](docs/TEAM_AGENT.md)는 설정·권한·자동 처리, [기능 명세](docs/FUNCTIONAL_SPEC.md)는 화면과 판정 규칙, [인수 시나리오](docs/ACCEPTANCE.md)는 검증 기준을 정의한다.
+[v0.2 PRD](docs/PRD_v0.2.md)는 범위와 성공 기준, [운영 명세](docs/TEAM_AGENT.md)는 설정·권한·자동 처리, [기능 명세](docs/FUNCTIONAL_SPEC.md)는 화면과 판정 규칙, [인수 시나리오](docs/ACCEPTANCE.md)는 검증 기준을 정의한다.
 
 ## 2. 팀이 사용하는 화면
 

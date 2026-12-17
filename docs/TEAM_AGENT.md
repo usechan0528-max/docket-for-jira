@@ -1,6 +1,6 @@
 # 프로젝트 공유 에이전트 운영 명세 v0.2
 
-[PRD](PRD.md) R3·R4·R7·R9–R11의 구현 기준이다. [화면 명세](FUNCTIONAL_SPEC.md)와 [인수 시나리오](ACCEPTANCE.md)를 함께 적용한다.
+[PRD](PRD_v0.2.md) R3·R4·R7·R9–R11의 구현 기준이다. [화면 명세](FUNCTIONAL_SPEC.md)와 [인수 시나리오](ACCEPTANCE.md)를 함께 적용한다.
 
 ## 제품의 단위
 

@@ -1,6 +1,6 @@
 # Docket for Jira 아키텍처 v0.2
 
-[PRD](PRD.md) · [운영](TEAM_AGENT.md) · [기능](FUNCTIONAL_SPEC.md) · [인수 기준 A01–A38](ACCEPTANCE.md) · [기존 자산](../PRODUCT_PLAN.md)
+[PRD](PRD_v0.2.md) · [운영](TEAM_AGENT.md) · [기능](FUNCTIONAL_SPEC.md) · [인수 기준 A01–A38](ACCEPTANCE.md) · [기존 자산](../PRODUCT_PLAN.md)
 
 ## 처리 경로
 

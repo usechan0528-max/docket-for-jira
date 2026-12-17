@@ -1,8 +1,12 @@
 # Docket for Jira
 
-v0.2는 Jira 프로젝트 단위로 요청을 자동 분석하고 팀 지침에 따라 공유 판정과 활동 내역을 제공하는 제품 기획이다. 현재 저장소에는 개발 기반과 계약 초안이 있다.
+개인과 프로젝트가 독립된 AI 팀을 운영하는 Jira용 Forge 앱을 기획한다. 현재 저장소에는 개발 환경, 요구사항과 샘플 와이어프레임이 있다.
 
-[PRD](docs/PRD.md) · [프로젝트 운영](docs/TEAM_AGENT.md) · [기능 명세](docs/FUNCTIONAL_SPEC.md) · [인수 기준](docs/ACCEPTANCE.md) · [개발 및 출품 계획](PRODUCT_PLAN.md) · [구조](docs/ARCHITECTURE.md) · [결정](docs/ADR.md) · [단계](phases/index.json)
+| 문서 | 용도 |
+|---|---|
+| [전체 제품 PRD](docs/PRD.md) | 장기 제품의 사용자 여정, 기능 P01–P15, 데이터와 권한 경계 |
+| [Codegeist MVP PRD](docs/MVP_PRD.md) | 이번 출품의 구현 범위 M01–M10, 보너스 B01, 테스트와 일정 |
+| [기존 v0.2 기획안](PRODUCT_PLAN.md) | 기존 자산 및 프로젝트 분석 기능의 상세 참고 자료 |
 
 [클릭형 와이어프레임](wireframes/index.html) · [화면별 UX와 체험 순서](docs/WIREFRAMES.md) · [대회 제출 체크리스트](docs/CODEGEIST.md)
 
@@ -22,7 +26,7 @@ setup:skills는 저장소의 디자인·보안 스킬을 Codex 프로젝트 경�
 
 ## Codex와 Claude Code 협업
 
-1. [공통 규칙](AGENTS.md)과 [단계 인덱스](phases/index.json)를 확인한다. 01-domain → 02-forge → 03-experience → 04-activity → 05-release 순서다. 다음 단계는 직전 산출물이 포함된 깨끗한 브랜치에서 시작한다.
+1. [공통 규칙](AGENTS.md)과 [MVP PRD §9](docs/MVP_PRD.md)를 확인한다. [기존 단계 인덱스](phases/index.json)는 v0.2 기준이며 이번 출품판과 일치하지 않는다. 아래 명령은 이전 단계 실행 예시다.
 2. 구현자는 한 번에 아래 명령 중 하나만 실행한다. 실행기는 해당 단계 묶음의 남은 작업을 순서대로 수행하고 codex/브랜치에 커밋한다. 기본으로 원격에 푸시하지 않는다.
 3. 상대 도구는 [리뷰 기준](.claude/commands/review.md)으로 변경을 검토한다. 교대할 때 브랜치, 커밋, 마지막 통과 명령, 미해결 사항을 남긴다. 판단이 다르면 테스트와 기획안의 인수 조건을 기준으로 조정한다.
 
@@ -38,4 +42,4 @@ python scripts/execute.py 01-domain --agent claude
 
 npm run check는 Forge 도구 버전 고정 확인, TypeScript 타입 검사와 빌드, 프로젝트 설정 테스트, 하네스 회귀 테스트를 실행한다. Forge CLI 16.2.0의 자체 shrinkwrap이 두 패키지의 구버전을 다시 설치하므로 postinstall에서 lockfile로 검증된 최상위 패치 버전을 해당 CLI 내부에 반영한다. npm audit에는 이전 버전이 계속 표시될 수 있다. CLI 업데이트 시 고정 필요성을 재검토한다.
 
-현재 실제 Jira 사이트 연결, Forge 앱 등록·배포 및 유료 모델 호출은 포함하지 않는다. [첫 구현 작업](phases/01-domain/step0.md)은 합성 데이터로 승인과 단순 회신을 구분하는 일이다.
+현재 실제 Jira 사이트 연결, Forge 앱 등록·배포 및 유료 모델 호출은 포함하지 않는다. 출품판의 첫 검증은 실제 Forge 사이트에서 세 화면의 진입점과 Jira 이슈 읽기, 모델 접근을 확인하는 것이다.
