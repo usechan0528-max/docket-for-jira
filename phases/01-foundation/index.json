@@ -1,0 +1,37 @@
+{
+  "project": "Docket for Jira",
+  "version": "0.3",
+  "phase": "01-foundation",
+  "steps": [
+    {
+      "step": 0,
+      "name": "forge-surfaces",
+      "status": "pending",
+      "requirements": [
+        "P01",
+        "P02",
+        "P14"
+      ]
+    },
+    {
+      "step": 1,
+      "name": "access-boundaries",
+      "status": "pending",
+      "requirements": [
+        "P01",
+        "P02",
+        "P05",
+        "P13"
+      ]
+    },
+    {
+      "step": 2,
+      "name": "jira-evidence",
+      "status": "pending",
+      "requirements": [
+        "P02",
+        "P14"
+      ]
+    }
+  ]
+}

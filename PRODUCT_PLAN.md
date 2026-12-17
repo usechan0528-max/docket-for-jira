@@ -1,6 +1,6 @@
 # Docket for Jira · 제품 및 개발 기획안 v0.2
 
-> v0.2 참고 자료다. 현재 범위와 순서는 [전체 제품 PRD](docs/PRD.md)와 [해커톤 MVP PRD](docs/MVP_PRD.md)를 따른다.
+> v0.2 보관본. 현재 목표는 [전체 제품 PRD](docs/PRD.md), 실제 순서는 [실행 계획](docs/DELIVERY.md)을 따른다.
 
 **The ticket is done. The approval is still missing.**
 
@@ -37,7 +37,7 @@
 
 ## 4. 개발 순서
 
-[단계 인덱스](phases/index.json)를 순서대로 진행한다. 모두 계획 상태이며 각 단계는 이전 결과가 포함된 브랜치에서 시작한다.
+[이전 단계 인덱스](phases/index-v0.2.json)는 아래 v0.2 계획에만 해당한다.
 
 1. **01-domain** — 공통 요청·판정, 역할별 조회와 지침 적용 규칙.
 2. **02-forge** — 앱 구성, 권한, 공유 저장·활동 기록, 자동 수집, 분석과 지침 배포.

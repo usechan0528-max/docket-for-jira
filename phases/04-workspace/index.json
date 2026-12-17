@@ -1,0 +1,43 @@
+{
+  "project": "Docket for Jira",
+  "version": "0.3",
+  "phase": "04-workspace",
+  "steps": [
+    {
+      "step": 0,
+      "name": "private-tasks",
+      "status": "pending",
+      "requirements": [
+        "P13"
+      ]
+    },
+    {
+      "step": 1,
+      "name": "my-work",
+      "status": "pending",
+      "requirements": [
+        "P01",
+        "P12"
+      ]
+    },
+    {
+      "step": 2,
+      "name": "action-policy",
+      "status": "pending",
+      "requirements": [
+        "P05",
+        "P07"
+      ]
+    },
+    {
+      "step": 3,
+      "name": "jira-actions",
+      "status": "pending",
+      "requirements": [
+        "P05",
+        "P13",
+        "P14"
+      ]
+    }
+  ]
+}

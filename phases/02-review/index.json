@@ -1,0 +1,46 @@
+{
+  "project": "Docket for Jira",
+  "version": "0.3",
+  "phase": "02-review",
+  "steps": [
+    {
+      "step": 0,
+      "name": "request-engine",
+      "status": "pending",
+      "requirements": [
+        "P12",
+        "P14"
+      ]
+    },
+    {
+      "step": 1,
+      "name": "project-runtime",
+      "status": "pending",
+      "requirements": [
+        "P02",
+        "P14"
+      ]
+    },
+    {
+      "step": 2,
+      "name": "project-surfaces",
+      "status": "pending",
+      "requirements": [
+        "P02",
+        "P14"
+      ]
+    },
+    {
+      "step": 3,
+      "name": "release-team",
+      "status": "pending",
+      "requirements": [
+        "P01",
+        "P03",
+        "P04",
+        "P06",
+        "P07"
+      ]
+    }
+  ]
+}

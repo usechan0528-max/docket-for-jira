@@ -1,0 +1,37 @@
+{
+  "project": "Docket for Jira",
+  "version": "0.3",
+  "phase": "03-studio",
+  "steps": [
+    {
+      "step": 0,
+      "name": "agent-team-library",
+      "status": "pending",
+      "requirements": [
+        "P01",
+        "P02",
+        "P03"
+      ]
+    },
+    {
+      "step": 1,
+      "name": "deployments",
+      "status": "pending",
+      "requirements": [
+        "P01",
+        "P02",
+        "P03",
+        "P12"
+      ]
+    },
+    {
+      "step": 2,
+      "name": "leadership",
+      "status": "pending",
+      "requirements": [
+        "P04",
+        "P05"
+      ]
+    }
+  ]
+}

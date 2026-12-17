@@ -1,0 +1,42 @@
+{
+  "project": "Docket for Jira",
+  "version": "0.3",
+  "phase": "06-learning",
+  "steps": [
+    {
+      "step": 0,
+      "name": "skills",
+      "status": "pending",
+      "requirements": [
+        "P03",
+        "P09"
+      ]
+    },
+    {
+      "step": 1,
+      "name": "knowledge",
+      "status": "pending",
+      "requirements": [
+        "P10"
+      ]
+    },
+    {
+      "step": 2,
+      "name": "memory",
+      "status": "pending",
+      "requirements": [
+        "P11",
+        "P13"
+      ]
+    },
+    {
+      "step": 3,
+      "name": "work-insights",
+      "status": "pending",
+      "requirements": [
+        "P12",
+        "P15"
+      ]
+    }
+  ]
+}

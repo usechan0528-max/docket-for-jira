@@ -1,0 +1,25 @@
+{
+  "version": "0.2",
+  "phases": [
+    {
+      "dir": "01-domain",
+      "status": "pending"
+    },
+    {
+      "dir": "02-forge",
+      "status": "pending"
+    },
+    {
+      "dir": "03-experience",
+      "status": "pending"
+    },
+    {
+      "dir": "04-activity",
+      "status": "pending"
+    },
+    {
+      "dir": "05-release",
+      "status": "pending"
+    }
+  ]
+}

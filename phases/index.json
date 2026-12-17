@@ -1,24 +1,33 @@
 {
-  "version": "0.2",
+  "version": "0.3",
+  "target": "full-product",
   "phases": [
     {
-      "dir": "01-domain",
+      "dir": "01-foundation",
       "status": "pending"
     },
     {
-      "dir": "02-forge",
+      "dir": "02-review",
       "status": "pending"
     },
     {
-      "dir": "03-experience",
+      "dir": "03-studio",
       "status": "pending"
     },
     {
-      "dir": "04-activity",
+      "dir": "04-workspace",
       "status": "pending"
     },
     {
-      "dir": "05-release",
+      "dir": "05-collaboration",
+      "status": "pending"
+    },
+    {
+      "dir": "06-learning",
+      "status": "pending"
+    },
+    {
+      "dir": "07-release",
       "status": "pending"
     }
   ]
