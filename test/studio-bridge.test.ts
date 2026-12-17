@@ -2,12 +2,14 @@ import { describe, expect, test } from "vitest";
 import { RevisionStore, type Database } from "../src/forge/storage.js";
 import { initialBudget } from "../src/domain/budget.js";
 import { initialSafety, setStopped } from "../src/domain/safety.js";
+import { initialLedger, runStatus } from "../src/domain/runs.js";
 import { DefinitionLibrary } from "../src/domain/library/index.js";
 import { previewDeployment } from "../src/domain/playground/index.js";
 import { SkillRegistry, executeSkill } from "../src/domain/skills/index.js";
 import {
   createTrackABudgetPort,
   createTrackASafetySkillContext,
+  dispatchRoutedSkillToRunEngine,
   persistLibrarySnapshot,
   loadLibrarySnapshot,
   verifyCallerScope
@@ -176,5 +178,106 @@ describe("Track C <-> Track A live foundation integration", () => {
     safetyLedger.state = setStopped(safetyLedger.state, true);
     const stoppedRes = await executeSkill(activeSkill, {}, "root-skill-1", ctx);
     expect(stoppedRes.status).toBe("stopped");
+  });
+
+  test("dispatches routed Track C skill jobs directly into Track A run-engine ledger and rejects cross-team delegation", () => {
+    const registry = new SkillRegistry();
+    const scope = { installationId: "inst-1", scopeType: "personal" as const, ownerAccountId: "acc-mina" };
+    const sk = registry.createSkill(scope, {
+      name: "Release Gate Audit",
+      kind: "Workflow",
+      inputs: [],
+      outputs: [{ name: "summary", type: "text" }],
+      steps: [{ id: "s1", type: "Analyze", label: "Check approvals" }]
+    });
+    const activeSkill = registry.publishSkill(scope, sk.skillId, sk.version);
+
+    const members = [
+      {
+        agentId: "agent-pm",
+        deploymentId: "dep-personal-1",
+        teamScopeKey: "inst-1:personal:acc-mina",
+        roleId: "PM" as const,
+        teamRole: "member" as const,
+        groups: [],
+        lifecycleStatus: "Active" as const,
+        runtimeStatus: "Idle" as const,
+        autonomyLevel: "B" as const,
+        authorizedBackupAgentId: null
+      },
+      {
+        agentId: "agent-shared-qa",
+        deploymentId: "dep-shared-pay",
+        teamScopeKey: "inst-1:shared:proj-pay",
+        roleId: "QA Engineer" as const,
+        teamRole: "reviewer" as const,
+        groups: [],
+        lifecycleStatus: "Active" as const,
+        runtimeStatus: "Idle" as const,
+        autonomyLevel: "B" as const,
+        authorizedBackupAgentId: null
+      }
+    ];
+
+    const gate = {
+      now: 1_700_000_000_000,
+      authorized: true,
+      approvalValid: true,
+      inputVersion: "rev-1",
+      limits: [
+        { scope: "installation", period: "day" as const, cost: 100, calls: 10 },
+        { scope: "root:task-root-1", period: "lifetime" as const, cost: 100, calls: 10 }
+      ],
+      maxCost: 10
+    };
+
+    const ok = dispatchRoutedSkillToRunEngine(initialLedger(), {
+      routing: {
+        taskId: "task-root-1",
+        teamDeploymentId: "dep-personal-1",
+        teamScopeKey: "inst-1:personal:acc-mina",
+        leaderMode: "ai_leader",
+        leaderAgentId: "agent-pm",
+        triggerType: "direct_request"
+      },
+      members,
+      skill: activeSkill,
+      rootTaskId: "task-root-1",
+      runId: "run-1",
+      callId: "call-1",
+      sourceRefs: ["PAY-142#c1"],
+      deadline: 1_700_000_060_000,
+      gate
+    });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.assigneeId).toBe("agent-pm");
+      expect(runStatus(ok.ledger, "run-1")).toBe("queued");
+    }
+
+    // Cross-team delegation into shared team agent is blocked before touching run-engine ledger
+    const blocked = dispatchRoutedSkillToRunEngine(initialLedger(), {
+      routing: {
+        taskId: "task-root-2",
+        teamDeploymentId: "dep-personal-1",
+        teamScopeKey: "inst-1:personal:acc-mina",
+        leaderMode: "ai_leader",
+        leaderAgentId: "agent-pm",
+        explicitNomineeId: "agent-shared-qa",
+        triggerType: "delegation"
+      },
+      members,
+      skill: activeSkill,
+      rootTaskId: "task-root-2",
+      runId: "run-2",
+      callId: "call-2",
+      sourceRefs: ["PAY-142#c1"],
+      deadline: 1_700_000_060_000,
+      gate
+    });
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) {
+      expect(blocked.code).toBe("CROSS_TEAM_DELEGATION_FORBIDDEN");
+    }
   });
 });

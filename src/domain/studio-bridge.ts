@@ -6,11 +6,14 @@ import {
   type BudgetState
 } from "./budget.js";
 import { checkExecution, type SafetyState } from "./safety.js";
+import { advanceRun, type Gate, type Job, type Ledger } from "./runs.js";
 import { RevisionStore, type Scope as StorageScope } from "../forge/storage.js";
 import type { LibraryScope, StoredDefinition } from "./library/types.js";
 import type { PlaygroundBudgetPort } from "./playground/types.js";
-import type { ActionPolicyLevel } from "./routing/types.js";
+import type { ActionPolicyLevel, RoutableMember, TaskRoutingInput } from "./routing/types.js";
+import { routeTask } from "./routing/router.js";
 import type { SkillExecutionContext, SkillStepBlock, StoredSkillDefinition } from "./skills/types.js";
+import { validateSkill } from "./skills/validator.js";
 
 /**
  * Derives a trusted Track C LibraryScope strictly from Track A's server-verified Forge identity.
@@ -215,5 +218,82 @@ export function createTrackASafetySkillContext(options: {
       }
       return { ok: true };
     }
+  };
+}
+
+/**
+ * End-to-end Track C -> Track A run-engine dispatcher:
+ * 1. Routes the task inside the deployed team using Track C routeTask (blocking cross-team delegation)
+ * 2. Validates the target Active skill via Track C validateSkill
+ * 3. Enqueues a schema-validated Job into Track A's advanceRun ledger
+ */
+export function dispatchRoutedSkillToRunEngine(
+  ledger: Ledger,
+  input: {
+    readonly routing: TaskRoutingInput;
+    readonly members: readonly RoutableMember[];
+    readonly skill: StoredSkillDefinition;
+    readonly rootTaskId: string;
+    readonly runId: string;
+    readonly callId: string;
+    readonly sourceRefs: readonly string[];
+    readonly deadline: number;
+    readonly gate: Gate;
+  }
+): { readonly ok: true; readonly ledger: Ledger; readonly assigneeId: string; readonly job: Job } | {
+  readonly ok: false;
+  readonly code: string;
+  readonly reason: string;
+} {
+  const routed = routeTask(input.routing, input.members);
+  if (routed.outcome !== "assigned" || !routed.assigneeId) {
+    return {
+      ok: false,
+      code: routed.code ?? routed.outcome.toUpperCase(),
+      reason: routed.reason ?? "Unable to route task to an eligible team member."
+    };
+  }
+
+  if (input.skill.status !== "Active") {
+    return {
+      ok: false,
+      code: "SKILL_NOT_ACTIVE",
+      reason: `Skill '${input.skill.skillId}' is '${input.skill.status}' and cannot be dispatched.`
+    };
+  }
+
+  const check = validateSkill(input.skill);
+  if (!check.ok) {
+    return {
+      ok: false,
+      code: check.code ?? "INVALID_INPUT",
+      reason: check.message ?? "Skill failed validation."
+    };
+  }
+
+  const job: Job = {
+    rootTaskId: input.rootTaskId,
+    taskId: input.routing.taskId,
+    runId: input.runId,
+    agentRunId: `${input.runId}:${routed.assigneeId}`,
+    skillRunId: `${input.runId}:${input.skill.skillId}:v${input.skill.version}`,
+    teamId: input.routing.teamDeploymentId,
+    callId: input.callId,
+    action: `skill:${input.skill.skillId}`,
+    target: routed.assigneeId,
+    inputVersion: input.gate.inputVersion,
+    path: [input.rootTaskId, routed.assigneeId],
+    sourceRefs: [...input.sourceRefs],
+    deadline: input.deadline,
+    stopEpoch: ledger.safety.stopEpoch,
+    kind: "tool"
+  };
+
+  const nextLedger = advanceRun(ledger, { type: "enqueue", job }, input.gate);
+  return {
+    ok: true,
+    ledger: nextLedger,
+    assigneeId: routed.assigneeId,
+    job
   };
 }
