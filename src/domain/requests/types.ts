@@ -50,6 +50,23 @@ export interface IssueFacts {
 
 export interface RequestPolicy {
   version: string;
+  /**
+   * Version of the free-text instructions the model sees. Structured rule changes keep it,
+   * so their previews and re-analysis reuse the validated interpretation without model calls.
+   * Defaults to `version`.
+   */
+  instructionsVersion?: string;
+  rules?: PolicyRules;
+}
+
+/** Structured, code-enforced rules (the only kind the first integration supports). */
+export interface PolicyRules {
+  /**
+   * Answer or review requests whose deliverable contains one of these words (case-insensitive)
+   * are fulfilled only by a reply that includes a real link or attachment ("Require a report
+   * link for QA results").
+   */
+  requireLinkFor?: readonly string[];
 }
 
 export type RequestKind = "approval" | "delivery" | "answer" | "action" | "promise" | "review";
@@ -164,7 +181,11 @@ export type StateReason =
   | "responder_unknown" | "role_unresolved" | "shared_assignment"
   | "acknowledged" | "promised" | "conditional" | "rejected" | "version_mismatch"
   | "missing_reference" | "third_party_claim" | "approval_withdrawn"
-  | "conflicting_evidence" | "reapproved";
+  | "conflicting_evidence" | "reapproved"
+  /** A reviewer decision no longer matches the current evidence or policy version. */
+  | "decision_conflict"
+  /** A reviewer restored the request to waiting. */
+  | "reviewer_restored";
 
 export type RiskReason =
   | "rejected" | "approval_withdrawn" | "conflicting_evidence" | "quality_failed" | "no_response";

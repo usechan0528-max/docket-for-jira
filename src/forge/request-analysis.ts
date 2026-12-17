@@ -41,8 +41,8 @@ function snapshot(grant:RequestGrant, interpreter:Interpreter, task:AnalysisTask
         policy.version,role,modelVersion].every(v=>v.trim())) throw unavailable();
   const sources=modelSources(shareableSources(facts));
   const inputVersion=digest([actorId,teamId,visibilityKey,accessVersion,facts.installationId,
-    facts.projectId,facts.issueId,facts.issueKey,facts.complete,policy.version,role,modelVersion,sources]);
-  const revision=digest([inputVersion,facts.status,grant.maxCost,grant.limits,grant.safetyLimits]);
+    facts.projectId,facts.issueId,facts.issueKey,facts.complete,policy.instructionsVersion ?? policy.version,role,modelVersion,sources]);
+  const revision=digest([inputVersion,policy,facts.status,grant.maxCost,grant.limits,grant.safetyLimits]);
   const scope={installationId:facts.installationId,area:'execution' as const};
   const gate:Gate={...grant,inputVersion};
   return {facts,policy,scope,gate,inputVersion,revision,role,modelVersion,teamId,sources};
@@ -56,7 +56,7 @@ const probe: BudgetPort = {
 };
 
 export class RequestAnalysis {
-  private readonly cache=new Map<string,Interpretation>();
+  private readonly cache=new Map<string,Map<string,Interpretation>>();
   constructor(private readonly store:RevisionStore,
     private readonly loadGrant:()=>Promise<RequestGrant>,
     private readonly model:Interpreter,
@@ -79,17 +79,13 @@ export class RequestAnalysis {
         throw unavailable();
       return refresh();
     };
-    const temporary=new Map<string,Interpretation>();
+    // Keep the engine's interpretation keys opaque and partition by the authorized input.
+    const temporary=new Map(this.cache.get(inputVersion));
     const preflight=await analyzeIssue(facts,policy,{interpreter:this.model,budget:probe,
-      roles:first.roles,rootTaskId});
-    const key=preflight.assessment.fingerprint;
-    const cached=this.cache.get(inputVersion);
-    if (preflight.assessment.heldReason!=='budget_unavailable' || cached) {
-      if (cached) temporary.set(key,cached);
-      const result=cached ? await analyzeIssue(facts,policy,{interpreter:this.model,budget:probe,
-        roles:first.roles,rootTaskId,cache:temporary}) : preflight;
+      roles:first.roles,rootTaskId,cache:temporary});
+    if (preflight.assessment.heldReason!=='budget_unavailable') {
       await verify();
-      return result;
+      return preflight;
     }
 
     // Only digests enter the shared ledger. Quotes and model output remain scoped.
@@ -158,10 +154,9 @@ export class RequestAnalysis {
       if (valid && !completed) throw unavailable();
     }
     await verify();
-    const validated=temporary.get(key);
-    if (validated && result.assessment.status==='current') {
+    if (temporary.size && result.assessment.status==='current') {
       if (this.cache.size>=100) this.cache.clear();
-      this.cache.set(inputVersion,validated);
+      this.cache.set(inputVersion,temporary);
     }
     return result;
   }

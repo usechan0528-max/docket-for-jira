@@ -67,6 +67,19 @@ test('Track B request path reserves before interpretation and reuses only the sa
   await expect(service.analyze({...task,callId:'no-access'})).rejects.toThrow('NOT_AVAILABLE');
 });
 
+test('rule changes recompute assessments but changed instructions require a new reservation',async()=>{
+  const {grant,model,service}=scenario();
+  grant.policy={version:'v1',instructionsVersion:'i1'};
+  await service.analyze(task);
+  grant.policy={version:'v2',instructionsVersion:'i1'};
+  const next=await service.analyze({...task,callId:'rules'});
+  expect(next.reused).toBe(true);
+  expect(next.assessment.policyVersion).toBe('v2');
+  grant.policy={version:'v3',instructionsVersion:'i2'};
+  expect((await service.analyze({...task,callId:'instructions'})).reused).toBe(false);
+  expect(model.calls).toHaveLength(2);
+});
+
 test('no interpretation or debit for empty input, incomplete pages or exhausted shared budgets',async()=>{
   const {grant,model,read,service}=scenario();
   const sources=grant.facts.sources;

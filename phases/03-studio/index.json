@@ -7,7 +7,7 @@
       "step": 0,
       "name": "agent-team-library",
       "status": "pending",
-      "offline_summary": "Offline domain complete in src/domain/library (11 base roles + Custom, 9 team templates + Release Review preset, 57 base skills, name normalization & concurrent collision guard, versioning/diff/restore, allowlist sanitization & inactive import). Awaiting Track A storage/access and Track B release-team live integration.",
+      "offline_summary": "Complete in src/domain/library + wired to Track A RevisionStore & parseIdentity in src/domain/studio-bridge.ts (verified via npm run check). Awaiting Track B ui/release-team handoff and live Forge site check.",
       "requirements": [
         "P01",
         "P02",
@@ -20,7 +20,7 @@
       "step": 1,
       "name": "deployments",
       "status": "pending",
-      "offline_summary": "Offline domain complete in src/domain/deployments (0+ personal projects, single shared team per project under concurrency, 15 AI member cap with group dedup, single-level groups, agent reuse, overrides/filters, undeploy stop & ACL history filter). Awaiting Track A Forge SQL & access boundary integration.",
+      "offline_summary": "Complete in src/domain/deployments + wired to Track A access/storage contracts (verified via npm run check). Awaiting live Forge SQL concurrency check.",
       "requirements": [
         "P01",
         "P02",
@@ -34,7 +34,7 @@
       "step": 2,
       "name": "leadership",
       "status": "pending",
-      "offline_summary": "Offline domain complete in src/domain/routing (3 leader modes, 5 presets with zero policy bypass, A-D autonomy, Advisor/Reviewer, pre-authorized backup, lifecycle transitions, routing priority, cross-team block, leaderless conflict escalation). Awaiting Track A run-engine wiring.",
+      "offline_summary": "Complete in src/domain/routing + wired directly to Track A src/domain/runs.ts advanceRun via dispatchRoutedSkillToRunEngine (verified via npm run check). Awaiting Track A 05-collaboration delegation wiring.",
       "requirements": [
         "P03",
         "P04",
@@ -47,7 +47,7 @@
       "step": 3,
       "name": "playground",
       "status": "pending",
-      "offline_summary": "Offline builder session & zero-side-effect previewDeployment complete in src/domain/playground (Quick/Advanced telemetry, sandbox isolation, P17 real-model budget port). Awaiting Track A React/Vite/ADS Custom UI shell and live budget/model adapters.",
+      "offline_summary": "Complete in src/domain/playground + React ADS ui/studio/StudioView.tsx + Track A P17 reserveCall/settleCall wiring (verified via npm run check and vitest UI checks). Awaiting Track A global shell route mount and live @forge/llm verification.",
       "requirements": [
         "P01",
         "P02",
