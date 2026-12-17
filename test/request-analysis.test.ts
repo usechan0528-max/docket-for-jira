@@ -80,6 +80,14 @@ test('rule changes recompute assessments but changed instructions require a new 
   expect(model.calls).toHaveLength(2);
 });
 
+test('instruction text drift invalidates the cache even if its version is unchanged',async()=>{
+  const {grant,model,service}=scenario();
+  await service.analyze(task);
+  grant.policy={...grant.policy,instructionsText:'Check evidence changes'};
+  expect((await service.analyze({...task,callId:'drift'})).reused).toBe(false);
+  expect(model.calls).toHaveLength(2);
+});
+
 test('no interpretation or debit for empty input, incomplete pages or exhausted shared budgets',async()=>{
   const {grant,model,read,service}=scenario();
   const sources=grant.facts.sources;

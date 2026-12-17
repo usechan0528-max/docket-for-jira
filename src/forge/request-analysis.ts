@@ -41,7 +41,7 @@ function snapshot(grant:RequestGrant, interpreter:Interpreter, task:AnalysisTask
         policy.version,role,modelVersion].every(v=>v.trim())) throw unavailable();
   const sources=modelSources(shareableSources(facts));
   const inputVersion=digest([actorId,teamId,visibilityKey,accessVersion,facts.installationId,
-    facts.projectId,facts.issueId,facts.issueKey,facts.complete,policy.instructionsVersion ?? policy.version,role,modelVersion,sources]);
+    facts.projectId,facts.issueId,facts.issueKey,facts.complete,policy.instructionsVersion ?? policy.version,policy.instructionsText,role,modelVersion,sources]);
   const revision=digest([inputVersion,policy,facts.status,grant.maxCost,grant.limits,grant.safetyLimits]);
   const scope={installationId:facts.installationId,area:'execution' as const};
   const gate:Gate={...grant,inputVersion};

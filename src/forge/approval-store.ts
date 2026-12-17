@@ -1,0 +1,121 @@
+import { isDeepStrictEqual } from "node:util";
+import type { ApprovalRecord, ApprovalStore as Port } from "../domain/approvals/index.js";
+import { participants, recordHash } from "../domain/approvals/model.js";
+import { RevisionStore, scopeKey, type Scope } from "./storage.js";
+
+type ApprovalScope = Exclude<Scope, {area:"execution"}>;
+export interface ApprovalAccess {
+  accountId: string;
+  /** Server-side grant covering the target, sources, membership and operation. */
+  current(record: Readonly<ApprovalRecord>, action: "read" | "write"): boolean;
+  /** Supply the current scoped ACL revision to fence revocations within SQL. */
+  guard?: {resource:string;version:number};
+}
+
+const resource = "approvals-v1";
+const rejected = Symbol("approval rejected");
+interface Inbox { records: ApprovalRecord[] }
+
+function matchesPrevious(record: ApprovalRecord, old: ApprovalRecord | undefined) {
+  if (!old) return record.status==="pending" && record.revision===1 && record.claim===null &&
+    record.approvals.length===0 && record.history.length===1 && record.history[0]?.kind==="created";
+  return old.claim===null && old.createKey===record.createKey && old.createSignature===record.createSignature &&
+    old.requesterId===record.requesterId && old.createdAt===record.createdAt &&
+    old.action===record.action && old.visibility===record.visibility &&
+    isDeepStrictEqual(old.executor,record.executor) && isDeepStrictEqual(old.target,record.target) &&
+    (record.revision===old.revision || record.revision===old.revision+1) &&
+    record.history.length===old.history.length+1 &&
+    isDeepStrictEqual(record.history.slice(0,-1),old.history);
+}
+
+/**
+ * Internal port for approvalHandlers and claimApprovedAction only. Per-scope inbox,
+ * creation keys and history share a single CAS so the list cannot lag a decision.
+ * Never construct an ApprovalRecord or the authorization callback from client input.
+ */
+export class ApprovalStore implements Port {
+  private readonly scope: ApprovalScope;
+  private readonly access: ApprovalAccess;
+
+  constructor(private readonly revisions: RevisionStore, scope: ApprovalScope, access: ApprovalAccess) {
+    scopeKey(scope,resource);
+    if ((scope.area!=="personal" && scope.area!=="project") ||
+        !access.accountId.trim() || (scope.area==="personal" && access.accountId!==scope.ownerId))
+      throw Error("INVALID_SCOPE");
+    if (access.guard && (access.guard.resource===resource || !access.guard.resource.trim() ||
+        !Number.isSafeInteger(access.guard.version) || access.guard.version<1)) throw Error("INVALID_GUARD");
+    this.scope={...scope};
+    this.access={accountId:access.accountId,current:access.current.bind(access),
+      guard:access.guard && {...access.guard}};
+  }
+
+  private allowed(record: ApprovalRecord, action:"read"|"write") {
+    try {
+      if (record.installationId!==this.scope.installationId ||
+          !participants(record).has(this.access.accountId) ||
+          !record.target.projectId.trim() || recordHash(record)!==record.changeHash) return false;
+      if (this.scope.area==="personal") {
+        if (record.visibility!=="private" || record.requesterId!==this.scope.ownerId ||
+            record.executor.userId!==this.scope.ownerId) return false;
+      } else if (record.target.projectId!==this.scope.projectId ||
+          !["team","project"].includes(record.visibility)) return false;
+      return this.access.current(structuredClone(record),action)===true;
+    } catch { return false; }
+  }
+
+  private async guardCurrent() {
+    const guard=this.access.guard;
+    return !guard || (await this.revisions.read(this.scope,guard.resource))?.version===guard.version;
+  }
+
+  private async visible(installationId: string, id?:string) {
+    if (installationId!==this.scope.installationId) return [];
+    const row=await this.revisions.read<Inbox>(this.scope,resource);
+    if (!row || !await this.guardCurrent()) return [];
+    return row.value.records.filter(record=>(id===undefined || record.id===id) && this.allowed(record,"read"));
+  }
+
+  async read(installationId:string,id:string) {
+    if (!id?.trim()) return null;
+    return (await this.visible(installationId,id))[0] ?? null;
+  }
+
+  async list(installationId:string) {
+    return this.visible(installationId);
+  }
+
+  async write(input: ApprovalRecord, expectedVersion: number): Promise<boolean> {
+    const record=structuredClone(input);
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion<0 ||
+        !Number.isSafeInteger(record.version) || record.version!==expectedVersion+1 ||
+        !record.id.trim() || !record.createKey.startsWith(record.requesterId+"|") ||
+        !record.createSignature.trim() || record.history.at(-1)?.actorId!==this.access.accountId ||
+        (expectedVersion===0 && record.requesterId!==this.access.accountId) ||
+        !this.allowed(record,"write") || !await this.guardCurrent()) return false;
+
+    for (let attempt=0; attempt<2; attempt++) {
+      try {
+        await this.revisions.transition<Inbox,boolean>(this.scope,resource,{records:[]},state=>{
+          const old=state.records.find(row=>row.id===record.id);
+          if ((old?.version??0)!==expectedVersion ||
+              (old && !this.allowed(old,"write")) || !this.allowed(record,"write") ||
+              !matchesPrevious(record,old) ||
+              state.records.some(row=>row.id!==record.id && row.createKey===record.createKey)) throw rejected;
+          return {state:{records:old ? state.records.map(row=>row===old?record:row)
+            : [...state.records,record]},result:true};
+        },this.access.guard);
+        return await this.guardCurrent() && this.allowed(record,"read");
+      } catch (error) {
+        if (error===rejected) return false;
+        if (error instanceof Error) {
+          if (["NOT_AVAILABLE","VERSION_CONFLICT"].includes(error.message)) return false;
+          // A competing initial insert may have won the scope's single SQL key.
+          if (error.message==="UNIQUE constraint failed: docket_state.record_key" ||
+              ("code" in error && error.code==="ER_DUP_ENTRY")) continue;
+        }
+        throw error;
+      }
+    }
+    return false;
+  }
+}
