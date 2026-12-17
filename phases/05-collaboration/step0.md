@@ -4,7 +4,7 @@
 
 - AGENTS.md, docs/PRD.md, docs/SPEC.md, docs/DELIVERY.md, docs/ARCHITECTURE.md, docs/ADR.md, phases/05-collaboration/index.json을 확인한다.
 - 세부 계약은 docs/AGENT_ENGINE.md, docs/WIREFRAMES.md에서 확인한다. 시험 번호는 docs/MVP_PRD.md와 docs/ACCEPTANCE.md를 따른다.
-- 선행 작업 [jira-conversion](../04-workspace/step5.md)의 검증 요약을 확인한다. src/contracts.ts와 관련 테스트를 먼저 읽는다.
+- Track A는 [실행 엔진](../01-foundation/step8.md) 이후 대화 모듈을 준비한다. 연동 전 B의 팀방·승인함과 C의 배치 계약을 확인한다. [트랙별 인계 기준](../../docs/TRACKS.md)과 src/contracts.ts를 확인한다.
 - 연동할 선행 모듈 후보는 `ui/release-team`, `src/domain/deployments`, `ui/approvals`이다. 경로가 달라졌다면 인계된 실제 파일을 사용한다.
 
 ## 작업

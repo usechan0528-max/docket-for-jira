@@ -52,3 +52,21 @@ test('shared contracts, first integration and release gates run in dependency or
     }
   }
 });
+
+test('parallel tracks assign every step once and keep release handoffs serial', () => {
+  const tracks = read('docs/TRACKS.md');
+  const counts = {A: 0, B: 0, C: 0};
+  for (const {dir, index} of phases) {
+    const owners = index.steps.map(step => step.track);
+    if (dir === '07-release') assert.deepEqual(owners, ['C', 'A', 'B', 'C']);
+    else assert.equal(new Set(owners).size, 1, dir);
+    for (const {track, step, name} of index.steps) {
+      assert.ok(Object.hasOwn(counts, track), name);
+      counts[track]++;
+      const link = '[' + name + '](../phases/' + dir + '/step' + step + '.md)';
+      assert.equal(tracks.split(link).length, 2, name);
+      assert.ok(tracks.split('## Track ' + track + ' ')[1].split('\n## ')[0].includes(link), name);
+    }
+  }
+  assert.deepEqual(counts, {A: 14, B: 14, C: 13});
+});

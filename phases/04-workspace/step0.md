@@ -4,7 +4,7 @@
 
 - AGENTS.md, docs/PRD.md, docs/SPEC.md, docs/DELIVERY.md, docs/ARCHITECTURE.md, docs/ADR.md, phases/04-workspace/index.json을 확인한다.
 - 세부 계약은 docs/WORKSPACE.md, docs/PERMISSIONS.md에서 확인한다. 시험 번호는 docs/MVP_PRD.md와 docs/ACCEPTANCE.md를 따른다.
-- 선행 작업 [playground](../03-studio/step3.md)의 검증 요약을 확인한다. src/contracts.ts와 관련 테스트를 먼저 읽는다.
+- Track B는 [Safety Center](../02-review/step6.md) 이후 개인 업무를 시작한다. 팀 선택 연동 시 Track C의 [배치](../03-studio/step1.md)를 확인한다. [트랙별 인계 기준](../../docs/TRACKS.md)과 src/contracts.ts를 확인한다.
 - 연동할 선행 모듈 후보는 `src/forge/storage`, `src/domain/access`이다. 경로가 달라졌다면 인계된 실제 파일을 사용한다.
 
 ## 작업

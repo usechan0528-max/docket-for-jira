@@ -4,7 +4,7 @@
 
 - AGENTS.md, docs/PRD.md, docs/SPEC.md, docs/DELIVERY.md, docs/ARCHITECTURE.md, docs/ADR.md, phases/03-studio/index.json을 확인한다.
 - 세부 계약은 docs/STUDIO.md, docs/PERMISSIONS.md에서 확인한다. 시험 번호는 docs/MVP_PRD.md와 docs/ACCEPTANCE.md를 따른다.
-- 선행 작업 [safety-center](../02-review/step6.md)의 검증 요약을 확인한다. src/contracts.ts와 관련 테스트를 먼저 읽는다.
+- Track C는 정의와 카탈로그 테스트를 즉시 시작한다. 저장·배치 전에 Track A의 [접근 계약](../01-foundation/step3.md)을 확인하고 Track B의 PM·QA 프리셋과 호환성을 검증한다. [트랙별 인계 기준](../../docs/TRACKS.md)과 src/contracts.ts를 확인한다.
 - 연동할 선행 모듈 후보는 `src/forge/storage`, `src/domain/access`, `ui/release-team`이다. 경로가 달라졌다면 인계된 실제 파일을 사용한다.
 
 ## 작업

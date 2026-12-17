@@ -4,7 +4,7 @@
 
 - AGENTS.md, docs/PRD.md, docs/SPEC.md, docs/DELIVERY.md, docs/ARCHITECTURE.md, docs/ADR.md, phases/06-learning/index.json을 확인한다.
 - 세부 계약은 docs/STUDIO.md, docs/API_SPEC.md에서 확인한다. 시험 번호는 docs/MVP_PRD.md와 docs/ACCEPTANCE.md를 따른다.
-- 선행 작업 [proactive-reports](../05-collaboration/step3.md)의 검증 요약을 확인한다. src/contracts.ts와 관련 테스트를 먼저 읽는다.
+- Track C는 [Playground](../03-studio/step3.md) 이후 제작기를 준비한다. 실제 업무 추출에는 Track A의 [Messenger](../05-collaboration/step0.md)를 사용한다. [트랙별 인계 기준](../../docs/TRACKS.md)과 src/contracts.ts를 확인한다.
 - 연동할 선행 모듈 후보는 `src/domain/library`, `ui/studio`, `ui/messenger`이다. 경로가 달라졌다면 인계된 실제 파일을 사용한다.
 
 ## 작업

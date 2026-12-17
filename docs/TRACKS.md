@@ -1,0 +1,88 @@
+# Docket 3인 개발 분담표
+
+[공식 명세](SPEC.md) · [작업별 인수 기준](DELIVERY.md) · [활성 단계](../phases/index.json)
+
+각 작업의 담당자는 phase별 index.json의 track 필드로 확인한다. A는 Codex, B와 C는 나머지 두 작업자다. 41개 작업의 주 담당자는 한 명씩이다. 개수는 예상 공수와 다를 수 있다.
+
+| 시점 | A · 플랫폼과 협업 | B · Jira와 개인 업무 | C · Studio와 학습 |
+|---|---|---|---|
+| 동시 착수 | 01 Forge 진입점과 공통 계약 | 02 합성 댓글로 요청 판정 테스트 | 03 직무·팀·스킬 카탈로그와 이름 검증 |
+| 첫 통합 준비 | 저장·접근·실행 엔진을 B와 C에 인계 | PM·QA와 프로젝트 판정 연결, T01–T08 주관 | 배치·리더십·Playground, PM·QA 프리셋 호환 확인 |
+| 기능 확장 | 05 메신저·위임·회의·보고 | 02 Guardian 검증 후 04 업무·승인·Jira 실행 | 06 스킬·지식·기억·코칭 |
+| 합류 | 실행 경로·예산 검증 | 업무 데이터·승인·권한 회수 확인 | Overview 실제 연결 후 UI 검수 |
+
+## Track A · Codex · 14개
+
+01과 05를 맡고 07의 전체 회귀와 공통 브랜치 통합을 담당한다. 첫 인계에서 src/contracts.ts의 공통 ID·권한·실행·오류 계약, 가짜 Jira와 모델 인터페이스를 먼저 공유한다. 전체 엔진 완료까지 다른 두 트랙이 기다리지 않도록 계약 변경을 작은 커밋으로 전달한다.
+
+| Phase / Step | 작업 | 담당 범위 |
+|---|---|---|
+| 01 / 0 | [forge-surfaces](../phases/01-foundation/step0.md) | manifest.yml과 React·Vite Custom UI에서 Global Page, Project Page, Project Settings Page, Issue Panel의 네 진입점을 연결한다 |
+| 01 / 1 | [design-foundation](../phases/01-foundation/step1.md) | ADS 토큰·아이콘·Jira 테마·AI 배지와 공통 목록, 상태, 상세 패널, 확인창, 오류·빈 상태를 구성한다 |
+| 01 / 2 | [storage-contracts](../phases/01-foundation/step2.md) | Forge SQL의 설치·소유자·프로젝트 키, 버전 조건부 변경과 멱등 키, KVS 표시 설정, 파일 참조를 정의한다 |
+| 01 / 3 | [access-boundaries](../phases/01-foundation/step3.md) | Bridge Resolver의 입력·출력 스키마와 오류 계약을 적용한다 |
+| 01 / 4 | [jira-evidence](../phases/01-foundation/step4.md) | Jira REST v3에서 설명·댓글·변경분의 작성자·시각·공개 범위·버전·원문 위치를 수집한다 |
+| 01 / 5 | [safety-engine](../phases/01-foundation/step5.md) | 큐 등록·실행·확정 전에 권한·기한·승인·중지 세대와 최초 업무 경로를 검사한다 |
+| 01 / 6 | [usage-budget](../phases/01-foundation/step6.md) | 설치부터 최초 업무 및 Guardian까지 호출 횟수와 금액을 함께 예약한다 |
+| 01 / 7 | [shared-analysis](../phases/01-foundation/step7.md) | 영역·유효 권한·원문 버전별 공통 사실과 직무·지침·규칙·모델별 추론 캐시를 분리한다 |
+| 01 / 8 | [run-engine](../phases/01-foundation/step8.md) | TypeScript 상태 기계와 Async Events 소비자를 연결한다 |
+| 05 / 0 | [messenger](../phases/05-collaboration/step0.md) | 배치 DM·팀 상설방·주제 스레드·프로젝트 공용방에 그룹·리더·전체 멘션, 첨부·인용·답글·고정·검색·선택 전달·예약, 명령 13종의 라우팅을 연결한다 |
+| 05 / 1 | [delegation](../phases/05-collaboration/step1.md) | 대화·My Tasks에서 지원·부분·전체·모니터링 요청을 생성한다 |
+| 05 / 2 | [meetings](../phases/05-collaboration/step2.md) | 9개 안건 유형과 독립·구조화·진행자 주도 방식을 제공한다 |
+| 05 / 3 | [proactive-reports](../phases/05-collaboration/step3.md) | Critical·High·Normal·Low·Info별 즉시·리더·묶음·일별·기록 경로와 조건별 관심 이슈, 보류·상위 보고·재알림·백업을 구현한다. |
+| 07 / 1 | [full-regression](../phases/07-release/step1.md) | P01–P19별 정상·거절·실패 복구와 A01–A37을 시험한다 |
+
+## Track B · 작업자 2 · 14개
+
+02와 04를 맡고 07에서 Rovo 채택 여부를 기록한다. 첫 작업은 A01–A05의 공개 댓글과 철회를 이용한 순수 판정 테스트다. A의 접근·공통 사실·실행 엔진을 병합한 뒤 실제 분석에 연결한다. C에 전달할 PM·QA 프리셋은 첫 통합용으로 독립 유지한다.
+
+| Phase / Step | 작업 | 담당 범위 |
+|---|---|---|
+| 02 / 0 | [request-engine](../phases/02-review/step0.md) | 승인·전달·답변·조치·약속·검토와 Single/Any/All/Role/Unknown을 대조한다 |
+| 02 / 1 | [project-runtime](../phases/02-review/step1.md) | 전수 탐색과 이벤트·예약 대조를 같은 처리 경로에 연결한다 |
+| 02 / 2 | [project-surfaces](../phases/02-review/step2.md) | Waiting On, Completion Check, Agent Activity, Agent Settings를 연결한다 |
+| 02 / 3 | [release-team](../phases/02-review/step3.md) | 기존 실행 엔진 위에 개인 Release Review Team, 팀방, 이름·보고 방식 저장, PM → QA → PM 검토와 원문 이동을 연결한다 |
+| 02 / 4 | [first-integration](../phases/02-review/step4.md) | M01–M10 읽기 전용 빌드를 고정한다 |
+| 02 / 5 | [guardian](../phases/02-review/step5.md) | 첫 통합 입력에 Off, Observe, Alert, Intervene, Protect를 비교한다 |
+| 02 / 6 | [safety-center](../phases/02-review/step6.md) | 사건 경로, 업무·에이전트·팀·관리 영역 정지와 재개, 기존·신규 팀 정책, 일·주·월별 호출·토큰·시간·동시성·단가·예약·추정·청구·예측을 표시한다. |
+| 04 / 0 | [private-tasks](../phases/04-workspace/step0.md) | 개인 업무 CRUD와 반복 회차·수동 기록·타이머·알림을 구현한다 |
+| 04 / 1 | [my-work](../phases/04-workspace/step1.md) | Quick add, List·Board·Calendar·Timeline, Smart List와 마지막 보기를 제공한다 |
+| 04 / 2 | [action-policy](../phases/04-workspace/step2.md) | 직무별 5종 프리셋과 WHEN/WHO/WHERE/IF/THEN 규칙, 자동화 미리보기, 지침 충돌 4모드와 예외 범위·만료를 구현한다. |
+| 04 / 3 | [approval-inbox](../phases/04-workspace/step3.md) | Approval Inbox·업무·대화가 공유할 요청과 전후 차이, 단일·전원·누구나 한 명·순차 승인, 반려·수정·취소·만료를 구현한다. |
+| 04 / 4 | [jira-actions](../phases/04-workspace/step4.md) | 댓글·생성·담당자·우선순위·기한·상태 변경 어댑터에 asUser, 최신 원문·권한·승인·확인·초안 해시, 중지·변경량 한도, 단일 선점을 적용한다. |
+| 04 / 5 | [jira-conversion](../phases/04-workspace/step5.md) | 사용자 직접 시작 → 프로젝트·유형 → 필수 필드 매핑 → 공개 범위·원본 차이 → 확인 → 기존 생성 어댑터 → 양쪽 연결을 구현한다. |
+| 07 / 2 | [rovo](../phases/07-release/step2.md) | 전체 회귀 후 Best Agents 채택 여부를 먼저 판단한다 |
+
+## Track C · 작업자 3 · 13개
+
+03과 06을 맡고 07의 UI 검수 및 제출 준비를 담당한다. 첫 작업은 템플릿 9종과 스킬 57종, 중복 이름·정원 경계 테스트다. A의 저장·권한 계층이 준비되면 실제 배치에 연결한다. B의 첫 통합은 Studio 완성에 의존하지 않는다.
+
+| Phase / Step | 작업 | 담당 범위 |
+|---|---|---|
+| 03 / 0 | [agent-team-library](../phases/03-studio/step0.md) | 기본 직무 11종과 Custom, 팀 템플릿 9종, 기본 스킬 57종의 정의와 직무별 장착을 등록한다 |
+| 03 / 1 | [deployments](../phases/03-studio/step1.md) | 개인 팀은 연결 프로젝트 0개부터 허용한다 |
+| 03 / 2 | [leadership](../phases/03-studio/step2.md) | 사용자·AI·무리더, Manager 기본과 리더 5종 프리셋, Advisor·Reviewer, A–D 자율성 및 수명주기와 실행 상태를 구현한다 |
+| 03 / 3 | [playground](../phases/03-studio/step3.md) | Agent / Team Builder에서 템플릿·자연어·빈 양식·복제를 Quick과 Advanced로 연결한다 |
+| 06 / 0 | [skills](../phases/06-learning/step0.md) | Instruction·Action·Workflow를 Simple·Advanced에서 제작한다 |
+| 06 / 1 | [skill-runtime](../phases/06-learning/step1.md) | 단독·팀·에이전트 실행과 명시 지정 → 워크플로 → 팀 규칙 → 에이전트 선택을 적용한다 |
+| 06 / 2 | [knowledge](../phases/06-learning/step2.md) | 지침과 Library에서 Jira·Confluence·PDF·DOCX·Markdown·TXT·Excel·CSV·직접 작성·승인 결정을 연결한다 |
+| 06 / 3 | [memory](../phases/06-learning/step3.md) | Working·Conversation·Long-term을 분리한다 |
+| 06 / 4 | [work-insights](../phases/06-learning/step4.md) | 동의한 업무만 최근 30일과 직전 기간으로 비교한다 |
+| 06 / 5 | [work-coach](../phases/06-learning/step5.md) | 기본 또는 선택 에이전트와 5개 모드, 목표·기준값·확인일·거절·보류, 일간·주간·월간 개인 Messenger 보고와 PDF·Markdown·CSV 선택 내보내기를 구현한다. |
+| 06 / 6 | [workspace-overview](../phases/06-learning/step6.md) | 개인 Overview의 My Day·팀 상태·대기·승인·위험 위젯과 공용 팀의 분석 범위·Risks·Reports·Activity를 분리한다 |
+| 07 / 0 | [ui-verification](../phases/07-release/step0.md) | 실사이트와 Playwright에서 네 진입점 및 읽기 전용 대체 경로, 테마·밀도·영문 UI·원문 보존, 키보드·스크린 리더·모션 감소·차트 표·로딩·오류·결과 불명을 점검한다. |
+| 07 / 3 | [submission](../phases/07-release/step3.md) | 검증 빌드와 설치 링크·App ID·권한별 영문 안내·실제 예제·오류 복구·프로젝트 문서 영문화·AI 도구와 기존 자산 공개·새 기여·영상·제출 폼을 대조한다. |
+
+## 병합과 인계 순서
+
+1. 세 작업자는 이 분담표가 포함된 동일 커밋에서 별도 체크아웃과 codex/ 브랜치로 시작한다. 공통 원본인 manifest.yml, package.json, 잠금 파일, src/contracts.ts, 공용 UI와 루트 라우팅은 A가 통합한다. B와 C는 기능별 모듈·테스트를 소유하고 필요한 공통 변경을 A에게 전달한다. 각자 맡은 phase의 상태만 갱신한다. phases/index.json을 병합할 때 다른 트랙의 완료 기록을 보존한다.
+2. 준비 단계에서는 모의 입력으로 독립 구현한다. 연결 전 선행 작업의 브랜치·커밋·실제 파일·검증 결과를 확인한다. 모의 테스트만 통과한 작업은 실연동 완료로 표시하지 않는다. A가 접근·실행·예산 검증을 마치기 전 모델 호출을 시작하지 않는다.
+3. B가 02의 release-team과 C가 03의 deployments를 인계하면 A가 05 메신저를 연결한다. B의 approval-inbox와 my-work, C의 leadership을 받아 승인·위임까지 검증한다. B의 04는 A의 접근 계약과 B의 첫 통합 결과를 사용하고, C의 팀 선택은 배치 계약이 준비되면 연결한다.
+4. C는 03 완료 후 06의 제작기를 먼저 개발한다. A의 messenger로 Save as skill을, B의 private-tasks와 my-work로 기억·분석을, A의 proactive-reports로 코칭을 연결한다. 01–05의 검증된 변경을 병합한 뒤 06 마지막 Overview를 확인한다.
+5. 07은 같은 통합 브랜치에서 한 번에 한 사람만 진행한다. C의 UI 검수 → A의 전체 회귀 → B의 선택적 Rovo 검토 → C의 제출 준비 순으로 커밋을 넘긴다. Rovo를 생략하면 B가 미채택 사유만 기록한다. 채택하여 빌드가 바뀌면 A가 다시 회귀 검증한다. 외부 제출은 별도 승인 대상이다.
+
+## 실행기 사용 주의
+
+scripts/execute.py는 track을 읽어 담당자를 선택하지 않는다. 지정 phase의 남은 모든 작업을 실행한다. 01–06은 한 담당자가 해당 phase의 의존성을 확보한 경우에만 일괄 실행한다. 모의 구현을 먼저 하거나 07을 인계할 때는 해당 step만 직접 진행한다. 같은 phase 또는 같은 체크아웃에서 두 작업자가 동시에 구현하지 않는다.
+
+인계 시 담당자와 phase/step, 브랜치와 커밋, 변경된 계약, npm run check 결과, 실사이트 확인 여부, 남은 의존성을 남긴다. 통합 후 A가 변경된 경로를 다시 검사한다.
