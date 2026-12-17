@@ -7,14 +7,23 @@ HTML 파일을 내려받아 브라우저에서 연다. 외부 서버나 토큰 �
 ## Jira에서 Docket 열기
 
 - **프로젝트** — Payments의 Board, List 옆에 [Docket 탭](../wireframes/index.html)이 있다. 이 [프로젝트 페이지](https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-project-page/) 안에서 Waiting On, Agent Activity, Agent Settings를 전환한다.
-- **이슈** — [Board](../wireframes/index.html#board)에서 Payment release를 열고 제목 아래 **Docket · Completion Check**를 누른다. Description과 Activity 사이에 [이슈 패널](https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-issue-panel/)이 펼쳐진다. 실제 Jira에서는 이슈 편집 권한이 있어야 패널 추가 버튼이 보인다.
+- **이슈** — [Board](../wireframes/index.html#board)에서 Payment release를 열고 제목 옆 **Docket**를 누른다. Description과 Activity 사이에 [이슈 패널](https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-issue-panel/)이 펼쳐진다. 실제 Jira에서는 이슈 편집 권한이 있어야 패널 추가 버튼이 보인다.
 - **바로 비교** — [PAY-142 상세](../wireframes/index.html#issue)에서 Jira 상태는 Done이지만 세 요청 중 두 건만 이행됐다. Release approval의 근거를 아래 Comments와 대조할 수 있다.
 
 ![Payments 프로젝트 보드와 Docket 탭](../wireframes/board.png)
 
 ![PAY-142에서 패널을 열기 전](../wireframes/issue.png)
 
-Jira 탐색과 이슈 필드는 배치 설명을 위한 모의 화면이다. 실제 앱이 그리는 범위는 Docket 탭의 본문과 이슈 패널 내부다. 검색은 샘플 이슈 두 건으로 제한하며 Create는 위치만 표시한다. 테마는 브라우저 설정을 따른다.
+오른쪽 위 프로필을 열면 역할을 바꾸거나 First run, Simulate event, Reset demo를 실행할 수 있다. 넓은 화면에서는 왼쪽 위 버튼으로 사이드바를 접고 펼친다. 보드에서 이슈 키·제목 검색과 담당자 필터를 함께 사용할 수 있다.
+
+### Atlassian 공개 캡처와 비교
+
+| 기준 화면 | 기존 와이어프레임 | 반영한 배치 |
+|---|---|---|
+| [Jira 탐색 안내](https://support.atlassian.com/jira-software-cloud/docs/what-is-the-new-navigation-in-jira/) · [프로젝트 캡처](https://images.ctfassets.net/zsv3d0ugroxu/6hjTEkGdu6NOmXMM3o4QhN/1ddc5cd5277ac5c3a789cfe53a7ba341/Jira_feature_-_Horizontal_project_nav.png) | Payments와 최근 이슈 위주로 구성한 사이드바, Board·List·Docket 세 탭 | 공통 메뉴 아래 Spaces와 보드를 배치하고 가로 탭에 Docket을 추가했다. 보드 위에 검색, 아바타와 필터를 모았다. |
+| [새 이슈 상세 안내](https://community.atlassian.com/forums/discussion/3287672/general-availability-the-new-jira-work-item-view) · [이슈 캡처](https://us.v-cdn.net/6038660/uploads/J8AR4LPCFW75/image.png) | 고정 사이드바, 제목 아래 앱 버튼, 두 열의 속성 표 | 사이드바를 기본으로 접고 제목 옆에 앱 버튼을 놓았다. 오른쪽 상단에 상태를 표시하고 Details의 필드명 아래에 값을 배치했다. Activity 위에 Completion Check가 열린다. |
+
+Jira 탐색과 이슈 필드는 모의 화면이다. 실제 앱이 그리는 범위는 Docket 탭의 본문과 이슈 패널 내부다. 공개 캡처의 프로젝트와 필드는 예시이며 이 데모는 Payments의 합성 이슈 두 건을 사용한다. Create, Ask Rovo, 추가 프로젝트 탭, 첨부와 댓글 입력 등 주변 Jira 기능은 배치만 표시한다. 브라우저 설정에 따라 테마가 바뀐다.
 
 ## 1. Agent Settings
 

@@ -61,19 +61,39 @@ header{gap:12px;padding:0 16px;height:48px}
 .search{justify-content:start;font-weight:400;background:var(--surface);display:flex;align-items:center;gap:8px;width:min(46vw,660px);border:1px solid var(--edge);padding:5px 10px;border-radius:5px;color:var(--muted);margin:auto}
 header .profile{padding:0 4px;line-height:16px}
 header .avatar,.metadata .avatar,.board .avatar,.workList .avatar{width:24px;height:24px;font-size:11px}
-.shell{min-height:calc(100vh - 48px);grid-template-columns:232px minmax(0,1fr)}
+.shell{min-height:calc(100vh - 48px);grid-template-columns:252px minmax(0,1fr)}
 aside{background:var(--surface);padding:16px 12px;gap:20px}
 aside nav{display:grid;gap:2px}
 aside nav button{min-height:32px;text-align:left;padding:4px 10px;font-size:14px}
 aside .cap{letter-spacing:0;text-transform:none;font-size:12px;color:var(--muted);margin:0 10px 6px}
-aside .demo{background:var(--wash);border:0;border-radius:6px;padding:12px}
-aside .demo button{min-height:28px}
+.demo{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin:0;border-top:1px solid var(--line);padding:12px;background:var(--wash)}
+.demo button{width:auto;min-height:28px}
+.demo .cap{margin:0;text-transform:none;letter-spacing:0}
+aside nav .hostOnly,aside summary,.spaceLabel{display:flex;padding:6px 10px;gap:10px;align-items:center;color:var(--muted)}
+aside summary{cursor:pointer;list-style:none}
+aside summary:after{content:"›";margin-left:auto}
+aside details[open] summary:after{content:"⌄"}
+aside .cap{margin:8px 0 4px 24px}
+aside .boardLink{margin-left:24px}
+.shell.collapsed{grid-template-columns:1fr}
+.collapsed aside{display:none}
+.rovo,.nativeIcon,.shortcuts span{border:1px solid var(--line);padding:4px 8px;border-radius:5px;font-weight:600}
+.rovo b{color:#6554c0}
+.utilities{gap:16px}
+.tools{gap:8px}
+.search{width:min(41vw,650px)}
+header .crumb svg{background:#1868db;border-radius:5px;padding:3px;width:24px;height:24px}
+header .crumb path{fill:white}
+header .crumb{gap:6px}
+header .crumb strong{font-size:17px}
+main{max-width:none;padding:16px 24px 32px}
+main nav{display:flex;gap:8px;flex-wrap:wrap}
+.projectNav .hostOnly{padding:8px 6px;font-weight:500;color:var(--muted);gap:6px}
 .pay,.docket{display:inline-grid;place-items:center;background:#1868db;color:white;border-radius:4px;width:20px;height:20px;flex:none}
 .docket{background:#6254c5}
 .spaceTitle{margin:8px 0 12px}
 .spaceTitle .pay{width:28px;height:28px}
-main{max-width:none;padding:18px 32px 40px}
-main nav{display:flex;gap:8px;flex-wrap:wrap}
+
 .projectNav{border-bottom:2px solid var(--line);margin-bottom:16px}
 .projectNav button{border-radius:0;gap:6px;padding:8px 10px;color:var(--muted)}
 .projectNav button.active{box-shadow:0 2px var(--link);background:transparent;color:var(--link)}
@@ -86,7 +106,16 @@ main nav{display:flex;gap:8px;flex-wrap:wrap}
 .issueKey{white-space:nowrap;color:var(--muted);font-size:13px;gap:5px;font-weight:500}
 .issueKey svg{color:var(--link)}
 .board,.issueGrid{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
-.board section{padding:10px;background:var(--wash);border-radius:6px;min-height:50vh}
+.boardTools{margin-bottom:16px}
+.boardSearch{position:relative}
+.boardSearch svg{position:absolute;right:8px;pointer-events:none}
+.boardSearch #boardQuery{width:144px;padding:4px 26px 4px 8px;border-radius:4px}
+.faces{display:flex;padding-left:6px}
+.faces .avatar{margin-left:-6px;border:2px solid var(--surface)}
+.board button[hidden]{display:none}
+.board h3 span{padding-left:6px}
+.board h3 svg{color:var(--good)}
+.board section{padding:8px;background:var(--wash);border-radius:6px;min-height:calc(100vh - 280px)}
 .board h3{font-size:12px;color:var(--muted);text-transform:uppercase;margin:4px 4px 14px}
 .board button,.workList button{background:var(--surface);width:100%;font-weight:400;text-align:left}
 .board button{display:grid;justify-content:stretch;gap:22px;padding:12px;border:1px solid var(--line);box-shadow:0 1px 2px #091e4220}
@@ -94,7 +123,7 @@ main nav{display:flex;gap:8px;flex-wrap:wrap}
 .workList button:hover,.board button:hover{background:var(--hover)}
 .trail{margin-bottom:20px;color:var(--muted)}
 .trail .row{gap:6px}
-.issueGrid{grid-template-columns:minmax(0,1fr) minmax(260px,29%);gap:32px}
+.issueGrid{grid-template-columns:minmax(0,1fr) minmax(260px,30%);gap:32px}
 .issueGrid h2{font-size:15px}
 .description,.comment p{margin-top:8px;color:var(--ink)}
 .outline{background:var(--surface);border-color:var(--line)}
@@ -107,15 +136,26 @@ main nav{display:flex;gap:8px;flex-wrap:wrap}
 .comments{margin-top:24px}
 .comment{align-items:start;margin-bottom:14px}
 .comment p{margin-top:2px}
-.metadata>div .pill{font-size:14px;padding:6px 12px}
-.metadata details{margin-top:16px;border:1px solid var(--line);border-radius:6px}
-.metadata summary{font-weight:600;cursor:pointer;padding:12px}
-.metadata dl{display:grid;grid-template-columns:38% 1fr;gap:18px 8px;border-top:1px solid var(--line);margin:0;padding:16px;align-items:center}
-.metadata dt{color:var(--muted);font-size:13px;font-weight:600}
+.issueTitle{margin-bottom:24px}
+.actions{gap:6px}
+.nativeIcon{padding:6px;display:flex}
+.shortcuts{margin:20px 0 28px;font-size:13px;gap:6px}
+.composer{border:1px solid var(--line);border-radius:12px;margin:16px 0;padding:18px}
+kbd{background:var(--hover);padding:2px 4px;border-radius:3px}
+.statusBar{padding:14px;border-radius:8px}
+.statusBar strong{border:1px solid currentColor;border-radius:16px;padding:2px 8px;gap:5px;font-size:13px}
+.metadata details,.extra{margin-top:10px;border:1px solid var(--line);border-radius:8px}
+.metadata summary,.extra{font-weight:600;cursor:pointer;padding:14px 16px}
+.extra{cursor:default}
+.metadata dl{margin:0;padding:0 16px 18px}
+.metadata dt{color:var(--muted);font-size:12px;font-weight:600;margin:12px 0 3px}
 .metadata dd{margin:0;display:flex;align-items:center;gap:6px}
 .priority{color:#e68a00;font-size:20px}
+@media(max-width:1250px){
+ .projectNav .hostOnly:nth-of-type(n+4){display:none}
+}
 @media(max-width:1120px){
- .shell{grid-template-columns:190px minmax(0,1fr)}
+ .shell{grid-template-columns:218px minmax(0,1fr)}
  main{padding:16px 20px}
  .issueGrid{gap:16px}
  #completion .wide{flex-basis:100%}
@@ -123,20 +163,18 @@ main nav{display:flex;gap:8px;flex-wrap:wrap}
 @media(max-width:1020px){
  aside{order:2;border-top:1px solid var(--line);padding:8px}
  aside nav{display:none}
- aside .demo{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:4px}
- aside .demo .cap{display:block;margin:6px}
  .shell{display:flex;flex-direction:column}
+ aside,.toggle,.utilities .rovo,.projectNav .hostOnly:nth-of-type(n+3){display:none}
  main{flex:1}
 }
 @media(max-width:790px){
  .issueGrid{grid-template-columns:1fr}
  .metadata{grid-row:1}
  .metadata details{margin-top:6px}
- .metadata dl{grid-template-columns:32% 1fr}
  .board{grid-template-columns:1fr}
  .board section{min-height:auto}
  .board h3{margin:2px}
- header .tools,.launcher{display:none}
+ header .tools,.launcher,.projectNav .hostOnly,.boardTools .hostOnly,.extra{display:none}
  header .profile{margin-left:auto}
 }
 @media(max-width:600px){
@@ -146,6 +184,13 @@ main nav{display:flex;gap:8px;flex-wrap:wrap}
  .subNav svg{display:none}
  .subNav button{flex:1}
  .workList .wide{flex-basis:55%}
+ .utilities{gap:10px}
+ .boardSearch #boardQuery{width:112px}
+ .shortcuts,.nativeIcon{display:none}
+ .actions{flex-wrap:wrap}
+ .demo{gap:3px}
+ .demo .cap{display:none}
+ .demo button{padding:4px}
  .trail>.link{display:none}
  .trail .row{gap:3px}
  #completion{padding-inline:10px}
@@ -157,6 +202,14 @@ main nav{display:flex;gap:8px;flex-wrap:wrap}
 <script>
 const $=s=>document.querySelector(s),app=$('#app'),modal=$('#modal')
 const paths={
+ sidebar:'M3 4h18v16H3zM10 4v16M6 9v6',
+ apps:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 17h6m-3-3v6',
+ star:'M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z',
+ calendar:'M3 5h18v16H3zM3 10h18M8 3v4m8-4v4',
+ bell:'M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 20h4',
+ help:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 1 1 4 3l-1 2m0 3v.1',
+ timeline:'M3 5h9M7 10h13M4 15h9m-3 5h11',
+ filter:'M3 6h18M6 12h12M9 18h6',
  board:'M3 4h18v16H3zM9 4v16m6-16v16',
  list:'M3 6h1m4 0h13M3 12h1m4 0h13M3 18h1m4 0h13',
  search:'M17 17l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
@@ -236,58 +289,82 @@ const tickets=[
 const issueKey=k=>`<span class="row issueKey">${icon('check',16)} PAY-${k}</span>`
 const issueStatus=t=>tag(t.status,t.key===142?'green':'blue')
 let previousPage=1,panelOpen=false
+const placeholder=(i,name)=>`<span class="hostOnly row" title="Jira · preview only">${icon(i,16)}${name}</span>`
+let projectSidebar=true,issueSidebar=false
 function project(){
  const appPage=page<4
  const tabButton=(i,label,mark,selected)=>`<button data-action="nav:${i}" ${selected?'class="active" aria-current="page"':''}>${mark}${label}</button>`
  return `<div class="project">
  <p class="sm">Spaces</p>
- <div class="row spaceTitle">${projectIcon}<h1>Payments</h1><span class="muted">${icon('people')}</span></div>
+ <div class="row spaceTitle">${projectIcon}<h1>Payments</h1><span class="muted">•••</span></div>
  <nav aria-label="Payments" class="projectNav">
+ ${placeholder('scope','Summary')}${placeholder('timeline','Timeline')}${placeholder('list','Backlog')}
  ${tabButton(4,'Board',icon('board'),page===4)}
+ ${placeholder('calendar','Calendar')}
  ${tabButton(5,'List',icon('list'),page===5)}
+ ${placeholder('activity','Reports')}
  ${tabButton(1,'Docket',docket,appPage)}
+ <span class="hostOnly row">More ${icon('down',14)} ${icon('plus')}</span>
  </nav></div>
  ${appPage?`<nav class="subNav row wrap" aria-label="Docket">${[1,3,0].map(i=>tabButton(i,nav[i][1],icon(nav[i][0]),page===i)).join('')}</nav>
  <section class="embedded">${[settings,waiting,null,activity][page]()}</section>`:jiraWork()}`
 }
 function jiraWork(){
  if(page===5)return `<div class="workList">${tickets.map(t=>`<button data-action="ticket:${t.key}">${issueKey(t.key)}<strong class="wide">${t.title}</strong>${issueStatus(t)}${avatar(t.owner)}</button>`).join('')}</div>`
- return `<div class="row vspace">${avatar(0)}${avatar(1)}${avatar(2)}<small>2 work items</small></div>
+ return `<div class="row wrap boardTools">
+ <div class="row boardSearch"><input type="search" aria-label="Search board" id="boardQuery">${icon('search',16)}</div>
+ <div class="faces">${avatar(0)}${avatar(1)}${avatar(2)}</div>
+ <select id="owner" aria-label="Filter by assignee"><option value="">Filter</option>${names.map((name,i)=>`<option value="${i}">${name}</option>`).join('')}</select>
+ <span class="push hostOnly row">Group by: None ${icon('down')} ${icon('settings')} •••</span></div>
  <div class="board">${['To do','In progress','Done'].map(status=>{
  const cards=tickets.filter(t=>t.status===status)
- return `<section><h3>${status} · ${cards.length}</h3>${cards.map(t=>`<button data-action="ticket:${t.key}">${t.title}<span class="spread">${issueKey(t.key)}${avatar(t.owner)}</span></button>`).join('')}</section>`
+ return `<section><h3>${status} <span>${cards.length}</span> ${status==="Done"?icon("tick",14):""}</h3>${cards.map(t=>`<button data-owner="${t.owner}" data-action="ticket:${t.key}">${t.title}<span class="spread">${issueKey(t.key)}<span class="row"><b class="priority">=</b>${avatar(t.owner)}</span></span></button>`).join('')}</section>`
  }).join('')}</div>`
+}
+function filterBoard(){
+ const query=$('#boardQuery').value.trim().toLowerCase(),owner=$('#owner').value
+ for(const column of document.querySelectorAll('.board section')){
+  let count=0
+  for(const card of column.querySelectorAll('button')){
+   card.hidden=!card.textContent.toLowerCase().includes(query)||(owner!==''&&card.dataset.owner!==owner)
+   if(!card.hidden)count++
+  }
+  column.querySelector('h3 span').textContent=count
+ }
 }
 function issueView(){
  const t=tickets.find(t=>t.key===issue)
  const comment=(n,text)=>`<div class="comment row">${avatar(n)}<div><strong>${names[n]}</strong><p>${text}</p></div></div>`
  return `<div class="spread wrap trail"><div class="row wrap">
- ${btn('back',previousPage===4?'Board':previousPage===5?'List':'Docket','back','ghost')}
- <span>/</span>${btn('nav:4','Payments','','ghost')} / ${issueKey(issue)}</div>
+ ${btn('back',projectIcon+' Payments','','ghost')} / ${issueKey(issue)}</div>
  ${btn('nav:1','Waiting On','waiting','link sm')}</div>
- <div class="issueGrid"><article><h1>${t.title}</h1>
- <div class="row wrap vspace">
- <button data-action="panel" aria-expanded="${panelOpen}" class="outline">${docket} Docket · Completion Check ${icon('down',14)}</button>
- </div>
+ <div class="issueGrid"><article><div class="spread wrap issueTitle"><h1>${t.title}</h1>
+ <div class="row actions"><span class="nativeIcon">${icon('plus')}</span><span class="nativeIcon">${icon('apps')}</span>
+ <button data-action="panel" aria-expanded="${panelOpen}" class="outline" aria-label="Docket · Completion Check" title="Completion Check">${docket} Docket ${icon('down',14)}</button>
+ </div></div>
  <h2>Description</h2><p class="description">${t.description}</p>
+ <div class="row wrap shortcuts"><span>Add attachment</span><span>Add subtask</span><span>Add linked work item</span></div>
  ${panelOpen?check():''}
- <section class="comments"><h2>Activity</h2>
- <div class="row vspace"><span class="muted">Show:</span>${tag('Comments','blue')}</div>
+ <section class="comments"><div class="row"><h2>Activity</h2><span class="muted">Comments</span><span class="push row muted">All ${icon('filter',16)} •••</span></div>
+ <div class="composer muted">Add a comment or press <kbd>M</kbd></div>
  ${comment(0,source(get(issue===142?0:3)))}
  ${issue===142?comment(2,get(1).quote)+comment(1,replies[pending||approval]):''}
  </section></article>
- <div class="metadata"><div class="row">${issueStatus(t)}<small>Jira status</small></div>
- <details ${matchMedia('(min-width:791px)').matches?'open':''}><summary>Details</summary><dl>
+ <div class="metadata"><div class="row statusBar ${issue===142?'green':'blue'}"><strong class="row">${icon(issue===142?'tick':'clock',15)} ${t.status} ${icon('down',14)}</strong><span class="push row">${icon('eye')} 1　•••</span></div>
+ <details ${matchMedia('(min-width:791px)').matches?'open':''}><summary>Details　···</summary><dl>
  <dt>Assignee</dt><dd>${avatar(t.owner)}${names[t.owner]}</dd>
  <dt>Reporter</dt><dd>${avatar(0)}${names[0]}</dd>
  <dt>Priority</dt><dd><b class="priority">=</b> Medium</dd>
  <dt>Labels</dt><dd>${tag('payments')}</dd>
  <dt>Team</dt><dd>Payments</dd>
- </dl></details></div></div>`
+ </dl></details>
+ <div class="extra">Development ${icon('right',14)}</div>
+ <div class="extra">Automation ${icon('right',14)}</div></div></div>`
 }
 function render(){
  document.title=(page===2?'PAY-'+issue:nav[page][1])+' · Payments · Jira'
- app.innerHTML=`<header><span class="launcher" aria-hidden="true">⠿</span><div class="row crumb"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="19" height="19"><defs>
+ const expanded=page===2?issueSidebar:projectSidebar
+ app.innerHTML=`<header><button class="ghost toggle" aria-label="Toggle sidebar" data-action="sidebar" aria-expanded="${expanded}">${icon('sidebar',18)}</button><span class="launcher" aria-hidden="true">⠿</span><div class="row crumb"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="19" height="19"><defs>
         <linearGradient x1="98.0308675%" y1="0.160599572%" x2="58.8877062%" y2="40.7655246%" id="linearGradient-1">
             <stop stop-color="#0052CC" offset="18%"></stop>
             <stop stop-color="#2684FF" offset="100%"></stop>
@@ -306,18 +383,26 @@ function render(){
  <button class="search" data-action="search">${icon('search')} Search</button>
  <span class="create row" title="Jira control · unavailable in prototype">${icon('plus')} Create</span>
  </div>
- <button data-action="profile" class="ghost profile" aria-label="Switch demo role">${avatar(user)}<span>${names[user]}<br><small>${user===2&&!reviewer?'Team member':roles[user]}</small></span>${icon('down',14)}</button></header>
- <div class="shell"><aside>
+ <div class="utilities row"><span class="rovo row"><b>◆</b> Ask Rovo</span>${icon('bell')}${icon('help')}${icon('settings')}</div>
+ <button data-action="profile" class="ghost profile" aria-label="Switch demo role or open prototype tools" title="Prototype tools · ${names[user]} · ${user===2&&!reviewer?'Team member':roles[user]}">${avatar(user)}</button></header>
+ <div class="shell ${expanded?'':'collapsed'}"><aside>
  <nav aria-label="Jira">
- <div class="cap">Spaces</div>
- <button class="active" data-action="nav:4">${projectIcon} Payments</button>
-
- </nav>
- <nav aria-label="Recent"><div class="cap">Recent</div>
- ${tickets.map(t=>`<button data-action="ticket:${t.key}">${issueKey(t.key)} ${t.title}</button>`).join('')}
- </nav>
- <div class="demo"><div class="cap">Prototype</div>${btn('start','First run','bolt','ghost sm')}${btn('simulate','Simulate event','play','ghost sm')}${btn('reset','Reset demo','history','ghost sm')}<small>Sample data · No live writes</small></div></aside>
+ ${placeholder('people','For you')}
+ <details><summary>${icon('history')} Recent</summary>
+ ${tickets.map(t=>`<button data-action="ticket:${t.key}">${issueKey(t.key)} ${t.title}</button>`).join('')}</details>
+ ${placeholder('star','Starred')}${placeholder('apps','Apps')}
+ <div class="row spaceLabel">${icon('scope')} Spaces <span class="push">＋　•••</span></div>
+ <div class="cap">Starred</div>
+ <button class="${page!==4?'active':''}" data-action="nav:4">${projectIcon} Payments<span class="push">•••</span></button>
+ <button class="boardLink ${page===4?'active':''}" data-action="nav:4">${icon('board')} Payments board</button>
+ ${placeholder('list','View all spaces')}${placeholder('filter','Filters')}${placeholder('board','Dashboards')}${placeholder('people','Teams')}
+ <div class="row spaceLabel">•••　More</div>
+ </nav></aside>
  <main>${page===2?issueView():project()}</main></div>`
+ if(page===4){
+  $('#boardQuery').oninput=filterBoard
+  $('#owner').onchange=filterBoard
+ }
  const ed=$('#rules')
  if(ed)ed.oninput=()=>{draft=ed.value;$('#preview').disabled=!draft.trim()||draft.trim()===current()||stopped();$('#dirty').textContent=draft===current()?'Published':'Draft'}
 }
@@ -372,6 +457,7 @@ function activity(){
 function dialog(title,content,actions=''){
  modal.innerHTML=`<div class="spread"><h2 id="modal-title">${title}</h2><button class="ghost" aria-label="Close" data-action="close">${icon('close',20)}</button></div>${content}${actions?`<div class="line bottom">${btn('close','Cancel','','ghost')}${actions}</div>`:''}`
  modal.setAttribute('aria-labelledby','modal-title')
+ if(modal.open)modal.querySelector("button").focus()
  if(!modal.open){
   dialogAction=document.activeElement.dataset.action
   modal.showModal()
@@ -412,6 +498,12 @@ document.onclick=async e=>{
  const b=e.target.closest('[data-action]');if(!b)return
  const [a,v]=b.dataset.action.split(':'),n=Number(v),q=get(n)
  switch(a){
+ case 'sidebar':{
+  const expanded=!$('.shell').classList.toggle('collapsed')
+  b.setAttribute('aria-expanded',String(expanded))
+  if(page===2)issueSidebar=expanded
+  else projectSidebar=expanded
+  break}
  case 'search':{
   dialog('Search Payments',`<input class="full" type="search" id="query" aria-label="Search issues" placeholder="Search by key or summary">
   <div id="matches"></div>`)
@@ -432,7 +524,8 @@ document.onclick=async e=>{
  case 'nav': page=n;refresh();scrollTo(0,0);break
  case 'close':refresh();break
  case 'reset':location.reload();break
- case 'profile':dialog('View as',names.map((name,i)=>row(name,i===2&&!reviewer?'Team member':roles[i],btn('user:'+i,user===i?'Current':'Switch','','',user===i))).join(''));break
+ case 'profile':dialog('View as',names.map((name,i)=>row(name,i===2&&!reviewer?'Team member':roles[i],btn('user:'+i,user===i?'Current':'Switch','','',user===i))).join('')+`
+ <div class="demo"><div class="cap">Prototype</div>${btn('start','First run','bolt','ghost sm')}${btn('simulate','Simulate event','play','ghost sm')}${btn('reset','Reset demo','history','ghost sm')}<small>Sample data · No live writes</small></div>`);break
  case 'user':user=n;tab=user===0?0:user===1?1:2;hidden=personal[user];refresh('Viewing as '+names[n]);break
  case 'mode':auto=!!n;if(auto&&pending&&!stopped())analyze();refresh(auto?'Automatic checks enabled.':'Manual mode enabled.');break
  case 'pause':if(paused){paused=false;if(auto&&pending&&!stopped())analyze();refresh('Agent resumed.')}else dialog('Pause analysis?', '<p>Checks will stop for everyone in Payments. Access changes and deletions still apply.</p>',btn('confirmPause','Pause agent','pause','primary'));break
