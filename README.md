@@ -4,7 +4,7 @@
 
 | 문서 | 용도 |
 |---|---|
-| [전체 제품 PRD](docs/PRD.md) | Codegeist 전체 개발 목표와 사용자 여정, 기능 P01–P15, 데이터와 권한 경계 |
+| [전체 제품 PRD](docs/PRD.md) | Codegeist 전체 개발 목표와 사용자 여정, 기능 P01–P19, 데이터와 권한 경계 |
 | [Codegeist MVP PRD](docs/MVP_PRD.md) | 첫 통합 검증 M01–M10과 보너스 B01 |
 | [전체 실행 계획](docs/DELIVERY.md) | 단계별 인수 기준과 제출 전 검증 |
 | [기존 v0.2 기획안](PRODUCT_PLAN.md) | 기존 자산 및 프로젝트 분석 기능의 상세 참고 자료 |

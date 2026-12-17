@@ -32,6 +32,33 @@
         "P02",
         "P14"
       ]
+    },
+    {
+      "step": 3,
+      "name": "safety-engine",
+      "status": "pending",
+      "requirements": [
+        "P16"
+      ]
+    },
+    {
+      "step": 4,
+      "name": "usage-budget",
+      "status": "pending",
+      "requirements": [
+        "P16",
+        "P17"
+      ]
+    },
+    {
+      "step": 5,
+      "name": "shared-analysis",
+      "status": "pending",
+      "requirements": [
+        "P16",
+        "P17",
+        "P19"
+      ]
     }
   ]
 }

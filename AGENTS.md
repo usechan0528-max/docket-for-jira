@@ -1,6 +1,6 @@
 # Docket for Jira 개발 규칙
 
-Codegeist 목표는 docs/PRD.md의 P01–P15 전체다. docs/DELIVERY.md와 phases/index.json을 실행 기준으로 삼는다. docs/MVP_PRD.md는 첫 통합 시험용이며 구현 상한이 아니다. PRODUCT_PLAN.md는 v0.2 참고 자료다. .claude/commands/harness.md에 따라 같은 단계를 동시에 실행하지 않는다. 테스트를 먼저 쓰고 npm run check 후 Conventional Commits로 기록한다. 작업 브랜치는 codex/로 시작한다.
+Codegeist 목표는 docs/PRD.md의 P01–P19 전체다. docs/DELIVERY.md와 phases/index.json을 실행 기준으로 삼는다. docs/MVP_PRD.md는 첫 통합 시험용이며 구현 상한이 아니다. PRODUCT_PLAN.md는 v0.2 참고 자료다. .claude/commands/harness.md에 따라 같은 단계를 동시에 실행하지 않는다. 테스트를 먼저 쓰고 npm run check 후 Conventional Commits로 기록한다. 작업 브랜치는 codex/로 시작한다.
 
 ## 언어 정책
 
@@ -9,6 +9,8 @@ Codegeist 목표는 docs/PRD.md의 P01–P15 전체다. docs/DELIVERY.md와 phas
 - Jira 원문과 근거 인용, 사용자 입력, 다국어 테스트 데이터는 원래 언어를 보존한다.
 
 ## CRITICAL
+
+- 모든 AI·도구 실행에 P16–P19를 적용한다. 최초 업무의 제한과 예산을 공유하고, 권한별 변경분을 먼저 처리한다. 명백한 위반과 정상 자동 처리에는 Guardian을 호출하지 않는다.
 
 - 프로젝트 공용 분석 세부 동작은 docs/TEAM_AGENT.md를 참조하고 충돌 시 전체 PRD를 우선한다. 개인 팀과 공용 팀 사이의 자동 위임과 비공개 자료 전달을 금지한다. 제한 댓글을 공유 분석에서 제외하고 사용자별 접근권을 조회 시 검사한다.
 - 팀 정정과 개인 설정을 분리한다. 결과 변경과 활동 기록은 같은 버전으로 확정한다.

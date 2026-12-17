@@ -23,7 +23,7 @@ test("both clients have memory routing and the same project rules", () => {
 test("the active Codegeist plan covers all product requirements before release", () => {
   const plan = JSON.parse(read("phases/index.json"));
   assert.equal(plan.target, "full-product");
-  const expected = new Set(Array.from({length: 15}, (_, i) => "P" + String(i + 1).padStart(2, "0")));
+  const expected = new Set(Array.from({length: 19}, (_, i) => "P" + String(i + 1).padStart(2, "0")));
   const covered = new Set();
   for (const {dir} of plan.phases.slice(0, -1)) {
     const phase = JSON.parse(read("phases/" + dir + "/index.json"));
@@ -37,4 +37,21 @@ test("the active Codegeist plan covers all product requirements before release",
     }
   }
   assert.deepEqual(covered, expected);
+});
+
+test("safety and accounting precede analysis and remain in the release plan", () => {
+  const {phases} = JSON.parse(read("phases/index.json"));
+  const steps = phases.flatMap(({dir}) => JSON.parse(read(`phases/${dir}/index.json`)).steps);
+  const order = ["safety-engine", "usage-budget", "shared-analysis", "request-engine",
+    "guardian", "safety-center", "full-regression"];
+  let previous = -1;
+  for (const name of order) {
+    const index = steps.findIndex(step => step.name === name);
+    assert.ok(index > previous, `Missing or out of order: ${name}`);
+    previous = index;
+  }
+  for (const id of ["P16", "P17", "P18", "P19"]) {
+    assert.ok(steps[previous].requirements.includes(id));
+    assert.ok(read("docs/PRD.md").includes("### " + id + " "));
+  }
 });

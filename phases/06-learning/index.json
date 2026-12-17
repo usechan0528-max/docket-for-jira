@@ -9,7 +9,9 @@
       "status": "pending",
       "requirements": [
         "P03",
-        "P09"
+        "P09",
+        "P16",
+        "P17"
       ]
     },
     {

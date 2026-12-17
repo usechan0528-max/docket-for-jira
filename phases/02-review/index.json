@@ -9,7 +9,10 @@
       "status": "pending",
       "requirements": [
         "P12",
-        "P14"
+        "P14",
+        "P16",
+        "P17",
+        "P19"
       ]
     },
     {
@@ -18,7 +21,9 @@
       "status": "pending",
       "requirements": [
         "P02",
-        "P14"
+        "P14",
+        "P16",
+        "P19"
       ]
     },
     {
@@ -39,7 +44,30 @@
         "P03",
         "P04",
         "P06",
-        "P07"
+        "P07",
+        "P16",
+        "P17",
+        "P19"
+      ]
+    },
+    {
+      "step": 4,
+      "name": "guardian",
+      "status": "pending",
+      "requirements": [
+        "P16",
+        "P17",
+        "P18"
+      ]
+    },
+    {
+      "step": 5,
+      "name": "safety-center",
+      "status": "pending",
+      "requirements": [
+        "P16",
+        "P17",
+        "P18"
       ]
     }
   ]

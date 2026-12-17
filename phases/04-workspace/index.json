@@ -8,7 +8,9 @@
       "name": "private-tasks",
       "status": "pending",
       "requirements": [
-        "P13"
+        "P13",
+        "P18",
+        "P19"
       ]
     },
     {
@@ -36,7 +38,8 @@
       "requirements": [
         "P05",
         "P13",
-        "P14"
+        "P14",
+        "P16"
       ]
     }
   ]
