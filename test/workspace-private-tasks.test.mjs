@@ -299,3 +299,18 @@ test('AI reads of another owner\'s scope see nothing', async () => {
   assert.equal((await ws.ai.tasks(alexScope, PM)).length, 0);
   assert.equal((await ws.ai.tasks(alexScope, { agentId: 'agent-alex', teamId: 'team-alex-main' })).length, 0);
 });
+
+test('linkConvertedIssue records the issue key and conversion ID once and only for the owner', async () => {
+  const { ws } = setup();
+  const task = await create(ws, { title: 'Convert me', notes: 'private' });
+  assert.equal(await ws.system.linkConvertedIssue(scopeOf(alexCtx), task.id, '10200', { issueKey: 'PAY-200', conversionId: 'dsp-1' }), false);
+  assert.equal(await ws.system.linkConvertedIssue(MINA_SCOPE, task.id, '10200', { issueKey: 'PAY-200', conversionId: 'dsp-1' }), true);
+  const linked = ok(await ws.getTask(minaCtx, { requestId: 'g1', taskId: task.id }));
+  assert.equal(linked.jiraIssueId, '10200');
+  assert.equal(linked.jiraIssueKey, 'PAY-200');
+  assert.equal(linked.jiraConversionId, 'dsp-1');
+  assert.equal(linked.notes, 'private');
+  assert.equal(await ws.system.linkConvertedIssue(MINA_SCOPE, task.id, '10200', { issueKey: 'PAY-200', conversionId: 'dsp-1' }), true);
+  assert.equal(ok(await ws.getTask(minaCtx, { requestId: 'g2', taskId: task.id })).version, linked.version);
+  assert.equal(await ws.system.linkConvertedIssue(MINA_SCOPE, task.id, '10201'), false);
+});

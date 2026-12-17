@@ -124,6 +124,9 @@ export interface PersonalTask {
   accessVersion: number;
   /** Jira issue created from this task (Convert to Jira); merged, never counted twice. */
   jiraIssueId: string | null;
+  /** Key of the converted issue and the conversion dispatch ID, set together with jiraIssueId. */
+  jiraIssueKey?: string;
+  jiraConversionId?: string;
   /** Evidence links from accepted or merged AI candidates. */
   links: { issueIds: string[]; requestIds: string[]; candidateIds: string[] };
   /** Monotonic counter for deterministic child IDs. */
