@@ -12,6 +12,7 @@ import "./skills.css";
 export interface SkillsViewProps {
   readonly scopeLabel: string;
   readonly density: Density;
+  readonly catalogOnly?: boolean;
   readonly editorMode?: "Simple" | "Advanced";
   readonly skills: readonly BaseSkillSpec[];
   readonly validationError?: string | null;
@@ -23,6 +24,7 @@ export interface SkillsViewProps {
 export function SkillsView({
   scopeLabel,
   density,
+  catalogOnly = false,
   editorMode: initialMode = "Simple",
   skills,
   validationError = null,
@@ -46,14 +48,14 @@ export function SkillsView({
             <h2>Skill Library ({skills.length})</h2>
             <span className="docket-scope">{scopeLabel}</span>
           </div>
-          <div className="skills-actions" role="group" aria-label="Editor mode">
+          {!catalogOnly && <div className="skills-actions" role="group" aria-label="Editor mode">
             <button type="button" aria-pressed={mode === "Simple"} onClick={() => setMode("Simple")}>
               Simple
             </button>
             <button type="button" aria-pressed={mode === "Advanced"} onClick={() => setMode("Advanced")}>
               Advanced
             </button>
-          </div>
+          </div>}
         </header>
 
         {validationError && (
@@ -62,7 +64,7 @@ export function SkillsView({
           </div>
         )}
 
-        <div className="skills-grid">
+        <div className={catalogOnly ? undefined : "skills-grid"}>
           <section className="skills-panel" aria-label="Base skills catalog">
             <div className="skills-header">
               <h3>Catalog</h3>
@@ -95,7 +97,7 @@ export function SkillsView({
             </ItemList>
           </section>
 
-          <section className="skills-panel" aria-label="Skill Builder">
+          {!catalogOnly && <section className="skills-panel" aria-label="Skill Builder">
             <h3>Skill Builder</h3>
             <form
               className="skills-form"
@@ -158,7 +160,7 @@ export function SkillsView({
                 </button>
               </div>
             </form>
-          </section>
+          </section>}
         </div>
       </section>
     </WorkspaceShell>

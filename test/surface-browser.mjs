@@ -3,6 +3,7 @@ import { chromium } from "playwright-core";
 import { readFile } from "node:fs/promises";
 import { resolveSurface } from "../dist/surface.js";
 
+import { StudioResolverService } from "../dist/forge/studio-resolvers.js";
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   const page = await browser.newPage();
@@ -33,6 +34,11 @@ try {
     }
     return {body:{ok:true,data:release}};
   });
+  const studio = new StudioResolverService();
+  await page.exposeFunction("studio", ({name,payload}) => studio.invoke(name,{
+    accountId:"viewer",cloudId:"site",installContext:"ari:cloud:jira::site/site",
+    installation:{ari:{installationId:"install"}}
+  },payload));
   let rooms = null;
   const messages = [];
   await page.exposeFunction("chat", (operation, payload) => {
@@ -54,6 +60,7 @@ try {
         if (name === "invoke" && args.functionKey.startsWith("messenger.")) {
           return window.chat(args.functionKey, args.payload);
         }
+        if (name === "invoke" && args.functionKey === "studio.call") return window.studio(args.payload);
         if (name === "invoke" && args.functionKey === "release.room") return window.release(args.payload);
         if (name === "invoke" && args.functionKey === "resolveSurface") return window.lookup(args.payload);
       }
@@ -133,6 +140,17 @@ try {
   await heading("Agent Settings");
   moduleKey = "docket-global";
   await open();
+  await heading("My Workspace");
+  await button("Studio").click();
+  await page.locator("#studio-name").fill("Release coordinator");
+  await button("Save draft").click();
+  await page.getByText("New draft saved.").waitFor();
+  await button("Publish version").click();
+  await page.getByText("Version published.").waitFor();
+  await button("Back to workspace").click();
+  await button("Knowledge").click();
+  await page.getByText("Preview only").first().waitFor();
+  await button("Back to workspace").click();
   await heading("My Workspace");
   rooms = { scopeKey: "current", rooms: [{
     scopeKey: "current", title: "My room", id: "team", messages: [],

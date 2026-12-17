@@ -1,5 +1,6 @@
 import api, { route } from "@forge/api";
 import Resolver from "@forge/resolver";
+import { studioCall } from "./forge/studio-host";
 import { releaseRoom } from "./forge/release-bridge";
 import { releaseJira } from "./forge/release-jira";
 import { channelSnapshot } from "./forge/channels";
@@ -40,12 +41,14 @@ function entryPoint(moduleKey: string) {
     resolver.define("release.room", async ({context,payload}) => {
       const identity=parseIdentity(context);
       const projectId=(context.extension as {project?:{id?:string}}|undefined)?.project?.id;
-      if (!identity || typeof projectId!=="string" || !/^\d+$/.test(projectId)) return {ok:false};
+      if (!identity || typeof projectId!=="string" || !/^[1-9]\d{0,254}$/.test(projectId)) return {ok:false};
       const actor={accountId:identity.accountId,installationId:identity.installationId,projectId};
       return releaseRoom(revisions,actor,releaseJira({...actor,policy:async()=>null}),payload);
     });
   }
   if (moduleKey === "docket-global" || moduleKey === "docket-project") {
+    resolver.define("studio.call", ({context,payload}) =>
+      studioCall(revisions,context,moduleKey==="docket-global"?"personal":"shared",payload));
     const snapshot = async (context: Record<string, unknown>) => {
       const actor = parseIdentity(context);
       if (!actor) return null;

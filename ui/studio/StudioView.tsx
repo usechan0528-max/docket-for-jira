@@ -15,6 +15,8 @@ import "./studio.css";
 export interface StudioViewProps {
   readonly scopeLabel: string;
   readonly density: Density;
+  readonly enableDeploy?: boolean;
+  readonly enableAdvanced?: boolean;
   readonly builderMode?: BuilderMode;
   readonly activeTab?: "agents" | "teams";
   readonly roles: readonly RoleSpec[];
@@ -29,6 +31,8 @@ export interface StudioViewProps {
 export function StudioView({
   scopeLabel,
   density,
+  enableDeploy = true,
+  enableAdvanced = true,
   builderMode: initialMode = "Quick",
   activeTab: initialTab = "agents",
   roles,
@@ -56,14 +60,14 @@ export function StudioView({
             <h2>AI Studio &amp; Library</h2>
             <span className="docket-scope">{scopeLabel}</span>
           </div>
-          <div className="studio-mode-toggle" role="group" aria-label="Builder mode">
+          {enableAdvanced && <div className="studio-mode-toggle" role="group" aria-label="Builder mode">
             <button type="button" aria-pressed={mode === "Quick"} onClick={() => setMode("Quick")}>
               Quick
             </button>
             <button type="button" aria-pressed={mode === "Advanced"} onClick={() => setMode("Advanced")}>
               Advanced
             </button>
-          </div>
+          </div>}
         </header>
 
         <nav className="studio-tabs" aria-label="Studio sections">
@@ -166,7 +170,7 @@ export function StudioView({
                 />
               </div>
 
-              {mode === "Advanced" && (
+              {enableAdvanced && mode === "Advanced" && (
                 <div className="studio-advanced" aria-label="Advanced settings">
                   <label htmlFor="studio-instructions">Work instructions</label>
                   <textarea
@@ -188,14 +192,14 @@ export function StudioView({
                 <button type="button" onClick={onPublish}>
                   Publish version
                 </button>
-                <Confirmation
+                {enableDeploy && <Confirmation
                   title="Deploy published version?"
                   trigger="Deploy"
                   confirm="Confirm deploy"
                   onConfirm={onDeploy}
                 >
                   Effective permissions and project scope will be verified before activation.
-                </Confirmation>
+                </Confirmation>}
               </div>
             </form>
           </section>

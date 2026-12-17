@@ -18,6 +18,14 @@ test("a personal workspace has no project controls or simulated review results",
   expect(html).not.toMatch(/<form|Agent Settings|Approved/);
 });
 
+test("studio navigation separates personal coaching from project resources and issue panels",()=>{
+  const personal=render({status:"ready",surface:"global",canManage:false});
+  for(const name of ["Studio","Overview","Knowledge","Skills","Coach"]) expect(personal).toContain(">"+name+"<");
+  expect(render(project)).toContain(">Studio<");
+  expect(render(project)).not.toContain(">Coach<");
+  expect(render({...project,surface:"issue",issueKey:"PAY-42"})).not.toContain(">Studio<");
+});
+
 test("project readers can look up an issue but only admins see settings", () => {
   const html = render(project);
   expect(html).toContain("Project AI Team");

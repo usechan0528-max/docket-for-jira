@@ -3,6 +3,8 @@ import { AccessError, AiBadge, DetailPanel, ItemList, StatusNote, WorkspaceShell
 import type { SurfaceState } from "../../src/surface-contract";
 import "./styles.css";
 
+const pages = ["Overview","Studio","Skills","Knowledge","Coach"] as const;
+const StudioRoutes = React.lazy(async () => ({default:(await import("./StudioRoutes")).StudioRoutes}));
 const ReleaseRoom = React.lazy(async () => ({default:(await import("../messenger/ReleaseRoom")).ReleaseRoom}));
 const ConnectedMessenger = React.lazy(() => import("../messenger/ConnectedMessenger"));
 
@@ -47,6 +49,7 @@ function IssueLookup({ onLookup }: Pick<Props, "onLookup">) {
 }
 
 export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) {
+  const [page,setPage] = useState<typeof pages[number] | null>(null);
   const [showRelease, setShowRelease] = useState(false);
   const [showMessenger, setShowMessenger] = useState(false);
   const [compact, setCompact] = useState(false);
@@ -67,6 +70,20 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
 
   const { surface, projectKey, issueKey, canManage } = state;
   const supportsMessenger = surface === "project" || surface === "global";
+  if (page && supportsMessenger && (page !== "Coach" || surface === "global")) {
+    const personal = surface === "global";
+    return <div className="docket" data-density={density}>
+      <header>
+        <button type="button" onClick={() => {setPage(null); onRetry();}}>
+          {personal ? "Back to workspace" : "Back to project"}
+        </button>
+        <span className="docket-scope">{personal ? "Personal" : "Project · "+projectKey}</span>
+      </header>
+      <React.Suspense fallback={<p role="status">Opening {page}…</p>}>
+        <StudioRoutes scope={personal ? "personal" : "shared"} density={density} page={page} />
+      </React.Suspense>
+    </div>;
+  }
   if (surface === "project" && showRelease) {
     return <WorkspaceShell density={density}>
       <button type="button" onClick={() => {setShowRelease(false); onRetry();}}>Back to project</button>
@@ -108,6 +125,10 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
         {surface === "project" && canManage &&
           <button type="button" onClick={onSettings}>Agent Settings</button>}
       </header>
+      {supportsMessenger && <nav aria-label="Workspace sections" className="docket-tools">
+        {pages.filter(item => item === "Studio" || surface === "global").map(item =>
+          <button type="button" key={item} onClick={() => setPage(item)}>{item}</button>)}
+      </nav>}
       <div className="docket-tools">
         {surface === "project" &&
           <button type="button" onClick={() => setShowRelease(true)}>Private release team</button>}
