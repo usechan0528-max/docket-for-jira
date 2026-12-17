@@ -70,6 +70,15 @@ export function fingerprint(
   ]);
 }
 
+/** Fingerprint analyzeIssue would assign, without calling the model. */
+export function issueFingerprint(
+  facts: IssueFacts,
+  policyVersion: string,
+  interpreter: { role: string; modelVersion: string }
+): string {
+  return fingerprint(facts, modelSources(shareableSources(facts)), policyVersion, interpreter);
+}
+
 /** Rough unit estimate for budget reservation: characters / 4, at least one unit. */
 export function estimateUnits(sources: readonly ModelSource[]): number {
   const chars = sources.reduce((sum, source) => sum + source.text.length, 0);
