@@ -1,4 +1,4 @@
-"""harness_hook.py PreToolUse 가드 테스트."""
+"""harness_hook.py PreToolUse guard tests."""
 
 import json
 import subprocess

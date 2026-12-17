@@ -13,7 +13,7 @@ DESTRUCTIVE_PATTERNS = (
     r"\bgit\s+reset\s+--hard\b",
     r"\bDROP\s+TABLE\b",
 )
-# PowerShell 삭제 명령(Remove-Item 및 별칭)은 -Recurse와 -Force가 함께 있을 때 차단한다.
+# Block Remove-Item and its aliases when both -Recurse and -Force are present.
 REMOVE_ITEM = r"(?:^|[\s;|&(])(?:Remove-Item|rm|del|ri|rmdir|rd|erase)\s"
 
 

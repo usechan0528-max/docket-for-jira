@@ -1,6 +1,5 @@
 """
-execute.py 리팩터링 안전망 테스트.
-리팩터링 전후 동작이 동일한지 검증한다.
+Regression tests for the step executor.
 """
 
 import json
@@ -24,7 +23,7 @@ import execute as ex
 
 @pytest.fixture
 def tmp_project(tmp_path):
-    """phases/, CLAUDE.md, docs/ 를 갖춘 임시 프로젝트 구조."""
+    """Create a temporary project with phases, Claude instructions and docs."""
     phases_dir = tmp_path / "phases"
     phases_dir.mkdir()
 
@@ -41,7 +40,7 @@ def tmp_project(tmp_path):
 
 @pytest.fixture
 def phase_dir(tmp_project):
-    """step 3개를 가진 phase 디렉토리."""
+    """Create a phase with three steps."""
     d = tmp_project / "phases" / "0-mvp"
     d.mkdir()
 
@@ -49,13 +48,13 @@ def phase_dir(tmp_project):
         "project": "TestProject",
         "phase": "mvp",
         "steps": [
-            {"step": 0, "name": "setup", "status": "completed", "summary": "프로젝트 초기화 완료"},
-            {"step": 1, "name": "core", "status": "completed", "summary": "핵심 로직 구현"},
+            {"step": 0, "name": "setup", "status": "completed", "summary": "Initialized the project"},
+            {"step": 1, "name": "core", "status": "completed", "summary": "Implemented core logic"},
             {"step": 2, "name": "ui", "status": "pending"},
         ],
     }
     (d / "index.json").write_text(json.dumps(index, indent=2, ensure_ascii=False), encoding="utf-8")
-    (d / "step2.md").write_text("# Step 2: UI\n\nUI를 구현하세요.", encoding="utf-8")
+    (d / "step2.md").write_text("# Step 2: UI\n\nImplement the UI.", encoding="utf-8")
 
     return d
 
@@ -76,10 +75,10 @@ def top_index(tmp_project):
 
 @pytest.fixture
 def executor(tmp_project, phase_dir):
-    """테스트용 StepExecutor 인스턴스. git 호출은 별도 mock 필요."""
+    """Build a test executor. Mock Git calls separately."""
     with patch.object(ex, "ROOT", tmp_project):
         inst = ex.StepExecutor("0-mvp")
-    # 내부 경로를 tmp_project 기준으로 재설정
+    # Resolve paths relative to the temporary project.
     inst._root = str(tmp_project)
     inst._phases_dir = tmp_project / "phases"
     inst._phase_dir = phase_dir
@@ -90,7 +89,7 @@ def executor(tmp_project, phase_dir):
 
 
 # ---------------------------------------------------------------------------
-# _stamp (= 이전 now_iso)
+# _stamp (= formerly now_iso)
 # ---------------------------------------------------------------------------
 
 class TestStamp:
@@ -183,7 +182,7 @@ class TestLoadGuardrails:
 
     def test_empty_project(self, tmp_path):
         with patch.object(ex, "ROOT", tmp_path):
-            # executor가 필요 없는 static-like 동작이므로 임시 인스턴스
+            # Use a temporary instance for this stateless operation.
             phases_dir = tmp_path / "phases" / "dummy"
             phases_dir.mkdir(parents=True)
             idx = {"project": "T", "phase": "t", "steps": []}
@@ -201,8 +200,8 @@ class TestBuildStepContext:
     def test_includes_completed_with_summary(self, phase_dir):
         index = json.loads((phase_dir / "index.json").read_text(encoding="utf-8"))
         result = ex.StepExecutor._build_step_context(index)
-        assert "Step 0 (setup): 프로젝트 초기화 완료" in result
-        assert "Step 1 (core): 핵심 로직 구현" in result
+        assert "Step 0 (setup): Initialized the project" in result
+        assert "Step 1 (core): Implemented core logic" in result
 
     def test_excludes_pending(self, phase_dir):
         index = json.loads((phase_dir / "index.json").read_text(encoding="utf-8"))
@@ -224,7 +223,7 @@ class TestBuildStepContext:
     def test_has_header(self, phase_dir):
         index = json.loads((phase_dir / "index.json").read_text(encoding="utf-8"))
         result = ex.StepExecutor._build_step_context(index)
-        assert result.startswith("## 이전 Step 산출물")
+        assert result.startswith("## Previous step outputs")
 
 
 # ---------------------------------------------------------------------------
@@ -241,9 +240,9 @@ class TestBuildPreamble:
         assert "GUARD_CONTENT" in result
 
     def test_includes_step_context(self, executor):
-        ctx = "## 이전 Step 산출물\n\n- Step 0: done"
+        ctx = "## Previous step outputs\n\n- Step 0: done"
         result = executor._build_preamble("", ctx)
-        assert "이전 Step 산출물" in result
+        assert "Previous step outputs" in result
 
     def test_includes_commit_example(self, executor):
         result = executor._build_preamble("", "")
@@ -251,17 +250,19 @@ class TestBuildPreamble:
 
     def test_includes_rules(self, executor):
         result = executor._build_preamble("", "")
-        assert "작업 규칙" in result
+        assert "Execution rules" in result
         assert "AC" in result
+        assert "Use English for code" in result
+        assert "Korean" in result
 
     def test_no_retry_section_by_default(self, executor):
         result = executor._build_preamble("", "")
-        assert "이전 시도 실패" not in result
+        assert "Previous attempt failed" not in result
 
     def test_retry_section_with_prev_error(self, executor):
-        result = executor._build_preamble("", "", prev_error="타입 에러 발생")
-        assert "이전 시도 실패" in result
-        assert "타입 에러 발생" in result
+        result = executor._build_preamble("", "", prev_error="Type error")
+        assert "Previous attempt failed" in result
+        assert "Type error" in result
 
     def test_includes_max_retries(self, executor):
         result = executor._build_preamble("", "")
@@ -453,14 +454,14 @@ class TestInvokeClaude:
         assert "acceptEdits" in cmd
         assert "--output-format" in cmd
         assert "PREAMBLE" in mock_run.call_args.kwargs["input"]
-        assert "UI를 구현하세요" in mock_run.call_args.kwargs["input"]
+        assert "Implement the UI" in mock_run.call_args.kwargs["input"]
 
     def test_codex_receives_step_on_stdin(self, executor):
         executor._agent = "codex"
         with patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="", stderr="")) as run:
             executor._invoke_agent({"step": 2, "name": "ui"}, "PREAMBLE")
         assert run.call_args.args[0][1:] == ["exec", "--sandbox", "workspace-write", "-"]
-        assert "UI를 구현하세요" in run.call_args.kwargs["input"]
+        assert "Implement the UI" in run.call_args.kwargs["input"]
 
     def test_saves_output_json(self, executor):
         mock_result = MagicMock(returncode=0, stdout='{"ok": true}', stderr="")
@@ -493,7 +494,7 @@ class TestInvokeClaude:
 
 
 # ---------------------------------------------------------------------------
-# progress_indicator (= 이전 Spinner)
+# progress_indicator (= formerly Spinner)
 # ---------------------------------------------------------------------------
 
 class TestProgressIndicator:
@@ -511,7 +512,7 @@ class TestProgressIndicator:
 
 
 # ---------------------------------------------------------------------------
-# main() CLI 파싱 (mocked)
+# main() CLI parsing (mocked)
 # ---------------------------------------------------------------------------
 
 class TestMainCli:
@@ -538,7 +539,7 @@ class TestMainCli:
 
 
 # ---------------------------------------------------------------------------
-# _check_blockers (= 이전 main() error/blocked 체크)
+# _check_blockers (= formerly checked in main)
 # ---------------------------------------------------------------------------
 
 class TestCheckBlockers:
