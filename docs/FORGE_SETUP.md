@@ -15,6 +15,12 @@ npm run forge -- deploy -e development
 npm run forge -- install -e development -p Jira -s example.atlassian.net
 ```
 
+## 스토리지와 실행 점검
+
+- 현재 매니페스트에는 `read:jira-work`와 `storage:app`이 있다. Jira 쓰기 권한은 요청하지 않는다. 시간별 `migration-hourly`가 `docket_state` 테이블을 생성한 뒤 저장을 확인한다. 재실행 시 기존 데이터가 유지되어야 한다.
+- 프로젝트의 Private release team에서 개인 팀을 만든다. 재접속 및 다른 사용자로 조회했을 때 소유자만 대화를 볼 수 있어야 한다. 전역 Studio에서 개인 정의를 저장·게시한 뒤 다른 사용자 및 프로젝트 목록과 분리되는지 확인한다.
+- `docket-runs`에 같은 호출을 두 번 전달해 중복 실행이 없는지 확인한다. 현재 소비자는 오프라인 권한을 제공받지 못하면 `waiting-input`으로 보류한다. 재개 시에는 권한·승인·입력 버전·정지 세대와 예산을 다시 확인한다.
+
 ## 모델 호출 전 점검
 
 - [LLM 모듈](https://developer.atlassian.com/platform/forge/manifest-reference/modules/llm/)의 허용 모델군과 설치 버전을 비교한다. 모듈이 없으면 미구성으로 기록한다. 모듈 추가는 주요 버전 변경이므로 등록·설치 점검과 구분한다.

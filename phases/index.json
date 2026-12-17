@@ -4,7 +4,7 @@
   "phases": [
     {
       "dir": "01-foundation",
-      "status": "pending"
+      "status": "completed"
     },
     {
       "dir": "02-review",

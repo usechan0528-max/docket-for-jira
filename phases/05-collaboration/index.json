@@ -14,7 +14,8 @@
         "P06",
         "P07"
       ],
-      "track": "A"
+      "track": "A",
+      "offline_summary": "Messenger UI and scoped SQL bridge tested with deployment and personal release-team adapters. Awaiting authoritative live deployment sync, reference grants and unattended delivery."
     },
     {
       "step": 1,
@@ -31,7 +32,8 @@
         "P17",
         "P19"
       ],
-      "track": "A"
+      "track": "A",
+      "offline_summary": "Delegation, claim fencing, run dispatch and personal task consent tested. Awaiting authenticated My Tasks and chat actions plus metered execution authority."
     },
     {
       "step": 2,
@@ -45,7 +47,8 @@
         "P16",
         "P17"
       ],
-      "track": "A"
+      "track": "A",
+      "offline_summary": "Nine agendas, intervention, two-round minutes and proposal-to-inbox integration tested. Awaiting meeting UI and live approval ports."
     },
     {
       "step": 3,
@@ -58,7 +61,8 @@
         "P16",
         "P17"
       ],
-      "track": "A"
+      "track": "A",
+      "offline_summary": "Priority routing, fallback, deduplication, quiet hours and draft-only dispatch tested. Awaiting live recipient and policy providers and approved delivery."
     }
   ]
 }
