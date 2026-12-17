@@ -4,6 +4,8 @@
 
 HTML 파일을 내려받아 브라우저에서 연다. 외부 서버나 토큰 없이 동작한다. Payments는 카드 결제 기능을 개발하는 가상 Jira 프로젝트명이고 PAY는 이슈 키 접두사다. Release approval은 그 기능을 배포해도 된다는 승인이다. 제품이 전자결재 시스템을 대신하지 않는다. 합성 이슈 두 건으로 상호작용을 설명한다. 128건의 처리 범위와 호출 수는 예시다. 화면을 다시 불러오면 초기 상태로 돌아간다.
 
+상단의 Jira / Payments / Docket은 프로젝트 위치를 보여주는 데모용 표시다. 실제 앱에서는 Jira가 제공하는 탐색 영역을 사용한다. 이 HTML은 브라우저의 밝은 테마와 어두운 테마 설정을 따른다.
+
 ## 1. Agent Settings
 
 ![Agent Settings](../wireframes/settings.png)
@@ -26,7 +28,7 @@ HTML 파일을 내려받아 브라우저에서 연다. 외부 서버나 토큰 �
 
 ![Waiting On](../wireframes/waiting.png)
 
-Mina가 받아야 할 두 요청 중 오늘 기한인 PAY-151을 먼저 놓는다. Jin으로 변경하면 Waiting on me에 같은 두 건이 보인다. Alex는 Team waiting에서 확인한다. Hide for me는 자신의 목록에만 적용한다. **Open**은 해당 Jira 이슈의 Completion Check로 이어진다.
+Mina가 받아야 할 두 요청 중 오늘 기한인 PAY-151을 먼저 놓는다. Jin으로 변경하면 Waiting on me에 같은 두 건이 보인다. Alex는 Team waiting에서 확인한다. Hide for me는 자신의 목록에만 적용한다. 이슈 키 또는 **Open**을 누르면 해당 이슈의 Completion Check로 이동한다.
 
 실제 제품은 목록 위에 점검 상태와 재처리 필요 건수를 표시한다. 결과 0건과 아직 분석 중인 상태를 구분한다. 복귀 시 탭·필터·스크롤을 복원한다.
 
