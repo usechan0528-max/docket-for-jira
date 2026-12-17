@@ -1,4 +1,5 @@
 {
+  "version": "0.2",
   "phases": [
     {
       "dir": "01-domain",
@@ -14,6 +15,10 @@
     },
     {
       "dir": "04-activity",
+      "status": "pending"
+    },
+    {
+      "dir": "05-release",
       "status": "pending"
     }
   ]

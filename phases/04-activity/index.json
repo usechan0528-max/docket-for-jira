@@ -1,8 +1,17 @@
 {
   "project": "Docket for Jira",
   "phase": "04-activity",
+  "version": "0.2",
   "steps": [
-    { "step": 0, "name": "activity-history", "status": "pending" },
-    { "step": 1, "name": "activity-view", "status": "pending" }
+    {
+      "step": 0,
+      "name": "activity-history",
+      "status": "pending"
+    },
+    {
+      "step": 1,
+      "name": "activity-view",
+      "status": "pending"
+    }
   ]
 }

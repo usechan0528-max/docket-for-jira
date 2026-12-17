@@ -1,0 +1,22 @@
+{
+  "project": "Docket for Jira",
+  "phase": "05-release",
+  "version": "0.2",
+  "steps": [
+    {
+      "step": 0,
+      "name": "team-regression",
+      "status": "pending"
+    },
+    {
+      "step": 1,
+      "name": "site-validation",
+      "status": "pending"
+    },
+    {
+      "step": 2,
+      "name": "submission-kit",
+      "status": "pending"
+    }
+  ]
+}

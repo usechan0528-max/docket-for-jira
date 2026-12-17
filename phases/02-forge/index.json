@@ -1,6 +1,7 @@
 {
   "project": "Docket for Jira",
   "phase": "02-forge",
+  "version": "0.2",
   "steps": [
     {
       "step": 0,
@@ -14,7 +15,22 @@
     },
     {
       "step": 2,
+      "name": "shared-store",
+      "status": "pending"
+    },
+    {
+      "step": 3,
       "name": "analysis",
+      "status": "pending"
+    },
+    {
+      "step": 4,
+      "name": "project-automation",
+      "status": "pending"
+    },
+    {
+      "step": 5,
+      "name": "policy-lifecycle",
       "status": "pending"
     }
   ]

@@ -1,6 +1,7 @@
 {
   "project": "Docket for Jira",
   "phase": "01-domain",
+  "version": "0.2",
   "steps": [
     {
       "step": 0,
@@ -10,6 +11,11 @@
     {
       "step": 1,
       "name": "waiting-on",
+      "status": "pending"
+    },
+    {
+      "step": 2,
+      "name": "policy-rules",
       "status": "pending"
     }
   ]

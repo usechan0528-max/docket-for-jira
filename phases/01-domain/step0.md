@@ -1,7 +1,10 @@
-# fulfillment
+# fulfillment · v0.2
 
-AGENTS.md, docs/PRD.md, docs/FUNCTIONAL_SPEC.md, docs/ACCEPTANCE.md §3의 단계별 인수 기준, docs/ARCHITECTURE.md, docs/ADR.md, docs/UI_GUIDE.md, src/contracts.ts 및 현재 단계의 index.json을 읽는다.
+## 준비
+AGENTS.md, docs/PRD.md, docs/TEAM_AGENT.md, docs/FUNCTIONAL_SPEC.md, docs/ARCHITECTURE.md, docs/ADR.md, docs/UI_GUIDE.md, phases/01-domain/index.json을 읽는다. src/contracts.ts와 src/domain의 관련 계약과 선행 산출물을 확인한다.
 
-src/contracts.ts 기반 승인·미래 약속·철회 판정. 근거 없는 완료를 막고 A01–A03, A13–A14을 테스트한다.
+## 작업
+공유 요청 ID와 유형·근거·상태·버전 계약을 정의한다. 지목된 사람의 명시적 승인, 자료 전달, 답변과 약속·철회를 구별한다.
 
-먼저 실패하는 회귀 테스트를 작성한다. 네트워크와 모델을 가짜 구현으로 대체한다. npm run check를 통과하고 새 테스트와 미검증 사항을 단계 요약에 기록한다. 실제 계정이 필요한 작업은 별도 명시한다.
+## 검증
+[인수 기준](../../docs/ACCEPTANCE.md) A01, A02, A03, A05, A11, A13, A14 중 이 단계의 책임을 확인한다. 먼저 실패하는 테스트를 작성한다. 실제 Jira와 모델은 가짜 구현으로 대체한다. npm run check를 실행하고 결과·미검증 범위를 단계 요약에 남긴다. 공유 접근권이나 사용자 확인 절차를 우회하지 않는다.

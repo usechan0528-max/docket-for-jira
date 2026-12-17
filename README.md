@@ -1,6 +1,8 @@
 # Docket for Jira
 
-Completion Check는 이슈의 미이행 요청을 보여주고 Waiting On은 같은 요청을 응답자별로 모은다. 현재는 개발 기반과 계약 초안까지 구성했다. [PRD](docs/PRD.md) · [기능 명세](docs/FUNCTIONAL_SPEC.md) · [인수 시나리오](docs/ACCEPTANCE.md) · [초기 기획안](PRODUCT_PLAN.md) · [구조](docs/ARCHITECTURE.md) · [결정](docs/ADR.md) · [진행 상태](phases/index.json)
+v0.2는 Jira 프로젝트 단위로 요청을 자동 분석하고 팀 지침에 따라 공유 판정과 활동 내역을 제공하는 제품 기획이다. 현재 저장소에는 개발 기반과 계약 초안이 있다.
+
+[PRD](docs/PRD.md) · [프로젝트 운영](docs/TEAM_AGENT.md) · [기능 명세](docs/FUNCTIONAL_SPEC.md) · [인수 기준](docs/ACCEPTANCE.md) · [개발 및 출품 계획](PRODUCT_PLAN.md) · [구조](docs/ARCHITECTURE.md) · [결정](docs/ADR.md) · [단계](phases/index.json)
 
 ## 개발 환경
 
@@ -18,7 +20,7 @@ setup:skills는 저장소의 디자인·보안 스킬을 Codex 프로젝트 경�
 
 ## Codex와 Claude Code 협업
 
-1. [공통 규칙](AGENTS.md)과 [단계 계획](phases/01-domain/index.json)을 확인한다. 먼저 01-domain, 다음 02-forge, 03-experience 순서로 진행한다. 공유 요청과 권한 계약을 갖춘 뒤 P1 기능인 [04-activity](phases/04-activity/index.json)를 진행한다.
+1. [공통 규칙](AGENTS.md)과 [단계 인덱스](phases/index.json)를 확인한다. 01-domain → 02-forge → 03-experience → 04-activity → 05-release 순서다. 다음 단계는 직전 산출물이 포함된 깨끗한 브랜치에서 시작한다.
 2. 구현자는 한 번에 아래 명령 중 하나만 실행한다. 실행기는 해당 단계 묶음의 남은 작업을 순서대로 수행하고 codex/브랜치에 커밋한다. 기본으로 원격에 푸시하지 않는다.
 3. 상대 도구는 [리뷰 기준](.claude/commands/review.md)으로 변경을 검토한다. 교대할 때 브랜치, 커밋, 마지막 통과 명령, 미해결 사항을 남긴다. 판단이 다르면 테스트와 기획안의 인수 조건을 기준으로 조정한다.
 
