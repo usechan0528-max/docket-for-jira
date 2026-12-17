@@ -463,24 +463,6 @@ class TestInvokeClaude:
         assert run.call_args.args[0][1:] == ["exec", "--sandbox", "workspace-write", "-"]
         assert "Implement the UI" in run.call_args.kwargs["input"]
 
-    def test_gemini_receives_step_on_stdin(self, executor):
-        executor._agent = "gemini"
-        with patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="{}", stderr="")) as run:
-            executor._invoke_agent({"step": 2, "name": "ui"}, "PREAMBLE\n")
-        args = run.call_args.args[0][1:]
-        assert args == ["--prompt", "Follow the step instructions above.",
-                        "--approval-mode", "auto_edit", "--output-format", "json"]
-        assert run.call_args.kwargs["input"].startswith("PREAMBLE\n")
-        assert "Implement the UI" in run.call_args.kwargs["input"]
-
-    def test_gemini_local_install(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-        binary = tmp_path / "Docket/gemini-cli/node_modules/.bin/gemini.cmd"
-        binary.parent.mkdir(parents=True)
-        binary.touch()
-        with patch("shutil.which", return_value=None):
-            assert ex.resolve_agent("gemini") == str(binary)
-
     def test_saves_output_json(self, executor):
         mock_result = MagicMock(returncode=0, stdout='{"ok": true}', stderr="")
         step = {"step": 2, "name": "ui"}

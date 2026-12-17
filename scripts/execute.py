@@ -54,9 +54,6 @@ def progress_indicator(label: str):
 
 def resolve_agent(agent, home=None):
     cli = shutil.which(agent)
-    if not cli and agent == "gemini" and os.environ.get("LOCALAPPDATA"):
-        binary = Path(os.environ["LOCALAPPDATA"]) / "Docket/gemini-cli/node_modules/.bin/gemini.cmd"
-        return str(binary) if binary.is_file() else None
     if cli or agent != "claude":
         return cli
     extensions = (home or Path.home()) / ".vscode/extensions"
@@ -281,9 +278,6 @@ class StepExecutor:
                 # Standalone Codex cannot use the desktop app's registered Core launcher.
                 child_env = os.environ.copy()
                 child_env.pop("CODEX_WINDOWS_REGISTERED_CORE", None)
-        elif self._agent == "gemini":
-            command = [binary, "--prompt", "Follow the step instructions above.",
-                       "--approval-mode", "auto_edit", "--output-format", "json"]
         else:
             command = [binary, "-p", "--permission-mode", "acceptEdits", "--output-format", "json"]
         result = subprocess.run(
@@ -459,7 +453,7 @@ def main():
     parser = argparse.ArgumentParser(description="Harness Step Executor")
     parser.add_argument("phase_dir", help="Phase directory name (e.g. 0-mvp)")
     parser.add_argument("--push", action="store_true", help="Push branch after completion")
-    parser.add_argument("--agent", choices=("claude", "codex", "gemini"), default="claude")
+    parser.add_argument("--agent", choices=("claude", "codex"), default="claude")
     args = parser.parse_args()
     executor = StepExecutor(args.phase_dir, auto_push=args.push, agent=args.agent)
     if not resolve_agent(args.agent):

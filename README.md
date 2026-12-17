@@ -25,27 +25,20 @@ npm run forge -- --version
 
 setup:skills는 저장소의 디자인·보안 스킬을 Codex 프로젝트 경로에 복사한다. Claude는 .claude/skills를 직접 사용한다. ai-memory의 여섯 스킬과 지침이 양쪽 경로에 있다. 각 PC의 MCP와 생명주기 훅은 사용자 설정이며 인증 정보는 저장소에 포함하지 않는다. 프로젝트 좌표는 default/usechan0528-max-docket-for-jira다.
 
-## Codex, Claude Code, Gemini CLI 협업
+## Codex, Claude Code, Antigravity 협업
 
-Gemini CLI는 [GEMINI.md](GEMINI.md)에서 공통 규칙을 불러온다. Windows에서는 다음과 같이 프로젝트 의존성과 분리해 설치하고 처음 한 번 실행해 인증한다. 이미 PATH에 gemini가 있으면 해당 실행 파일을 우선 사용한다.
+Antigravity 앱에서 이 저장소 루트를 프로젝트로 연다. 앱은 AGENTS.md와 .agents/skills를 Codex와 공유한다. 새 환경에서는 위의 npm run setup:skills로 디자인·보안 스킬을 준비한다. 앱의 프로젝트 설정에서 Customizations를 열어 docket-phase를 확인한다. ai-memory MCP와 훅은 앱별로 따로 설정한다.
 
-~~~powershell
-npm.cmd install --prefix "$env:LOCALAPPDATA\Docket\gemini-cli" @google/gemini-cli@0.74.0
-& "$env:LOCALAPPDATA\Docket\gemini-cli\node_modules\.bin\gemini.cmd"
-~~~
-
-첫 실행 시 프로젝트 파일을 확인하고 이 저장소를 신뢰할지 선택한다. 신뢰하지 않은 폴더에서는 프로젝트 에이전트와 훅이 비활성화된다. 인증 후 대화형 세션에서 검토를 요청하거나 종료 후 아래 실행기를 사용한다. Gemini 실행기는 파일 편집을 자동 승인한다. 셸 명령에 별도 승인이 필요하면 대화형 세션에서 검증한다. 인증 정보와 개인 설정은 저장소 밖에 둔다.
+Antigravity에 작업을 맡길 때는 단계와 역할을 지정한다. 예를 들어 “docket-phase로 01-foundation의 step0을 읽기 전용으로 검토해 줘”라고 요청한다. 구현을 맡기면 앱이 직접 편집하므로 아래 실행기를 동시에 시작하지 않는다.
 
 1. [공통 규칙](AGENTS.md), [전체 실행 계획](docs/DELIVERY.md)과 [활성 단계](phases/index.json)를 확인한다. 이전 단계의 변경을 포함하는 브랜치에서 다음 단계를 시작한다.
-2. 구현자는 한 번에 아래 명령 중 하나만 실행한다. 실행기는 해당 단계 묶음의 남은 작업을 순서대로 수행하고 codex/브랜치에 커밋한다. 기본으로 원격에 푸시하지 않는다.
+2. Codex 또는 Claude Code로 자동 실행할 때는 아래 명령 중 하나만 실행한다. 실행기는 해당 단계 묶음의 남은 작업을 순서대로 수행하고 codex/브랜치에 커밋한다. 기본으로 원격에 푸시하지 않는다.
 3. 상대 도구는 [리뷰 기준](.claude/commands/review.md)으로 변경을 검토한다. 교대할 때 브랜치, 커밋, 마지막 통과 명령, 미해결 사항을 남긴다. 판단이 다르면 테스트와 기획안의 인수 조건을 기준으로 조정한다.
 
 ~~~sh
 python scripts/execute.py 01-foundation --agent codex
 # 또는
 python scripts/execute.py 01-foundation --agent claude
-# 또는
-python scripts/execute.py 01-foundation --agent gemini
 ~~~
 
 실행기는 깨끗한 작업 폴더에서만 시작한다. .harness.lock은 같은 폴더의 두 실행기를 차단한다. 직접 편집이나 별도 클론에는 적용되지 않는다. 비정상 종료 시 기록된 PID가 종료됐는지 먼저 확인한다. Claude CLI는 PATH를 우선 사용하고 Windows에서는 VS Code 공식 확장의 실행 파일도 찾는다.

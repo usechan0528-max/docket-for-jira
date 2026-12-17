@@ -14,10 +14,21 @@ test("phase names, step order and acceptance commands stay in sync", () => {
     });
   }
 });
-test("both clients have memory routing and the same project rules", () => {
+test("Codex, Antigravity and Claude share project rules and memory routing", () => {
   assert.equal(read("AGENTS.md"), read("CLAUDE.md"));
   assert.match(read("AGENTS.md"), /<!-- ai-memory:start -->/);
   assert.match(read(".ai-memory.toml"), /usechan0528-max-docket-for-jira/);
+});
+
+test("Antigravity can discover the phase skill and its project references", () => {
+  const skill = read(".agents/skills/docket-phase/SKILL.md");
+  assert.match(skill, /^---\r?\nname: docket-phase\r?\ndescription: .+\r?\n---/);
+  for (const file of ["AGENTS.md", "phases/index.json", "docs/DELIVERY.md",
+                      ".claude/commands/harness.md", ".claude/commands/review.md"]) {
+    assert.ok(skill.includes(file) && read(file).trim(), file);
+  }
+  assert.match(skill, /\.harness\.lock/);
+  assert.match(skill, /npm run check/);
 });
 
 test("the active Codegeist plan covers all product requirements before release", () => {
