@@ -61,14 +61,15 @@
     {
       "step": 4,
       "name": "jira-evidence",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P02",
         "P05",
         "P14",
         "P19"
       ],
-      "track": "A"
+      "track": "A",
+      "summary": "a3b7782: Checked fake Jira pagination, restricted comments, source integrity and moved issues. npm run check passed on the staged snapshot. Live Forge verification pending."
     },
     {
       "step": 5,
