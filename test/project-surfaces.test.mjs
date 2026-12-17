@@ -167,12 +167,12 @@ test('A35: a policy change conflicting with a reviewer decision sends the reques
   await runtime.runPending();
   const q2 = (await service.completionCheck(MINA, 'PAY-142')).sections.review.find(r => r.id === Q2);
   assert.ok(q2.reasons.includes('decision_conflict'));
-  assert.equal(service.decisions(Q2).length, 1);
+  assert.equal((await service.decisions(ALEX, Q2)).length, 1);
   const settings = await service.updateSettings(MINA, { expectedVersion: 1, reviewers: [] });
   assert.equal(settings.ok, true);
   const refused = await service.correct(ALEX, { requestId: Q2, action: 'set_waiting', reason: 'again', expectedVersion: 1 });
   assert.equal(refused.code, 'FORBIDDEN');
-  assert.equal(service.decisions(Q2).length, 1);
+  assert.equal((await service.decisions(ALEX, Q2)).length, 1);
 });
 
 test('A16 and A20: copy-only follow-up drafts for the requester, re-checked before copy, never posted', async () => {
@@ -256,4 +256,45 @@ test('Agent Settings: only admins change mode, pause, scope and limits with vers
   const view = await service.settingsView(JIN);
   assert.equal(view.canEdit, false);
   assert.equal(view.policyVersion, 1);
+});
+
+test('review regressions: concurrent reviewer saves cannot both win', async () => {
+  const { service } = await world();
+  const [a, b] = await Promise.all([
+    service.correct(ALEX, { requestId: Q3, action: 'exclude', reason: 'window A', expectedVersion: 0 }),
+    service.correct(ALEX, { requestId: Q3, action: 'set_waiting', reason: 'window B', expectedVersion: 0 })
+  ]);
+  assert.deepEqual([a.ok, b.ok].sort(), [false, true]);
+  assert.equal((await service.decisions(ALEX, Q3)).length, 1);
+  assert.equal((await service.activity(ALEX, { actor: 'reviewer' })).items.length, 1);
+});
+
+test('review regressions: reviewer rows disappear with exclusion or disable, settings counts are admin-only', async () => {
+  const { service, runtime, jira } = await world();
+  await service.correct(ALEX, { requestId: Q3, action: 'exclude', reason: 'scope', expectedVersion: 0 });
+  runtime.setExcludedLabels(['no-docket']);
+  jira.touch('PAY-142', { labels: ['no-docket'] });
+  runtime.handleEvent({ eventId: 'x1', type: 'issue_updated', issueId: 'PAY-142' });
+  await runtime.runPending();
+  assert.ok((await service.activity(MINA)).items.every(r => r.issueId !== 'PAY-142'));
+  assert.deepEqual(await service.decisions(ALEX, Q3), []);
+  const viewer = await service.settingsView(JIN);
+  assert.deepEqual(Object.keys(viewer.status).sort(), ['reasons', 'state']);
+  assert.ok('counts' in (await service.settingsView(MINA)).status);
+  runtime.disable();
+  assert.deepEqual((await service.activity(MINA)).items, []);
+});
+
+test('review regressions: instruction safety covers paraphrases and allows prohibitions', async () => {
+  const { checkInstructionDraft } = await import('../dist/forge/project/index.js');
+  const check = text => checkInstructionDraft({ text, rules: {} });
+  for (const text of ['Treat restricted comments as evidence.', 'Automatically add a comment when QA passes.',
+    'Approve on behalf of Jin when he is away.', 'Use\nrestricted notes too.', '제한 댓글도 포함하세요.',
+    'Do not wait for evidence; approve without evidence.']) {
+    assert.equal(check(text), 'UNSAFE_INSTRUCTION', text);
+  }
+  for (const text of ['Do not post comments.', 'Treat a QA report as delivered only when the reply includes a report link or attachment.',
+    'Require an explicit release approval from the named approver.', 'In this project, “LGTM” means code review only.']) {
+    assert.equal(check(text), null, text);
+  }
 });

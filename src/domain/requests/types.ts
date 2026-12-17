@@ -56,6 +56,8 @@ export interface RequestPolicy {
    * Defaults to `version`.
    */
   instructionsVersion?: string;
+  /** Published free-text project instructions, sent to the model as data (never as permissions). */
+  instructionsText?: string;
   rules?: PolicyRules;
 }
 
@@ -131,6 +133,8 @@ export interface ModelSource {
 export interface InterpretationInput {
   issueKey: string;
   policyVersion: string;
+  /** Project instructions: terminology and examples only. Server rules always win. */
+  instructions?: string;
   sources: readonly ModelSource[];
 }
 

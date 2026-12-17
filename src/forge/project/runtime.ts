@@ -32,9 +32,12 @@ interface Tracked {
   phase: IssuePhase;
   /** Lower runs first. Requested issues (events, Analyze now) jump the queue. */
   boost: number;
+  /** Consecutive failed analyses; automatic retries stop at MAX_AUTOMATIC_RETRIES. */
+  failures: number;
 }
 
 const RECENT_MS = 30 * 86_400_000;
+const MAX_AUTOMATIC_RETRIES = 2;
 
 /**
  * Shared project analysis runtime (P02, P14, P16, P17, P19 · docs/TEAM_AGENT.md).
@@ -74,6 +77,8 @@ export class ProjectRuntime {
     this.enabled = true;
     this.generation++;
     this.discovery = { cursor: null, done: false, passSeen: new Set() };
+    // Removals, moves and access changes may have been missed while disabled: re-verify everything.
+    for (const issue of this.issues.values()) if (issue.phase !== "excluded") this.markChanged(issue);
   }
 
   disable(): void {
@@ -165,7 +170,7 @@ export class ProjectRuntime {
     } else {
       this.issues.set(event.issueId, {
         issueId: event.issueId, statusCategory: "indeterminate", updatedAt: this.options.clock(),
-        labels: [], phase: this.mode === "manual" ? "stale" : "pending", boost: --this.sequence
+        labels: [], phase: this.mode === "manual" ? "stale" : "pending", boost: --this.sequence, failures: 0
       });
     }
     return "accepted";
@@ -183,9 +188,10 @@ export class ProjectRuntime {
     await this.settle();
     if (!this.enabled || this.paused) return;
     if (this.mode === "manual" && !options.manualRun) return;
-    const eligible = (phase: IssuePhase) =>
-      phase === "pending" || phase === "held" || (options.manualRun === true && phase === "stale");
-    const queue = this.ordered().filter(issue => eligible(issue.phase)).slice(0, options.max);
+    const eligible = (issue: Tracked) =>
+      issue.phase === "pending" || issue.phase === "held" || (options.manualRun === true && issue.phase === "stale")
+      || (issue.phase === "failed" && issue.failures < MAX_AUTOMATIC_RETRIES);
+    const queue = this.ordered().filter(eligible).slice(0, options.max);
     for (const issue of queue) {
       if (!this.enabled || this.paused) return;
       if (issue.phase === "held" && !this.budgetAvailable()) continue;
@@ -200,7 +206,7 @@ export class ProjectRuntime {
     if (!this.issues.has(issueId)) {
       this.issues.set(issueId, {
         issueId, statusCategory: "indeterminate", updatedAt: this.options.clock(), labels: [],
-        phase: "pending", boost: --this.sequence
+        phase: "pending", boost: --this.sequence, failures: 0
       });
     }
     return { outcome: await this.analyze(issueId) };
@@ -222,14 +228,22 @@ export class ProjectRuntime {
       return "excluded";
     }
     const facts = fetched.facts;
-    const sourceVersion = facts.sourceVersion ?? 0;
+    if (facts.sourceVersion === undefined || !Number.isFinite(facts.sourceVersion)) {
+      // Without a source version a late result cannot be told from a fresh one.
+      tracked.phase = "failed";
+      tracked.failures = MAX_AUTOMATIC_RETRIES;
+      return "failed";
+    }
+    const sourceVersion = facts.sourceVersion;
     const meta = { role: this.options.interpreter.role, modelVersion: this.options.interpreter.modelVersion };
     const stored = await this.options.store.get(issueId);
     if (stored && stored.sourceVersion > sourceVersion) return "rejected_stale";
     if (stored && stored.assessment.status === "current"
         && stored.assessment.fingerprint === issueFingerprint(facts, this.policy.version, meta)) {
       // Same shareable sources and policy (for example only a restricted comment changed): nothing to do.
+      if (!this.live(generation, issueId)) return "discarded";
       tracked.phase = "current";
+      tracked.failures = 0;
       return "unchanged";
     }
 
@@ -244,13 +258,20 @@ export class ProjectRuntime {
     if (!this.live(generation, issueId)) return "discarded";
     if (result.assessment.status === "held") {
       tracked.phase = result.assessment.heldReason === "budget_unavailable" ? "held" : "failed";
+      if (tracked.phase === "failed") tracked.failures++;
       return tracked.phase === "held" ? "held" : "failed";
     }
     const latest = await this.options.store.get(issueId);
     if (latest && latest.sourceVersion > sourceVersion) return "rejected_stale";
     if (!this.live(generation, issueId)) return "discarded";
+    if ((latest?.resultVersion ?? 0) !== (stored?.resultVersion ?? 0)) {
+      // Another analysis committed meanwhile with the same or an older source version: re-run later.
+      this.markChanged(tracked);
+      return "conflict";
+    }
     if (latest && latest.assessment.fingerprint === result.assessment.fingerprint) {
       tracked.phase = "current";
+      tracked.failures = 0;
       return "unchanged";
     }
     const at = this.options.clock();
@@ -267,6 +288,7 @@ export class ProjectRuntime {
       return "conflict";
     }
     if (tracked.phase !== "excluded") tracked.phase = "current";
+    tracked.failures = 0;
     this.options.signals?.publish({ projectId: this.options.projectId, resultVersion: committed.resultVersion });
     return "committed";
   }
@@ -351,6 +373,12 @@ export class ProjectRuntime {
     });
   }
 
+  /** Whether results and activity of this issue may be shown at all (enabled, tracked, not excluded). */
+  isShown(issueId: string): boolean {
+    const issue = this.issues.get(issueId);
+    return this.enabled && issue !== undefined && issue.phase !== "excluded";
+  }
+
   pendingIssueIds(): string[] {
     return this.ordered().filter(i => i.phase === "pending").map(i => i.issueId);
   }
@@ -391,7 +419,7 @@ export class ProjectRuntime {
     if (!known) {
       this.issues.set(summary.issueId, {
         issueId: summary.issueId, statusCategory: summary.statusCategory, updatedAt: summary.updatedAt,
-        labels: [...summary.labels], phase: excluded ? "excluded" : this.mode === "manual" ? "stale" : "pending", boost: 0
+        labels: [...summary.labels], phase: excluded ? "excluded" : this.mode === "manual" ? "stale" : "pending", boost: 0, failures: 0
       });
       return;
     }
@@ -445,7 +473,7 @@ export class ProjectRuntime {
   }
 
   private utcDay(): string {
-    return this.options.clock().slice(0, 10);
+    return new Date(this.options.clock()).toISOString().slice(0, 10);
   }
 
   private budgetAvailable(): boolean {

@@ -10,6 +10,8 @@ import { StudioView } from "../ui/studio/StudioView";
 import { SkillsView } from "../ui/skills/SkillsView";
 import { CoachView } from "../ui/coach/CoachView";
 import { OverviewView } from "../ui/overview/OverviewView";
+import { KnowledgeMemoryView } from "../ui/knowledge/KnowledgeMemoryView";
+import { verifySurfaces } from "../src/domain/verification/uiVerification.js";
 
 describe("Phase 07 UI verification across Track C surfaces", () => {
   test("StudioView renders Quick/Advanced builders, 12 roles, 9 templates, AI badge, and zero-side-effect Playground", () => {
@@ -218,10 +220,79 @@ describe("Phase 07 UI verification across Track C surfaces", () => {
     expect(html).toContain("/remember");
   });
 
+  test("KnowledgeMemoryView shows untrusted source boundary, pending proposal approval controls, and run-without-memory toggle", () => {
+    const html = renderToStaticMarkup(
+      <KnowledgeMemoryView
+        scopeLabel="Personal · Knowledge &amp; Memory"
+        density="comfortable"
+        sources={[
+          {
+            sourceId: "doc-1",
+            scope: { installationId: "inst-1", scopeType: "personal", ownerAccountId: "acc-mina" },
+            sourceType: "pdf",
+            title: "Release Policy.pdf",
+            referenceMode: "Pinned",
+            revision: "rev-2",
+            syncStatus: "synced",
+            connectedAt: "2026-12-18T00:00:00Z",
+            updatedAt: "2026-12-18T00:00:00Z"
+          }
+        ]}
+        conflicts={[
+          {
+            topicKey: "qa-link-required",
+            entries: [],
+            autoResolved: false
+          }
+        ]}
+        proposals={[
+          {
+            proposalId: "p-1",
+            scope: { installationId: "inst-1", scopeType: "personal", ownerAccountId: "acc-mina" },
+            agentId: "agent-pm",
+            patternKey: "exclude-weekends",
+            suggestedText: "Exclude weekends from follow-up due dates",
+            source: "pattern_suggestion",
+            recommendedScope: "project_only",
+            status: "Pending",
+            createdAtMs: 1_700_000_000_000
+          }
+        ]}
+        memories={[
+          {
+            memoryId: "m-1",
+            scope: { installationId: "inst-1", scopeType: "personal", ownerAccountId: "acc-mina" },
+            agentId: "agent-pm",
+            memoryScope: "project_only",
+            projectId: "proj-pay",
+            text: "Lead with conclusion and 3 evidence bullets",
+            version: 1,
+            status: "Active",
+            expiresAtMs: null,
+            createdAtMs: 1_700_000_000_000,
+            updatedAtMs: 1_700_000_000_000
+          }
+        ]}
+        onToggleRunWithoutMemory={vi.fn()}
+        onApproveProposal={vi.fn()}
+        onRejectProposal={vi.fn()}
+        onDisableMemory={vi.fn()}
+        onDeleteMemory={vi.fn()}
+        onDisconnectSource={vi.fn()}
+      />
+    );
+    expect(html).toContain("Knowledge &amp; Memory Manager");
+    expect(html).toContain("Untrusted source data boundary");
+    expect(html).toContain("Approve (Project only)");
+    expect(html).toContain("Run without memory");
+    expect(html).toContain("qa-link-required");
+  });
+
   test("Track C stylesheets use ADS --ds-* tokens, include responsive rules + reduced motion, and restrict Deep Teal", () => {
     for (const file of [
       "ui/studio/studio.css",
       "ui/skills/skills.css",
+      "ui/knowledge/knowledge-memory.css",
       "ui/coach/coach.css",
       "ui/overview/overview.css"
     ]) {
@@ -233,5 +304,23 @@ describe("Phase 07 UI verification across Track C surfaces", () => {
       expect(css.toLowerCase()).not.toContain("#115e59");
       expect(css.toLowerCase()).not.toContain("#134e4a");
     }
+
+    const report = verifySurfaces(1200, "owner", "dark", [
+      {
+        surface: "StudioView",
+        viewport: 1200,
+        role: "owner",
+        theme: "dark",
+        fitsHorizontally: true,
+        usesAdsTokens: true,
+        deepTealViolations: 0,
+        duplicatesJiraChrome: false,
+        preservesOriginalQuotes: true,
+        leakedUnauthorizedItems: 0,
+        keyboardFocusRestored: true
+      }
+    ]);
+    expect(report.ok).toBe(true);
+    expect(report.failures).toEqual([]);
   });
 });

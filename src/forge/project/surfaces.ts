@@ -79,6 +79,16 @@ export interface ProjectReviewServiceOptions {
 
 const PAGE_SIZE = 25;
 
+/** FNV-1a; distinguishes instruction texts for interpretation reuse (not a security hash). */
+function hashText(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0") + "-" + text.length;
+}
+
 const evidenceKey = (request: AssessedRequest) =>
   request.evidence.map(e => `${e.sourceId}@${e.revision}:${e.relation}`).join("|");
 
@@ -106,6 +116,7 @@ export class ProjectReviewService {
   constructor(private readonly options: ProjectReviewServiceOptions) {
     this.reviewers = new Set(options.reviewers ?? []);
     this.dailyLimit = options.dailyLimit ?? null;
+    if (options.dailyLimit !== undefined) options.runtime.setDailyLimit(options.dailyLimit);
     const policy = options.runtime.currentPolicy();
     this.versions = [{ number: 1, policy, draft: { text: "", rules: { ...(policy.rules ?? {}) } }, publishedBy: null, at: options.clock() }];
   }
@@ -226,6 +237,9 @@ export class ProjectReviewService {
       reason: input.reason.trim(), reviewerId: viewer, at: this.options.clock(), evidenceKey: evidenceKey(raw),
       policyVersion: found.assessment.policyVersion
     };
+    // Re-check after every await: a concurrent decision must not be overwritten.
+    const latest = this.decisionsByRequest.get(input.requestId) ?? [];
+    if (latest.length !== history.length) return { ok: false, code: "VERSION_CONFLICT" };
     this.decisionsByRequest.set(input.requestId, [...history, decision]);
     const after = this.applyDecision(raw, found.assessment.policyVersion);
     this.reviewerRows.push({
@@ -239,8 +253,12 @@ export class ProjectReviewService {
     return { ok: true, version: decision.version };
   }
 
-  decisions(requestId: string): Decision[] {
-    return (this.decisionsByRequest.get(requestId) ?? []).map(d => ({ ...d }));
+  /** Decision history of a request the viewer can currently read. */
+  async decisions(viewer: AccountId, requestId: string): Promise<Decision[]> {
+    const history = this.decisionsByRequest.get(requestId) ?? [];
+    const issueId = history[0]?.issueId;
+    if (!issueId || !this.options.runtime.isShown(issueId) || !(await this.options.access.canReadIssue(viewer, issueId))) return [];
+    return history.map(d => ({ ...d }));
   }
 
   // ── Agent Activity ────────────────────────────────────────────────────────
@@ -251,6 +269,7 @@ export class ProjectReviewService {
     const all: ActivityItem[] = [
       ...agentRows.map((row, i) => ({ ...row, seq: i })),
       ...this.reviewerRows.map((row, i) => ({ ...row, seq: 1_000_000 + i }))
+        .filter(row => this.options.runtime.isShown(row.issueId))
     ];
     const readable = new Map<string, boolean>();
     const visible: ActivityItem[] = [];
@@ -404,8 +423,8 @@ export class ProjectReviewService {
   private policyFor(draft: InstructionDraft, base: PolicyVersionRecord, version: string): RequestPolicy {
     const instructionsVersion = draft.text === base.draft.text
       ? base.policy.instructionsVersion ?? base.policy.version
-      : `text-${version}`;
-    return { version, instructionsVersion, rules: { ...draft.rules } };
+      : `text-${hashText(draft.text)}`;
+    return { version, instructionsVersion, ...(draft.text ? { instructionsText: draft.text } : {}), rules: { ...draft.rules } };
   }
 
   // ── Agent Settings ────────────────────────────────────────────────────────
@@ -413,15 +432,18 @@ export class ProjectReviewService {
   async settingsView(viewer: AccountId): Promise<{
     canEdit: boolean; version: number; policyVersion: number; instructions: string;
     mode: string; paused: boolean; excludedLabels: string[]; dailyLimit: number | null; reviewers: AccountId[] | null;
-    status: ReturnType<ProjectRuntime["status"]>
+    status: ReturnType<ProjectRuntime["status"]> | Pick<ReturnType<ProjectRuntime["status"]>, "state" | "reasons">
   }> {
     const admin = await this.options.access.isProjectAdmin(viewer);
     const settings = this.options.runtime.settings();
     const latest = this.versions.at(-1)!;
+    const status = this.options.runtime.status();
     return {
       canEdit: admin, version: this.settingsVersion, policyVersion: latest.number, instructions: latest.draft.text,
       mode: settings.mode, paused: settings.paused, excludedLabels: settings.excludedLabels,
-      dailyLimit: this.dailyLimit, reviewers: admin ? [...this.reviewers] : null, status: this.options.runtime.status()
+      dailyLimit: this.dailyLimit, reviewers: admin ? [...this.reviewers] : null,
+      // Project-wide counts are admin-only; other viewers see only the operating state.
+      status: admin ? status : { state: status.state, reasons: status.reasons }
     };
   }
 
@@ -431,6 +453,11 @@ export class ProjectReviewService {
   }): Promise<{ ok: true; version: number } | Failure<"FORBIDDEN" | "VERSION_CONFLICT" | "INVALID_INPUT">> {
     if (!(await this.options.access.isProjectAdmin(viewer))) return { ok: false, code: "FORBIDDEN" };
     if (input.expectedVersion !== this.settingsVersion) return { ok: false, code: "VERSION_CONFLICT" };
+    if ((input.mode !== undefined && input.mode !== "automatic" && input.mode !== "manual")
+        || (input.reviewers !== undefined && (!Array.isArray(input.reviewers) || input.reviewers.some(r => typeof r !== "string" || r === "")))
+        || (input.excludedLabels !== undefined && (!Array.isArray(input.excludedLabels) || input.excludedLabels.some(l => typeof l !== "string")))) {
+      return { ok: false, code: "INVALID_INPUT" };
+    }
     if (input.dailyLimit !== undefined && input.dailyLimit !== null && (!Number.isInteger(input.dailyLimit) || input.dailyLimit < 0)) {
       return { ok: false, code: "INVALID_INPUT" };
     }
