@@ -72,6 +72,14 @@
   background: var(--ds-background-disabled, #091e4208);
 }
 
+.messenger blockquote {
+  margin: 0.5rem 0;
+  padding-inline-start: 0.75rem;
+  color: var(--ds-text-subtle, #44546f);
+  border-inline-start: 3px solid var(--ds-border-bold, #8590a2);
+  overflow-wrap: anywhere;
+}
+
 @container (min-width: 768px) {
   .messenger-grid {
     grid-template-columns: minmax(10rem, 20%) minmax(0, 1fr);

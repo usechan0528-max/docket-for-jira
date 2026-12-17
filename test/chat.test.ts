@@ -57,6 +57,9 @@ test("CAS storage deduplicates requests and rechecks current ACL before projecti
   const pin = { type:"pin", messageId:view?.messages[0]?.id, pinned:true };
   expect(await chat.apply(actor, { ...request, requestId:"r2", action:pin })).toMatchObject({ok:true});
   expect((await chat.getRoom(actor,"dm"))?.messages[0]?.pinned).toBe(true);
+  const quote={type:"send",message:{text:"Please check",quoteId:view!.messages[0]!.id}};
+  expect(await chat.apply(actor,{...request,requestId:"quote",action:quote})).toEqual({ok:true});
+  expect((await chat.getRoom(actor,"dm"))?.messages[1]?.quote).toBe("Find risks");
   grant.canRead = () => false;
   expect((await chat.getRoom(actor,"dm"))?.messages).toEqual([]);
   expect((await chat.getRoom(actor,"dm"))?.references).toEqual([]);

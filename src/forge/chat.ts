@@ -14,6 +14,7 @@ export interface RoomGrant {
   scope: Exclude<Scope, { area: "execution" }>;
   room: Omit<Room, "messages">;
   scopeKey: string;
+  guard?: {resource:string;version:number};
   title: string;
   canSend: boolean;
   canPin: boolean;
@@ -25,7 +26,7 @@ export interface RoomGrant {
 }
 
 export type RoomProvider = (actor: Actor, roomId: string) => Promise<RoomGrant | null>;
-type Stored = { messages: Room["messages"]; requests: string[] };
+export type Stored = { messages: Room["messages"]; requests: string[] };
 type Result = { ok: true; intent?: MessengerCommand } | { ok: false; code: "NOT_AVAILABLE" };
 const denied = { ok: false, code: "NOT_AVAILABLE" } as const;
 const id = z.string().min(1).max(255);
@@ -40,7 +41,7 @@ const request = z.strictObject({
   ])
 });
 
-function resource(grant: RoomGrant) {
+export function resource(grant: RoomGrant) {
   const { teamId, kind, id } = grant.room;
   return JSON.stringify(["messenger", teamId, kind, id]);
 }
@@ -82,10 +83,13 @@ export class ChatStore {
       if (!grant.current()) return null;
       const references = grant.references.filter(ref => grant.canRead(actor.accountId, ref))
         .map(({ id, label, kind }) => ({ id, label, kind }));
-      const messages = readMessages(room, context(actor, grant, "", Date.now())).map(m => {
+      const visible = readMessages(room, context(actor, grant, "", Date.now()));
+      const excerpts = new Map(visible.map(m => [m.id, m.text.slice(0, 240)]));
+      const messages = visible.map(m => {
         const sender = room.members.find(user => user.id === m.sender);
         return {
           id: m.id, text: m.text, pinned: m.pinned, parentId: m.threadId,
+          quote: m.quoteId ? excerpts.get(m.quoteId) : undefined,
           author: sender?.name ?? "Former member", ai: sender?.kind === "agent",
           level: m.threadId ? "Detailed" as const : "Progress" as const,
           references: m.refs.flatMap(ref => references.filter(r => r.id === ref.id && r.kind === ref.kind).map(r => r.label))
@@ -125,7 +129,7 @@ export class ChatStore {
           if (!count) throw unchanged;
           if (!grant.current()) throw Error("NOT_AVAILABLE");
           return { state: { ...state, messages: room.messages }, result: count };
-        });
+        },grant.guard);
     } catch (error) {
       return error === unchanged ? 0 : null;
     }
@@ -179,7 +183,7 @@ export class ChatStore {
             state: { messages: next.messages, requests: [...state.requests, key] },
             result: intent ? { ok: true, intent } : { ok: true }
           };
-        });
+        },target.guard);
     } catch {
       return denied;
     }

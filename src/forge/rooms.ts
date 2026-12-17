@@ -22,7 +22,7 @@ export interface DeploymentRoom extends Pick<RoomGrant, "title" | "canSend" | "c
   accountId: string;
   projectId?: string;
   accessVersion: number;
-  humans: readonly { id: string; name: string }[];
+  humans: readonly { id: string; name: string; canSend?: boolean; canPin?: boolean }[];
   agents: readonly { id: string; name: string; roleId: RoleId; consented?: boolean }[];
 }
 

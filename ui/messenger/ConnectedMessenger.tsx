@@ -57,7 +57,10 @@ export default function ConnectedMessenger() {
       }));
       if (current !== ticket.current) return;
       if (result?.ok !== true) throw Error("NOT_AVAILABLE");
-      await reload(roomId, result.intent ? "Request recorded. No action has been executed." : "");
+      const feedback = result.intent === "/help"
+        ? "Choose a mention to address a teammate. Open a thread to reply, quote or forward. The command menu lists available actions."
+        : result.intent ? "Request recorded. No action has been executed." : "";
+      await reload(roomId, feedback);
     } catch {
       if (current !== ticket.current) return;
       client.clear();

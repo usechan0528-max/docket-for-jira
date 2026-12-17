@@ -1,0 +1,109 @@
+import api, { route } from "@forge/api";
+import { z } from "zod";
+import { collectIssueFacts } from "./issue-facts.js";
+import { jiraEvidence } from "./jira-evidence.js";
+import type { ProjectJiraPort } from "./project/types.js";
+
+const jiraId = z.string().regex(/^[1-9]\d*$/);
+const token = z.string().min(1).max(8192);
+const metadata = z.object({
+  id: jiraId, key: z.string().min(1),
+  fields: z.object({
+    project: z.object({ id: jiraId }),
+    status: z.object({
+      name: z.string().min(1),
+      statusCategory: z.object({ key: z.enum(["new", "indeterminate", "done"]) })
+    }),
+    labels: z.array(z.string().min(1)),
+    updated: z.string().refine(s => Number.isFinite(Date.parse(s)))
+  })
+});
+const listing = z.object({
+  issues: z.array(metadata), nextPageToken: token.nullish(), isLast: z.boolean().optional()
+});
+
+async function issueWithLabels(id: string) {
+  const response = await api.asUser().requestJira(
+    route`/rest/api/3/issue/${id}?fields=project,description,creator,created,updated,status,labels`
+  );
+  if ([401,403,404].includes(response.status)) return null;
+  if (!response.ok) throw Error("SOURCE_INCOMPLETE");
+  const data = await response.json();
+  const parsed = metadata.safeParse(data);
+  if (!parsed.success || parsed.data.id !== id) throw Error("SOURCE_INCOMPLETE");
+  return { data, fields: parsed.data.fields };
+}
+
+/** Caller-scoped, interactive reads only. Never reuse this adapter as an app elevation path. */
+export function projectEvidence(
+  scope: { installationId: string; projectId: string },
+  dispatches?: (issueId: string) => ReadonlyMap<string, string>
+): ProjectJiraPort {
+  const { installationId, projectId } = scope;
+  if (!installationId.trim() || !jiraId.safeParse(projectId).success) throw Error("NOT_AVAILABLE");
+  return {
+    async listIssues(requestedProject, cursor) {
+      if (requestedProject !== projectId || (cursor !== null && !token.safeParse(cursor).success))
+        throw Error("NOT_AVAILABLE");
+      const jql = "project = " + projectId + " ORDER BY key ASC";
+      const url = cursor === null
+        ? route`/rest/api/3/search/jql?jql=${jql}&fields=project,status,updated,labels&maxResults=100`
+        : route`/rest/api/3/search/jql?jql=${jql}&fields=project,status,updated,labels&maxResults=100&nextPageToken=${cursor}`;
+      const response = await api.asUser().requestJira(url);
+      // A failed listing is never an empty completed scan.
+      if (!response.ok) throw Error("SOURCE_INCOMPLETE");
+      const page = listing.safeParse(await response.json());
+      if (!page.success) throw Error("SOURCE_INCOMPLETE");
+      const next = page.data.nextPageToken ?? null;
+      if ((next && next === cursor) || (page.data.isLast !== undefined && page.data.isLast !== !next))
+        throw Error("SOURCE_INCOMPLETE");
+      const issues = page.data.issues.map(({ id, key, fields }) => {
+        if (fields.project.id !== projectId) throw Error("SOURCE_INCOMPLETE");
+        return {
+          projectId, issueId: id, issueKey: key, statusCategory: fields.status.statusCategory.key,
+          labels: fields.labels, updatedAt: fields.updated
+        };
+      });
+      return { issues, next };
+    },
+
+    async getIssue(issueId) {
+      if (!jiraId.safeParse(issueId).success) return { kind: "unavailable" };
+      const first = await issueWithLabels(issueId);
+      if (!first) return { kind: "unavailable" };
+      const { project, labels, updated } = first.fields;
+      if (project.id !== projectId) return { kind: "moved", projectId: project.id };
+      let initial = true;
+      let moved: string | undefined;
+      let revoked = false;
+      const facts = await collectIssueFacts({ installationId, projectId, issueId }, {
+        async issue(id) {
+          if (initial) {
+            initial = false;
+            return first.data;
+          }
+          const last = await issueWithLabels(id);
+          if (!last) {
+            revoked = true;
+            return null;
+          }
+          if (last.fields.project.id !== projectId) {
+            moved = last.fields.project.id;
+            return null;
+          }
+          if (JSON.stringify(labels) !== JSON.stringify(last.fields.labels)) throw Error("SOURCE_INCOMPLETE");
+          return last.data;
+        },
+        async comments(id, startAt) {
+          const page = await jiraEvidence.comments(id, startAt);
+          if (page === null) revoked = true;
+          return page;
+        }
+      }, dispatches?.(issueId));
+      if (revoked) return { kind: "unavailable" };
+      if (moved) return { kind: "moved", projectId: moved };
+      if (!facts) throw Error("SOURCE_INCOMPLETE");
+      return { kind: "facts", labels, facts: { ...facts, sourceVersion: Date.parse(updated) } };
+    }
+  };
+}
