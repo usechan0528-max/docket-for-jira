@@ -1,0 +1,62 @@
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, test, vi } from "vitest";
+import type { SurfaceState } from "../src/surface-contract";
+import { App } from "../ui/shell/App";
+
+function render(state: SurfaceState, canGoBack = false) {
+  return renderToStaticMarkup(
+    <App state={state} canGoBack={canGoBack} onLookup={vi.fn()} onSettings={vi.fn()} onRetry={vi.fn()} />
+  );
+}
+
+const project = { status: "ready", surface: "project", canManage: false, projectKey: "PAY" } as const;
+
+test("a personal workspace has no project controls or simulated review results", () => {
+  const html = render({ status: "ready", surface: "global", canManage: false });
+  expect(html).toContain("My Workspace");
+  expect(html).not.toMatch(/<form|Agent Settings|Approved/);
+});
+
+test("project readers can look up an issue but only admins see settings", () => {
+  const html = render(project);
+  expect(html).toContain("Project AI Team");
+  expect(html).toContain("PAY");
+  expect(html).toContain("Issue key");
+  expect(html).toContain('type="submit"');
+  expect(html).not.toContain("Agent Settings");
+  expect(render({ ...project, canManage: true })).toContain("Agent Settings");
+});
+
+test("the native panel and project fallback show the same unconfigured check", () => {
+  for (const surface of ["issue", "project"] as const) {
+    const html = render({ ...project, surface, issueKey: "PAY-42" });
+    expect(html).toContain("Completion Check");
+    expect(html).toContain("PAY-42");
+    expect(html).toContain("Not configured");
+    expect(html).not.toMatch(/Approved|Fulfilled/);
+  }
+});
+
+test("settings require admin access and disclose no project when denied", () => {
+  const settings = { ...project, surface: "settings" } as const;
+  expect(render(settings)).not.toMatch(/PAY|Agent Settings/);
+  expect(render({ ...settings, canManage: true })).toContain("Agent Settings");
+});
+
+test("pending and unavailable surfaces disclose no controls except retry", () => {
+  const pending = render({ status: "loading" });
+  expect(pending).toContain('role="status"');
+  expect(pending).not.toContain("<button");
+  const denied = render({ status: "unavailable" });
+  expect(denied).toContain("Try again");
+  expect(denied).not.toMatch(/PAY|<form|Settings/);
+});
+
+test("only project-origin checks and settings provide a return path", () => {
+  for (const surface of ["issue", "settings"] as const) {
+    const state = { ...project, surface, issueKey: "PAY-42", canManage: true };
+    expect(render(state)).not.toContain("Back to project");
+    expect(render(state, true)).toContain("Back to project");
+  }
+});

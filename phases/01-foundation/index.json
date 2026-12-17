@@ -6,19 +6,20 @@
     {
       "step": 0,
       "name": "forge-surfaces",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P01",
         "P02",
         "P05",
         "P14"
       ],
-      "track": "A"
+      "track": "A",
+      "summary": "9cde97c: Added four read-only Forge entries in manifest.yml, src/index.ts, src/surface.ts and ui/shell. npm run check passed (16 Node, 7 Vitest, 70 pytest). npm run test:surfaces passed on local Chrome with fake Jira and Bridge for reader/admin, permission changes and 320px fallback. Local Forge manifest validation passed. App ID is a placeholder. Real site installation, context and model access remain unverified per docs/FORGE_SETUP.md."
     },
     {
       "step": 1,
       "name": "design-foundation",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P01",
         "P02",
@@ -26,12 +27,13 @@
         "P12",
         "P14"
       ],
-      "track": "A"
+      "track": "A",
+      "summary": "92ec6c5: Workspace components and scope reset in ui/components. Chrome mocked navigation, keyboard, density and theme passed. npm run check passed on the staged snapshot. Live Forge verification pending."
     },
     {
       "step": 2,
       "name": "storage-contracts",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P01",
         "P02",
@@ -40,63 +42,69 @@
         "P17",
         "P19"
       ],
-      "track": "A"
+      "track": "A",
+      "summary": "73dd25f: Forge SQL migration, CAS storage and display preferences. Local SQLite contention and replay tests passed; one bounded execution row per installation. npm run check passed on the staged snapshot. Live Forge verification pending."
     },
     {
       "step": 3,
       "name": "access-boundaries",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P01",
         "P02",
         "P05",
         "P13"
       ],
-      "track": "A"
+      "track": "A",
+      "summary": "d7e240e: Validated resolver identity, per-resource grants, delegation and post-filter pagination with fake contexts. npm run check passed on the staged snapshot. Live Forge verification pending."
     },
     {
       "step": 4,
       "name": "jira-evidence",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P02",
         "P05",
         "P14",
         "P19"
       ],
-      "track": "A"
+      "track": "A",
+      "summary": "a3b7782: Checked fake Jira pagination, restricted comments, source integrity and moved issues. npm run check passed on the staged snapshot. Live Forge verification pending."
     },
     {
       "step": 5,
       "name": "safety-engine",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P05",
         "P16"
       ],
-      "track": "A"
+      "track": "A",
+      "summary": "4b45b29: Checked stop epochs, call caps, replay, no-progress and retry isolation with fake clocks. npm run check passed on the staged snapshot. Live Forge verification pending."
     },
     {
       "step": 6,
       "name": "usage-budget",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P16",
         "P17"
       ],
-      "track": "A"
+      "track": "A",
+      "summary": "baf3f78: Checked budget and Guardian scopes, unknown settlement, calendar thresholds and replay. npm run check passed on the staged snapshot. Live Forge verification pending."
     },
     {
       "step": 7,
       "name": "shared-analysis",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P14",
         "P16",
         "P17",
         "P19"
       ],
-      "track": "A"
+      "track": "A",
+      "summary": "d9b4e30: SharedAnalysis coalesces within one process. 1000 issues by five roles with zero model calls, one revision reprocessed, revocation and invalidation passed. npm run check passed on the staged snapshot. Live Forge verification pending."
     },
     {
       "step": 8,

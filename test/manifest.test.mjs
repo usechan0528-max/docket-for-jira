@@ -1,0 +1,22 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {parse} from "yaml";
+
+test("all four Docket entry points use the same Custom UI and server-bound read-only resolvers", () => {
+  const manifest = parse(readFileSync("manifest.yml","utf8"));
+  for (const [kind, suffix] of Object.entries({globalPage:"global", projectPage:"project", projectSettingsPage:"settings", issuePanel:"issue"})) {
+    const entries = manifest.modules["jira:" + kind];
+    assert.equal(entries.length,1);
+    assert.equal(entries[0].key,"docket-"+suffix);
+    assert.equal(entries[0].resource,"shell");
+    assert.equal(entries[0].resolver.function,"resolve-"+suffix);
+  }
+  assert.deepEqual(manifest.modules.function.filter(f => f.key.startsWith('resolve-')),["global","project","settings","issue"].map(name=>({key:"resolve-"+name,handler:"index."+name})));
+  assert.deepEqual(manifest.permissions.scopes,["read:jira-work","storage:app"]);
+  assert.equal(manifest.resources.find(r=>r.key==="shell").path,"ui/dist");
+  assert.equal(manifest.modules.sql[0].engine,"mysql");
+  assert.ok(manifest.modules.function.some(f=>f.handler==="database.migrate"));
+  const html = readFileSync("ui/dist/index.html","utf8");
+  assert.match(html,/src="\.\/assets\/[^"]+\.js"/);
+});
