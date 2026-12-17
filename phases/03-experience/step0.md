@@ -1,6 +1,6 @@
 # completion-check
 
-AGENTS.md, PRODUCT_PLAN.md §4–5, docs/ARCHITECTURE.md, docs/ADR.md, docs/UI_GUIDE.md, src/contracts.ts 및 현재 단계의 index.json을 읽는다.
+AGENTS.md, docs/PRD.md, docs/FUNCTIONAL_SPEC.md, docs/ACCEPTANCE.md §3의 단계별 인수 기준, docs/ARCHITECTURE.md, docs/ADR.md, docs/UI_GUIDE.md, src/contracts.ts 및 현재 단계의 index.json을 읽는다.
 
 이슈 패널에서 근거·정정·재분석과 점검 불완전 상태를 보여준다. A01, A03, A06을 검증한다.
 

@@ -6,6 +6,8 @@
 >
 > Completion Check는 한 이슈에서 남은 요청과 근거를 보여준다. Waiting On은 같은 요청을 프로젝트에서 응답자별로 모아 후속 조치를 돕는다. 한쪽에서 내린 판단은 양쪽에 반영한다.
 
+제품 범위는 [PRD](docs/PRD.md), 화면과 판정 규칙은 [기능 명세](docs/FUNCTIONAL_SPEC.md), 구체적인 기대값은 [인수 시나리오](docs/ACCEPTANCE.md)를 우선한다. 아래는 초기 기획과 출품 계획이다.
+
 ## 1. 첫 고객과 성공 기준
 
 첫 고객은 배포 전 여러 직군의 확인을 받아야 하는 개발 리드와 릴리스 담당 PM이다. Jira 담당자가 개발을 완료해도 QA 결과, 보안 검토, 배포 승인은 서로 다른 사람에게 남을 수 있다. 오늘 배포 회의에서 필요한 답은 마지막 댓글의 요약보다 구체적이다. **배포에 필요한 조건 중 무엇이 충족됐고, 누구에게 어떤 질문을 보내야 하는가?**
@@ -17,13 +19,13 @@
 | 아침 배포 회의 | 내가 누구의 답을 기다리고 있나? | 프로젝트 내 응답자별 요청, 기한, 원문 |
 | 담당자에게 연락하기 전 | 이미 답이 왔나? | 최신 댓글 재확인 후 남은 항목만 담은 초안 |
 
-**출품판 검증 목표**는 처음 쓰는 사람이 예제 이슈에서 30초 안에 남은 승인과 응답자를 찾고, 원문을 확인한 뒤 3번 이내의 추가 클릭으로 후속 댓글을 게시하는 것이다. 오판으로 남은 승인을 완료 처리하거나 중복 댓글을 게시하면 출시를 보류한다. 수치는 검증할 목표다.
+**출품판 검증 목표**는 처음 쓰는 사람이 예제 이슈에서 30초 안에 남은 승인과 응답자를 찾고, 원문을 확인한 뒤 게시 지원 시 3번 이내의 추가 클릭으로 후속 댓글을 게시하는 것이다. 오판으로 남은 승인을 완료 처리하거나 중복 댓글을 게시하면 출시를 보류한다. 수치는 검증할 목표다.
 
 ## 2. 대표 시나리오와 화면
 
 ### 2.1 Completion Check · 이슈 안에서 확인
 
-PAY-142의 Jira 상태는 Done, 담당자는 개발자 Alex다. PM Mina가 “Alex, 보안 검토 결과와 QA 리포트를 공유해 주세요. Jin, 배포를 승인해 주세요”라고 남긴다. Alex가 “보안 검토 통과, QA 결과 PASS”라고 답하고 Jin이 “금요일 오전에 검토할게요”라고 답한다.
+PAY-142의 Jira 상태는 Done, 담당자는 개발자 Alex다. PM Mina가 “Alex, 보안 검토 결과와 QA 결과를 알려 주세요. Jin, 배포를 승인해 주세요”라고 남긴다. Alex가 “보안 검토 통과, QA 결과 PASS”라고 답하고 Jin이 “금요일 오전에 검토할게요”라고 답한다.
 
 ~~~text
 PAY-142   Payment release                                  Jira · Done
@@ -35,7 +37,7 @@ Waiting    Release approval       Mina → Jin       [View evidence]
            Review promised. Approval not confirmed.
 
 Fulfilled  Security review        Mina → Alex      [View evidence]
-Fulfilled  QA report              Mina → Alex      [View evidence]
+Fulfilled  QA result              Mina → Alex      [View evidence]
                                                    [Correct result]
 ~~~
 

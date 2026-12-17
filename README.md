@@ -1,6 +1,6 @@
 # Docket for Jira
 
-Completion Check는 이슈의 미이행 요청을 보여주고 Waiting On은 같은 요청을 응답자별로 모은다. 현재는 개발 기반과 계약 초안까지 구성했다. [제품 기획안](PRODUCT_PLAN.md) · [구조](docs/ARCHITECTURE.md) · [결정](docs/ADR.md) · [진행 상태](phases/index.json)
+Completion Check는 이슈의 미이행 요청을 보여주고 Waiting On은 같은 요청을 응답자별로 모은다. 현재는 개발 기반과 계약 초안까지 구성했다. [PRD](docs/PRD.md) · [기능 명세](docs/FUNCTIONAL_SPEC.md) · [인수 시나리오](docs/ACCEPTANCE.md) · [초기 기획안](PRODUCT_PLAN.md) · [구조](docs/ARCHITECTURE.md) · [결정](docs/ADR.md) · [진행 상태](phases/index.json)
 
 ## 개발 환경
 

@@ -1,6 +1,6 @@
 # app-shell
 
-AGENTS.md, PRODUCT_PLAN.md §4–5, docs/ARCHITECTURE.md, docs/ADR.md, docs/UI_GUIDE.md, src/contracts.ts 및 현재 단계의 index.json을 읽는다.
+AGENTS.md, docs/PRD.md, docs/FUNCTIONAL_SPEC.md, docs/ACCEPTANCE.md §3의 단계별 인수 기준, docs/ARCHITECTURE.md, docs/ADR.md, docs/UI_GUIDE.md, src/contracts.ts 및 현재 단계의 index.json을 읽는다.
 
 Forge manifest와 두 Custom UI 진입점, 최소 권한과 빌드 스크립트를 구성한다. 실제 앱 ID 없이 임의 ID를 제출하지 않는다.
 
