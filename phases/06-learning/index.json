@@ -7,6 +7,7 @@
       "step": 0,
       "name": "skills",
       "status": "pending",
+      "offline_summary": "Offline skill validator, Save-as-skill variable extraction, and 30d/3-repeat suggestion detector complete in src/domain/skills. Awaiting Track A React/ADS UI shell and Messenger Save-as-skill hook.",
       "requirements": [
         "P03",
         "P05",
@@ -20,6 +21,7 @@
       "step": 1,
       "name": "skill-runtime",
       "status": "pending",
+      "offline_summary": "Offline SkillRegistry and executeSkill workflow processor complete in src/domain/skills (20-mount cap, selection priority, subscription revoke vs clone, JSON & SKILL.md exchange, nested P16/P17 guards). Awaiting Track A run-engine integration.",
       "requirements": [
         "P03",
         "P05",
@@ -35,6 +37,7 @@
       "step": 2,
       "name": "knowledge",
       "status": "pending",
+      "offline_summary": "Offline ACL-first KnowledgeIndex & retrieveChunks complete in src/domain/knowledge (all 10 source types, Live/Pinned, locator chunking, prompt-injection neutralization, conflict preservation, pinned revocation purge). Awaiting Track A storage/facts & file parsers.",
       "requirements": [
         "P05",
         "P10",
@@ -46,6 +49,7 @@
       "step": 3,
       "name": "memory",
       "status": "pending",
+      "offline_summary": "Offline 3-tier MemoryManager complete in src/domain/memory (30d/3-repeat/1-per-day/30d-reject-cooldown, identifier strip on agent_common, personal-shared transfer block, permanent delete purge, run-without-memory). Awaiting Track A storage & Track B personal task access sync.",
       "requirements": [
         "P05",
         "P10",
@@ -59,6 +63,7 @@
       "step": 4,
       "name": "work-insights",
       "status": "pending",
+      "offline_summary": "Offline computeInsights engine complete in src/domain/insights (owner consent gate, 30d period comparison, union interval dedup, response vs fulfillment median, low-sample suppression, zero rankings). Awaiting Track B personal/Jira task data feed.",
       "requirements": [
         "P05",
         "P12",
@@ -71,6 +76,7 @@
       "step": 5,
       "name": "work-coach",
       "status": "pending",
+      "offline_summary": "Offline WorkCoachEngine, planCoaching, and Markdown/CSV/PDF exporter complete in src/domain/coach (5 modes, Balanced <=3/wk, quiet hours, zero auto-mutations, revocation schedule stop). Awaiting Track A Messenger/reports and UI shell.",
       "requirements": [
         "P05",
         "P08",
@@ -83,6 +89,7 @@
       "step": 6,
       "name": "workspace-overview",
       "status": "pending",
+      "offline_summary": "Offline buildOverview aggregator, per-account WorkspacePreferencesStore, and 13 slash commands registry complete in src/domain/overview (personal vs project separation, ACL revocation filtering). Awaiting Track A/B live surfaces for end-to-end wiring.",
       "requirements": [
         "P01",
         "P02",

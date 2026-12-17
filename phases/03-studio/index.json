@@ -7,6 +7,7 @@
       "step": 0,
       "name": "agent-team-library",
       "status": "pending",
+      "offline_summary": "Offline domain complete in src/domain/library (11 base roles + Custom, 9 team templates + Release Review preset, 57 base skills, name normalization & concurrent collision guard, versioning/diff/restore, allowlist sanitization & inactive import). Awaiting Track A storage/access and Track B release-team live integration.",
       "requirements": [
         "P01",
         "P02",
@@ -19,6 +20,7 @@
       "step": 1,
       "name": "deployments",
       "status": "pending",
+      "offline_summary": "Offline domain complete in src/domain/deployments (0+ personal projects, single shared team per project under concurrency, 15 AI member cap with group dedup, single-level groups, agent reuse, overrides/filters, undeploy stop & ACL history filter). Awaiting Track A Forge SQL & access boundary integration.",
       "requirements": [
         "P01",
         "P02",
@@ -32,6 +34,7 @@
       "step": 2,
       "name": "leadership",
       "status": "pending",
+      "offline_summary": "Offline domain complete in src/domain/routing (3 leader modes, 5 presets with zero policy bypass, A-D autonomy, Advisor/Reviewer, pre-authorized backup, lifecycle transitions, routing priority, cross-team block, leaderless conflict escalation). Awaiting Track A run-engine wiring.",
       "requirements": [
         "P03",
         "P04",
@@ -44,6 +47,7 @@
       "step": 3,
       "name": "playground",
       "status": "pending",
+      "offline_summary": "Offline builder session & zero-side-effect previewDeployment complete in src/domain/playground (Quick/Advanced telemetry, sandbox isolation, P17 real-model budget port). Awaiting Track A React/Vite/ADS Custom UI shell and live budget/model adapters.",
       "requirements": [
         "P01",
         "P02",
