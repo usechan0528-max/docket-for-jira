@@ -6,14 +6,15 @@
     {
       "step": 0,
       "name": "forge-surfaces",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P01",
         "P02",
         "P05",
         "P14"
       ],
-      "track": "A"
+      "track": "A",
+      "summary": "9cde97c: Added four read-only Forge entries in manifest.yml, src/index.ts, src/surface.ts and ui/shell. npm run check passed (16 Node, 7 Vitest, 70 pytest). npm run test:surfaces passed on local Chrome with fake Jira and Bridge for reader/admin, permission changes and 320px fallback. Local Forge manifest validation passed. App ID is a placeholder. Real site installation, context and model access remain unverified per docs/FORGE_SETUP.md."
     },
     {
       "step": 1,
