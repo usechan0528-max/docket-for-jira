@@ -48,14 +48,15 @@
     {
       "step": 3,
       "name": "access-boundaries",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P01",
         "P02",
         "P05",
         "P13"
       ],
-      "track": "A"
+      "track": "A",
+      "summary": "d7e240e: Validated resolver identity, per-resource grants, delegation and post-filter pagination with fake contexts. npm run check passed on the staged snapshot. Live Forge verification pending."
     },
     {
       "step": 4,
