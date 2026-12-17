@@ -1,0 +1,28 @@
+{
+  "name": "docket-for-jira",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": "^22.23.4 || ^24.22.1 || >=26.12.1"
+  },
+  "scripts": {
+    "forge": "forge",
+    "lint": "tsc --noEmit",
+    "build": "tsc",
+    "test": "node --test test/*.test.mjs",
+    "harness:test": "python -m pytest -q scripts",
+    "check": "node scripts/forge-pins.mjs --check && npm run lint && npm run build && npm test && npm run harness:test",
+    "setup:skills": "python scripts/setup_skills.py",
+    "postinstall": "node scripts/forge-pins.mjs"
+  },
+  "devDependencies": {
+    "@forge/cli": "16.2.0",
+    "cross-spawn": "7.1.2",
+    "typescript": "7.0.2",
+    "websocket-driver": "0.8.3"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "websocket-driver": "0.8.3"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "project": "Docket for Jira",
+  "phase": "01-domain",
+  "steps": [
+    {
+      "step": 0,
+      "name": "fulfillment",
+      "status": "pending"
+    },
+    {
+      "step": 1,
+      "name": "waiting-on",
+      "status": "pending"
+    }
+  ]
+}

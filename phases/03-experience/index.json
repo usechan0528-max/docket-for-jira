@@ -1,0 +1,21 @@
+{
+  "project": "Docket for Jira",
+  "phase": "03-experience",
+  "steps": [
+    {
+      "step": 0,
+      "name": "completion-check",
+      "status": "pending"
+    },
+    {
+      "step": 1,
+      "name": "project-page",
+      "status": "pending"
+    },
+    {
+      "step": 2,
+      "name": "delivery",
+      "status": "pending"
+    }
+  ]
+}
