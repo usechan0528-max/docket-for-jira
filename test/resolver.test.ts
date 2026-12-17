@@ -7,7 +7,7 @@ vi.mock("@forge/api", () => ({
   route: (parts: TemplateStringsArray, ...args: string[]) => String.raw(parts, ...args)
 }));
 
-const runtime = { installContext: "ari:cloud:jira::site/site", principal: { accountId: "member" } };
+const runtime = { installation:{ari:{installationId:"i1"}}, installContext: "ari:cloud:jira::site/site", principal: { accountId: "member" } };
 const request = (payload: object = {}) => ({
   call: { functionKey: "resolveSurface", payload },
   context: { cloudId: "site", extension: {
@@ -26,6 +26,7 @@ test("the server selects each entry point and only returns verified Jira referen
     throw Error("Unexpected Jira request");
   });
   expect(await personal(request(), runtime)).toEqual({ status: "ready", surface: "global", canManage: false });
+  expect(await personal(request(), { ...runtime, installation: undefined })).toEqual({ status: "unavailable" });
   expect(jira).not.toHaveBeenCalled();
   expect(await settings(request(), runtime)).toEqual({ status: "unavailable" });
   const result = await project(request({ issueKey: "PAY-8" }), runtime);

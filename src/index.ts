@@ -1,5 +1,6 @@
 import api, { route } from "@forge/api";
 import Resolver from "@forge/resolver";
+import { parseIdentity } from "./domain/access";
 import { resolveSurface, type SurfacePort } from "./surface";
 
 const jira: SurfacePort = {
@@ -28,7 +29,8 @@ const jira: SurfacePort = {
 function entryPoint(moduleKey: string) {
   const resolver = new Resolver();
   resolver.define("resolveSurface", ({ context, payload }) =>
-    resolveSurface({ ...context, moduleKey }, payload, jira)
+    parseIdentity(context) ? resolveSurface({ ...context, moduleKey }, payload, jira)
+      : { status: "unavailable" }
   );
   return resolver.getDefinitions();
 }
