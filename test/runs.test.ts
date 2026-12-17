@@ -1,3 +1,4 @@
+import { usageSnapshot } from "../src/forge/usage";
 import { expect, test } from "vitest";
 import { advanceRun, initialLedger, type Job, type Gate, type Ledger } from "../src/domain/runs";
 const job:Job = {rootTaskId:"r", taskId:"r",runId:"run",teamId:"team",agentRunId:"a",skillRunId:"s",
@@ -9,6 +10,19 @@ const send = (ledger:Ledger,j:Job=job,g=gate)=>advanceRun(ledger,{type:"enqueue"
 const start = (ledger:Ledger,id="call",g=gate)=>advanceRun(ledger,{type:"start",callId:id},g);
 const commit = (ledger:Ledger,g=gate)=>advanceRun(ledger,{type:"finish",callId:"call",cost:2,
   result:{conclusion:"Draft",uncertainty:"Unknown",nextAction:"Review",sourceIds:["src"]}},g);
+
+test("usage reconciles only mapped jobs and aggregates personal areas without inventing billing data",()=>{
+  const ledger=commit(start(send(initialLedger())),{...gate,now:5});
+  const config={currency:"USD",limits:[],prices:[],now:10};
+  const area={kind:"personal",installationId:"site",ownerAccountId:"private-owner"} as const;
+  const read=()=>usageSnapshot("site",ledger,config,()=>area,()=>true);
+  expect(read().periods.day).toMatchObject({calls:{total:1},durationMs:4,
+    cost:{estimated:2,unconfirmedCalls:1},tokens:{unmeasuredCalls:1}});
+  expect(JSON.stringify(read())).not.toMatch(/private-owner|Draft|sourceIds/);
+  expect(()=>usageSnapshot("site",ledger,config,()=>null,()=>true)).toThrow("NOT_AVAILABLE");
+  expect(()=>usageSnapshot("site",ledger,config,()=>area,()=>false)).toThrow("NOT_AVAILABLE");
+  expect(()=>usageSnapshot("other",ledger,config,()=>area,()=>true)).toThrow("NOT_AVAILABLE");
+});
 
 test("replay cannot reserve twice; a stopped run settles cost but cannot deliver",()=>{
   const queued=send(initialLedger());

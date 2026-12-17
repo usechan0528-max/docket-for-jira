@@ -82,7 +82,7 @@ export function advanceRun(state:Ledger, event:Event, gate:Gate):Ledger {
     state.jobs.map(j=>j===job?{...j,phase,...(result?{result}:{})}:j);
   if (event.type==="finish" || event.type==="fail") {
     if (job.phase!=="running" && job.phase!=="cancelled") throw Error("INVALID_TRANSITION");
-    const settled=settleCall(state.budget,job.callId,event.cost);
+    const settled=settleCall(state.budget,job.callId,event.cost,gate.now);
     if (!settled.ok) throw Error(settled.reason);
     const next={...state,budget:settled.state};
     if (job.phase==="cancelled") return next;

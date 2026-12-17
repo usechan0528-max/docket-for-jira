@@ -21,6 +21,7 @@ interface Reservation {
   maxCost: number;
   status: 'reserved' | 'unknown' | 'settled';
   actualCost?: number;
+  endedAt?: number;
 }
 export interface BudgetState { calls: Reservation[] }
 export const initialBudget = (): BudgetState => ({calls: []});
@@ -103,7 +104,7 @@ export function reserveCall(state: BudgetState, request: BudgetRequest): Result 
     threshold: ratio >= 1 ? 100 : ratio >= 0.9 ? 90 : ratio >= 0.7 ? 70 : 0};
 }
 
-export function settleCall(state: BudgetState, callId: string, actualCost: number | null): Result {
+export function settleCall(state: BudgetState, callId: string, actualCost: number | null, endedAt?:number): Result {
   const entry = state.calls.find(c => c.id === callId);
   if (!entry || (actualCost !== null && !valid(actualCost)))
     return {ok: false, state, reason: 'INVALID_SETTLEMENT'};
@@ -113,5 +114,7 @@ export function settleCall(state: BudgetState, callId: string, actualCost: numbe
   }
   const updated: Reservation = actualCost === null ? {...entry, status: 'unknown'}
     : {...entry, status: 'settled', actualCost};
+  if (updated.endedAt===undefined && endedAt!==undefined && valid(endedAt) && endedAt>=entry.at)
+    updated.endedAt=endedAt;
   return {ok: true, state: {calls: state.calls.map(c => c === entry ? updated : c)}};
 }
