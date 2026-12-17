@@ -12,6 +12,7 @@ __pycache__/
 *.key
 .forge/
 .claude/settings.local.json
+.gemini/
 .claude/worktrees/
 .taste-skill/
 phases/**/step*-output.json
