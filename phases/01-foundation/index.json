@@ -19,7 +19,7 @@
     {
       "step": 1,
       "name": "design-foundation",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P01",
         "P02",
@@ -27,7 +27,8 @@
         "P12",
         "P14"
       ],
-      "track": "A"
+      "track": "A",
+      "summary": "92ec6c5: Workspace components and scope reset in ui/components. Chrome mocked navigation, keyboard, density and theme passed. npm run check passed on the staged snapshot. Live Forge verification pending."
     },
     {
       "step": 2,
