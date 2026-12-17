@@ -6,7 +6,8 @@
     {
       "step": 0,
       "name": "request-engine",
-      "status": "pending",
+      "status": "completed",
+      "summary": "src/domain/requests: analyzeIssue/evaluateRequest with validated model claims, four separate axes (Jira status, reply link, fulfilment, outcome), Single/Any/All/Role/Unknown, withdrawal and re-approval, waitingOn/issueTally/dueBucket/diffAssessments; A01-A05, A11-A15, T04 pass with fake Jira, model and budget only. Real run-engine and jira-evidence wiring is pending in project-runtime; contract requests in docs/handoff/track-b-request-engine.md.",
       "requirements": [
         "P12",
         "P14",
