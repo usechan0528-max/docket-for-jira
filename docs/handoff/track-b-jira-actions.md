@@ -70,6 +70,20 @@ interface RequestSnapshotReader { latest(caller, issueId): Promise<{ facts; asse
 | A20 | 복사 전용 → `canPost: false`, 복사 가능, 직접 게시 `COPY_ONLY`, 쓰기 0 | 통과 (도메인) |
 | 동시 클릭·응답 유실·작업자 중단 | 같은 키 이중 클릭 1회, `sending` 2분 초과 → 불명 | 통과 |
 
+## 04-workspace / jira-conversion (P05, P12, P13, P16)
+
+- `src/domain/conversion/` — Convert to Jira. 진입점 `index.ts`.
+  - `previewConversion(request, deps)` — 사용자 직접 시작, 프로젝트·유형 선택, 필수 필드 매핑. 결과는 Jira로 보낼 필드 그대로(`fields`), 누락 필수 필드, 원본과 공개값 차이(`diff`), 공개되지 않는 개인 필드(`privateOnly`), 제외 항목 개수(`notIncluded`: 메모·첨부·대화·기억), 공개 범위 안내, `previewHash`.
+  - `confirmConversion(input, deps)` — 최종 확인 후 jira-actions의 `executeAction`(create_issue 어댑터)을 그대로 재사용한다. 원본 개인 업무는 내용 변경 없이 유지하고 `jiraLink`만 붙인다. Jira 쪽에는 발송 표식(`conversionId` = dispatchId) 속성만 남는다. 개인 업무 ID나 내용은 Jira에 넣지 않는다.
+  - `reconcileConversion`, `mergeConvertedWork`(연결된 업무와 이슈를 1건으로 집계), `handleConversionPreview`, `handleConversionConfirm`.
+- 매핑 원천은 `title`·`description`·`dueDate`·`priority`와 사용자가 직접 입력한 값뿐이다. 메모·첨부·대화·기억은 매핑 자체가 `INVALID_INPUT`이다.
+- 확인 시 작업 버전과 미리보기 해시를 다시 계산해 대조한다. 미리보기 후 개인 업무가 바뀌면 `VERSION_CONFLICT`다.
+- 같은 작업 버전에 이전 시도가 있으면 새로 만들지 않고 대조·연결만 한다(성공·불명·전송 중). 명시적 실패나 발송 전 차단만 새 생성 시도를 허용한다.
+- 응답 유실 시 즉시 표식으로 대조해 찾으면 연결하고(`reconciled: true`), 못 찾으면 `WRITE_UNKNOWN`으로 남기며 재생성하지 않는다.
+- 연결이 동시 편집으로 실패하면 최신 버전으로 한 번 재시도한다. 그래도 실패하면 `linked: false`로 보고하고 다음 확인에서 연결만 한다.
+- 정의한 포트: `PrivateTaskReader.read(installationId, ownerAccountId, taskId)`, `PrivateTaskLinker.link(installationId, ownerAccountId, taskId, expectedVersion, link): Promise<boolean>`, `CreateMetaReader.fields(caller, projectId, issueTypeId)`(asUser createmeta). private-tasks 레인의 `src/domain/workspace`가 이를 구현하면 된다.
+- 테스트: `test/jira-conversion.test.mjs` 13건. 실제 Jira 이슈 생성·createmeta·속성 검색은 미검증이다. 변환 화면(`ui/conversion`)은 이 레인 범위 밖이며 보류 중이다.
+
 ## 미검증·미구현
 
 - 실제 Jira 사이트 쓰기, Forge `asUser` 동작, 댓글·이슈 속성 저장, JQL 속성 검색, 응답 유실 실측은 검증하지 않았다. 모두 가짜 Jira 결과다.
