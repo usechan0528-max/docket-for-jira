@@ -7,13 +7,17 @@ import {
 } from "./budget.js";
 import { checkExecution, type SafetyState } from "./safety.js";
 import { advanceRun, type Gate, type Job, type Ledger } from "./runs.js";
+import { sendMessage, type MessengerContext, type Room } from "./messenger.js";
 import { RevisionStore, type Scope as StorageScope } from "../forge/storage.js";
+import type { ProjectReviewService } from "../forge/project/surfaces.js";
 import type { LibraryScope, StoredDefinition } from "./library/types.js";
 import type { PlaygroundBudgetPort } from "./playground/types.js";
 import type { ActionPolicyLevel, RoutableMember, TaskRoutingInput } from "./routing/types.js";
 import { routeTask } from "./routing/router.js";
 import type { SkillExecutionContext, SkillStepBlock, StoredSkillDefinition } from "./skills/types.js";
-import { validateSkill } from "./skills/validator.js";
+import { extractSkillFromCompletedTask, validateSkill, type ExtractedSkillDraft } from "./skills/validator.js";
+import { exportCoachReport, type CoachReport } from "./coach/index.js";
+import { buildOverview, type OverviewViewModel, type WorkspacePreferences } from "./overview/index.js";
 
 /**
  * Derives a trusted Track C LibraryScope strictly from Track A's server-verified Forge identity.
@@ -296,4 +300,104 @@ export function dispatchRoutedSkillToRunEngine(
     assigneeId: routed.assigneeId,
     job
   };
+}
+
+/**
+ * Extracts a parameterized inactive Skill Draft directly from a Track A Messenger room message
+ * ("Save as skill" flow, Phase 06 Step 0 <-> Phase 05 Step 0).
+ */
+export function extractSkillFromMessengerRoom(
+  room: Room,
+  messageId: string,
+  metadata: {
+    readonly title: string;
+    readonly projectKey?: string;
+    readonly dateRange?: string;
+    readonly ownerName?: string;
+  }
+): ExtractedSkillDraft | null {
+  const msg = room.messages.find((m) => m.id === messageId);
+  if (!msg) return null;
+  return extractSkillFromCompletedTask({
+    taskId: `${room.id}:${msg.id}`,
+    title: metadata.title,
+    projectKey: metadata.projectKey,
+    dateRange: metadata.dateRange,
+    ownerName: metadata.ownerName,
+    steps: [
+      { type: "Retrieve", label: msg.text },
+      { type: "Generate", label: `Summarize outcome for ${metadata.projectKey ?? "project"}` }
+    ]
+  });
+}
+
+/**
+ * Delivers a consented Work Coach report into the owner's personal Messenger DM room ONLY.
+ * Strictly blocks delivery into shared/project rooms so manager auto-sharing cannot happen.
+ */
+export function deliverCoachReportToMessenger(
+  room: Room,
+  ctx: MessengerContext,
+  report: CoachReport
+): { readonly ok: true; readonly room: Room } | { readonly ok: false; readonly code: "PERSONAL_DM_ONLY" } {
+  if (room.kind !== "dm") {
+    return { ok: false, code: "PERSONAL_DM_ONLY" };
+  }
+  const markdown = exportCoachReport(report, "markdown");
+  const updated = sendMessage(room, ctx, { text: markdown });
+  return { ok: true, room: updated };
+}
+
+/**
+ * Feeds Track B's access-filtered ProjectReviewService (Waiting On, Needs Review, Activity)
+ * directly into Track C's Project AI Team Overview (Phase 06 Step 6 <-> Phase 02 Step 2).
+ */
+export async function buildProjectOverviewFromReviewService(
+  viewerAccountId: string,
+  scope: Extract<LibraryScope, { scopeType: "shared" }>,
+  preferences: WorkspacePreferences,
+  reviewService: ProjectReviewService
+): Promise<OverviewViewModel> {
+  const [waitingGroups, reviewInbox, activityPage] = await Promise.all([
+    reviewService.waitingOn(viewerAccountId, "team"),
+    reviewService.needsReview(viewerAccountId),
+    reviewService.activity(viewerAccountId)
+  ]);
+
+  const waitingItems = waitingGroups.flatMap((group) =>
+    group.requests.map((entry) => ({
+      requestId: entry.id,
+      issueKey: entry.issueId,
+      route: `/project/${scope.projectId}/waiting/${entry.id}`
+    }))
+  );
+
+  const riskItems = reviewInbox.requests.map((req) => ({
+    riskId: req.id,
+    issueKey: req.issueId,
+    severity: "High"
+  }));
+
+  const activityItems = activityPage.items.map((row) => ({
+    activityId: row.id,
+    issueKey: row.issueId,
+    change: row.change
+  }));
+
+  return buildOverview(
+    { accountId: viewerAccountId, hasResourceAccess: () => true },
+    scope,
+    preferences,
+    {
+      waitingOn: waitingItems,
+      risks: riskItems,
+      reports: [],
+      activities: activityItems,
+      projectCoverage: {
+        totalAccessible: waitingItems.length + riskItems.length,
+        analyzedCount: waitingItems.length + riskItems.length,
+        staleCount: 0
+      }
+    }
+  );
 }
