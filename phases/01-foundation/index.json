@@ -33,7 +33,7 @@
     {
       "step": 2,
       "name": "storage-contracts",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P01",
         "P02",
@@ -42,7 +42,8 @@
         "P17",
         "P19"
       ],
-      "track": "A"
+      "track": "A",
+      "summary": "73dd25f: Forge SQL migration, CAS storage and display preferences. Local SQLite contention and replay tests passed; one bounded execution row per installation. npm run check passed on the staged snapshot. Live Forge verification pending."
     },
     {
       "step": 3,
