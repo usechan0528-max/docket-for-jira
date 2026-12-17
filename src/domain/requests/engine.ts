@@ -37,6 +37,8 @@ export async function analyzeIssue(
   const inputs = modelSources(sources);
   const meta = { role: interpreter.role, modelVersion: interpreter.modelVersion };
   const key = fingerprint(facts, inputs, policy.version, meta);
+  // Interpretations depend only on sources and the free-text instructions, not on structured rules.
+  const cacheKey = fingerprint(facts, inputs, "instructions:" + (policy.instructionsVersion ?? policy.version), meta);
   const usage = { role: interpreter.role, calls: 0, units: 0 };
 
   const base: IssueAssessment = {
@@ -84,7 +86,7 @@ export async function analyzeIssue(
   if (!facts.complete) return held("incomplete_collection");
   if (inputs.length === 0) return assess({ candidates: [], claims: [] }, false);
 
-  const cached = deps.cache?.get(key);
+  const cached = deps.cache?.get(cacheKey);
   if (cached) return assess(cached, true);
 
   const estimate = estimateUnits(inputs);
@@ -124,7 +126,7 @@ export async function analyzeIssue(
   } catch {
     return held("invalid_interpretation", [{ code: "malformed_output", sourceId: "" }]);
   }
-  deps.cache?.set(key, shaped);
+  deps.cache?.set(cacheKey, shaped);
   return result;
 }
 

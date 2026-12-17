@@ -1,4 +1,4 @@
-import { compareSources } from "./sources.js";
+﻿import { compareSources } from "./sources.js";
 import type {
   AccountId, AssessedRequest, ClaimEvidence, DroppedClaim, Evaluation, EvidenceRef, Interpretation,
   IssueFacts, Outcome, RequestBase, RequestCandidate, RequestPolicy, RiskReason, RoleDirectory,
@@ -45,6 +45,17 @@ function initial(request: RequestBase): { state: Evaluation["state"]; reasons: S
   return { state: "waiting", reasons: [] };
 }
 
+/** Policy rule: some answer/review requests also need a real link or attachment. */
+export function requiresLink(policy: RequestPolicy, request: Pick<RequestBase, "kind" | "deliverable">): boolean {
+  if (request.kind !== "answer" && request.kind !== "review") return false;
+  const deliverable = request.deliverable.toLowerCase();
+  return (policy.rules?.requireLinkFor ?? []).some(word => word.trim() !== "" && deliverable.includes(word.toLowerCase()));
+}
+
+function hasValidReference(item: ClaimEvidence): boolean {
+  return item.reference !== undefined && item.references.includes(item.reference);
+}
+
 function defaultOutcome(kind: RequestBase["kind"]): Outcome {
   return kind === "approval" ? "approved" : kind === "delivery" ? "provided" : "answered";
 }
@@ -56,7 +67,7 @@ function defaultOutcome(kind: RequestBase["kind"]): Outcome {
  */
 export function evaluateRequest(
   request: RequestBase,
-  _policy: RequestPolicy,
+  policy: RequestPolicy,
   evidence: readonly ClaimEvidence[],
   options: EvaluateOptions = {}
 ): Evaluation {
@@ -113,6 +124,7 @@ export function evaluateRequest(
           if (ref === undefined || !item.references.includes(ref)) { note("missing_reference"); break; }
           fulfil(item, item.outcome ?? "provided");
         } else {
+          if (requiresLink(policy, request) && !hasValidReference(item)) { note("missing_reference"); break; }
           fulfil(item, item.outcome ?? defaultOutcome(request.kind));
         }
         break;
