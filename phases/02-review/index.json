@@ -20,7 +20,7 @@
     {
       "step": 1,
       "name": "project-runtime",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P02",
         "P14",
@@ -28,12 +28,13 @@
         "P17",
         "P19"
       ],
-      "track": "B"
+      "track": "B",
+      "summary": "src/forge/project: ProjectRuntime (enable/disable/pause generations, late-result rejection, atomic result+activity commit, Manual/Pause, excluded labels, UTC daily limit, bounded retries, re-verify on re-enable). A19, A22, A27-A31, A36, A37 pass. Verified only with fake Jira, model, budget and in-memory stores (npm run check). Forge adapters (jira-evidence, RevisionStore, run engine) are Track A; mapping in docs/handoff/track-b-project-runtime.md."
     },
     {
       "step": 2,
       "name": "project-surfaces",
-      "status": "pending",
+      "status": "blocked",
       "requirements": [
         "P02",
         "P05",
@@ -42,12 +43,14 @@
         "P12",
         "P14"
       ],
-      "track": "B"
+      "track": "B",
+      "summary": "src/forge/project/surfaces.ts ProjectReviewService: Waiting On, Completion Check, Agent Activity, reports vs versioned reviewer decisions, instruction preview/publish/restore, copy-only follow-up drafts, Agent Settings. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
+      "blocked_reason": "Domain/resolver layer and mock tests are done; React/ADS screens need the Track A UI shell, and decisions/reports/drafts need RevisionStore persistence."
     },
     {
       "step": 3,
       "name": "release-team",
-      "status": "pending",
+      "status": "blocked",
       "requirements": [
         "P01",
         "P03",
@@ -58,12 +61,14 @@
         "P17",
         "P19"
       ],
-      "track": "B"
+      "track": "B",
+      "summary": "src/domain/release-team: personal team settings, idempotent PM->QA->PM review, code-decided readiness, 4-call cap, report freshness and access re-checks. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
+      "blocked_reason": "Domain/resolver layer and mock tests are done; messenger/room UI and Forge adapters (evidence, storage, budget, run engine, offline user impersonation) are Track A."
     },
     {
       "step": 4,
       "name": "first-integration",
-      "status": "pending",
+      "status": "blocked",
       "requirements": [
         "P01",
         "P02",
@@ -81,30 +86,35 @@
         "P17",
         "P19"
       ],
-      "track": "B"
+      "track": "B",
+      "blocked_reason": "First integration requires a real Jira Cloud site and Forge deployment (T01-T08) after Track A adapters and UI merge; not run."
     },
     {
       "step": 5,
       "name": "guardian",
-      "status": "pending",
+      "status": "blocked",
       "requirements": [
         "P16",
         "P17",
         "P18"
       ],
-      "track": "B"
+      "track": "B",
+      "summary": "src/domain/guardian: five modes, calls only for ambiguous incidents, per-version dedupe, isolation on repeated failure, budget fallback to human review. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
+      "blocked_reason": "Domain/resolver layer and mock tests are done; Track A budget release, Guardian model prompt/schema and Safety Engine submit are needed (docs/handoff/track-b-guardian-safety.md)."
     },
     {
       "step": 6,
       "name": "safety-center",
-      "status": "pending",
+      "status": "blocked",
       "requirements": [
         "P05",
         "P16",
         "P17",
         "P18"
       ],
-      "track": "B"
+      "track": "B",
+      "summary": "src/domain/safety-center: personal/admin controls, Emergency Stop and resume without replay, incidents, usage 70/90/100%. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
+      "blocked_reason": "Domain/resolver layer and mock tests are done; Safety Center and Usage & Budget screens need the Track A UI shell; budget ledger fields are Track A."
     }
   ]
 }

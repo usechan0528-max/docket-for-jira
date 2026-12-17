@@ -6,53 +6,60 @@
     {
       "step": 0,
       "name": "private-tasks",
-      "status": "pending",
+      "status": "blocked",
       "requirements": [
         "P05",
         "P13",
         "P18",
         "P19"
       ],
-      "track": "B"
+      "track": "B",
+      "summary": "src/domain/workspace: owner-only private tasks, checklists, recurrence, time, per-task AI access with consent and revocation. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
+      "blocked_reason": "Domain/resolver layer and mock tests are done; screens need the Track A UI shell; RevisionStore adapter and TeamDirectory joinedAt are Track A/C."
     },
     {
       "step": 1,
       "name": "my-work",
-      "status": "pending",
+      "status": "blocked",
       "requirements": [
         "P01",
         "P12",
         "P13"
       ],
-      "track": "B"
+      "track": "B",
+      "summary": "src/domain/workspace: My Work merge, List/Board/Calendar/Timeline, Quick Add, priority weights, conflicts, Today vs My Day, AI candidates. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
+      "blocked_reason": "Domain/resolver layer and mock tests are done; My Work screens need the Track A UI shell."
     },
     {
       "step": 2,
       "name": "action-policy",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P04",
         "P05",
         "P07",
         "P16"
       ],
-      "track": "B"
+      "track": "B",
+      "summary": "src/domain/policy: role and leader presets, layer combination (Disabled > Require approval > Automatic), WHEN/WHO/WHERE/IF/THEN rules with dry run, instruction-conflict modes, always-denied actions. Verified only with fake Jira, model, budget and in-memory stores (npm run check)."
     },
     {
       "step": 3,
       "name": "approval-inbox",
-      "status": "pending",
+      "status": "blocked",
       "requirements": [
         "P05",
         "P07",
         "P11"
       ],
-      "track": "B"
+      "track": "B",
+      "summary": "src/domain/approvals: single/all/any/sequential approvals, change hash, revise/expire/replace, bulk approve, decision-time re-checks, claim-once verification. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
+      "blocked_reason": "Domain/resolver layer and mock tests are done; inbox/chat card/task panel UI and Forge resolver adapters are pending Track A."
     },
     {
       "step": 4,
       "name": "jira-actions",
-      "status": "pending",
+      "status": "blocked",
       "requirements": [
         "P05",
         "P13",
@@ -60,19 +67,23 @@
         "P16",
         "P17"
       ],
-      "track": "B"
+      "track": "B",
+      "summary": "src/domain/actions: user-context Jira writes behind hash, confirmation, policy, approval, target version, permission and stop gates; unknown results reconciled by dispatch marker, never resent. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
+      "blocked_reason": "Real Jira writes via Forge asUser, issue/comment properties and JQL property search are unverified; confirmation UI is pending Track A."
     },
     {
       "step": 5,
       "name": "jira-conversion",
-      "status": "pending",
+      "status": "blocked",
       "requirements": [
         "P05",
         "P12",
         "P13",
         "P16"
       ],
-      "track": "B"
+      "track": "B",
+      "summary": "src/domain/conversion: private task -> Jira preview, confirm with version/hash checks, marker-based recovery, two-sided link. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
+      "blocked_reason": "Real Jira create and the conversion screen are unverified; needs Track A Forge adapters and UI shell."
     }
   ]
 }
