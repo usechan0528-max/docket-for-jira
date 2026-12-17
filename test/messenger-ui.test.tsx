@@ -36,6 +36,10 @@ test("progress shows summary and status, with thread content separate", () => {
   expect(markup).not.toContain("/meeting");
   expect(visibleMessages(room, "Summary", "")).toHaveLength(1);
   expect(visibleMessages(room, "Detailed", "detail").map(m => m.id)).toEqual(["4"]);
+  expect(visibleMessages(room,"Detailed","EVIDENCE").map(m=>m.id)).toEqual(["1"]);
+  expect(visibleMessages(room,"Summary","EVIDENCE")).toEqual([]);
+  const quoted = render({...room,messages:[{...room.messages[0]!,quote:"<untrusted>"}]});
+  expect(quoted).toContain("<blockquote>&lt;untrusted&gt;</blockquote>");
   expect(render({ ...room, canSend: false })).not.toContain("<textarea");
 });
 

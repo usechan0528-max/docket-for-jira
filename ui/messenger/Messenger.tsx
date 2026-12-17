@@ -7,7 +7,7 @@ const levels = ["Summary", "Progress", "Detailed"] as const;
 type Level = typeof levels[number];
 type Message = {
   id: string; text: string; author: string; ai: boolean; level: Level; parentId?: string;
-  pinned?: boolean; references?: string[];
+  quote?: string; pinned?: boolean; references?: string[];
 };
 type Channel = {
   id: string; scopeKey: string; title: string; kind: "dm" | "team" | "project" | "meeting";
@@ -40,9 +40,12 @@ export function roomKey(room: Channel) {
 }
 
 export function visibleMessages(room: RoomView, level: Level, search: string) {
-  return room.messages.filter(m => !m.parentId && levels.includes(m.level) &&
-    levels.indexOf(m.level) <= levels.indexOf(level) &&
-    m.text.toLowerCase().includes(search.trim().toLowerCase()));
+  const query = search.trim().toLowerCase();
+  const eligible = room.messages.filter(m => levels.includes(m.level) &&
+    levels.indexOf(m.level) <= levels.indexOf(level));
+  const matches = new Set(eligible.filter(m => m.text.toLowerCase().includes(query))
+    .map(m => m.parentId ?? m.id));
+  return eligible.filter(m => !m.parentId && matches.has(m.id));
 }
 
 function allowedCommands(room: RoomView) {
@@ -91,6 +94,7 @@ function AuthorMessage({ message }: { message: Message }) {
     <article>
       <strong>{message.author}</strong> {message.ai && <AiBadge />}
       {message.pinned && <span className="docket-scope">Pinned</span>}
+      {message.quote && <blockquote>{message.quote}</blockquote>}
       <p>{message.text}</p>
       {message.references?.map(label => <small key={label}>{label}</small>)}
     </article>
@@ -184,6 +188,9 @@ function Conversation({ room, onAction }: { room: RoomView; onAction: Props["onA
                   {draft.scheduledAt ? "Schedule" : "Send"}
                 </button>
               </div>
+              {draft.scheduledAt && <p role="status">
+                Delivery is checked when you refresh or reopen Messenger after the scheduled time.
+              </p>}
               {draft.text.trim() && !message &&
                 <p role="alert">Check the command, references and delivery time.</p>}
             </fieldset>
