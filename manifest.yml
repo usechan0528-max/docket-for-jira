@@ -24,7 +24,16 @@ modules:
       resource: shell
       resolver:
         function: resolve-issue
+  sql:
+    - key: docket-sql
+      engine: mysql
+  scheduledTrigger:
+    - key: migration-hourly
+      function: migrate-storage
+      interval: hour
   function:
+    - key: migrate-storage
+      handler: database.migrate
     - key: resolve-global
       handler: index.global
     - key: resolve-project
@@ -39,6 +48,7 @@ resources:
 permissions:
   scopes:
     - read:jira-work
+    - storage:app
 app:
   id: ari:cloud:ecosystem::app/00000000-0000-4000-8000-000000000000
   runtime:
