@@ -1,0 +1,110 @@
+body {
+  margin: 0;
+  background: var(--ds-surface, #fff);
+}
+
+.docket {
+  --gap: var(--ds-space-100, 8px);
+  --inset: var(--ds-space-200, 16px);
+  --muted: var(--ds-text-subtle, #44546f);
+  display: grid;
+  gap: var(--inset);
+  max-width: 720px;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--ds-text, #172b4d);
+  font: var(--ds-font-body, 14px/20px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  overflow-wrap: anywhere;
+  padding: var(--ds-space-050, 4px);
+}
+
+.docket header, .docket-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap);
+}
+
+.docket header button { margin-inline-start: auto; }
+
+.docket p, .docket h2 {
+  margin: 0;
+}
+
+.docket h2 {
+  font: var(--ds-font-heading-small, 600 16px/24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+}
+
+.docket-scope, .docket-note strong {
+  display: inline-block;
+  border-radius: var(--ds-radius-small, 4px);
+  background: var(--ds-background-neutral, #091e420f);
+  padding-inline: var(--ds-space-075, 6px);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.docket-note {
+  padding: var(--inset);
+  border-radius: var(--ds-radius-medium, 6px);
+  background: var(--ds-background-neutral-subtle-hovered, #f7f8f9);
+}
+
+.docket-note p, #issue-hint, .docket-check .docket-note {
+  margin-block-start: var(--gap);
+}
+
+.docket label, #issue-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.docket label {
+  display: block;
+  margin-block-end: var(--ds-space-050, 4px);
+  font-weight: 600;
+}
+
+.docket input, .docket button {
+  box-sizing: border-box;
+  font: inherit;
+  color: inherit;
+  min-height: 32px;
+  max-width: 100%;
+  border-radius: var(--ds-radius-small, 4px);
+}
+
+.docket input {
+  flex: 0 1 15rem;
+  min-width: 0;
+  padding: 5px var(--gap);
+  background: var(--ds-background-input, #fff);
+  border: 1px solid var(--ds-border-input, #8590a2);
+}
+
+.docket button {
+  justify-self: start;
+  cursor: pointer;
+  border: 0;
+  font-weight: 500;
+  padding: 6px var(--ds-space-150, 12px);
+  background: var(--ds-background-neutral, #091e420f);
+}
+
+.docket button:hover {
+  background: var(--ds-background-neutral-hovered, #091e4224);
+}
+
+.docket .docket-primary {
+  background: var(--ds-background-brand-bold, #0c66e4);
+  color: var(--ds-text-inverse, #fff);
+}
+
+.docket .docket-primary:hover {
+  background: var(--ds-background-brand-bold-hovered, #0055cc);
+}
+
+.docket :focus-visible {
+  outline: 2px solid var(--ds-border-focused, #388bff);
+  outline-offset: 2px;
+}

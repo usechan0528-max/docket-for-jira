@@ -1,6 +1,6 @@
 # Docket for Jira
 
-개인과 프로젝트가 독립된 AI 팀을 운영하는 Jira용 Forge 앱을 기획한다. 현재 저장소에는 개발 환경, 요구사항과 샘플 와이어프레임이 있다.
+개인과 프로젝트가 독립된 AI 팀을 운영하는 Jira용 Forge 앱을 개발한다. 현재 네 진입점의 접근 검사와 미설정 화면을 제공한다.
 
 | 문서 | 용도 |
 |---|---|
@@ -46,6 +46,8 @@ python scripts/execute.py 01-foundation --agent claude
 실행기는 깨끗한 작업 폴더에서만 시작한다. .harness.lock은 같은 폴더의 두 실행기를 차단한다. 직접 편집이나 별도 클론에는 적용되지 않는다. 비정상 종료 시 기록된 PID가 종료됐는지 먼저 확인한다. Claude CLI는 PATH를 우선 사용하고 Windows에서는 VS Code 공식 확장의 실행 파일도 찾는다.
 
 ## 검증 범위
+
+[Forge 개발 사이트 검증](docs/FORGE_SETUP.md)에서 앱 등록과 설치 절차를 확인한다. 매니페스트의 앱 ID는 등록 전 자리표시자다. 로컬 Chrome이 있으면 `npm run test:surfaces`로 모의 Bridge와 가짜 Jira를 사용해 네 화면과 접근권 변경을 확인할 수 있다.
 
 npm run check는 Forge 도구 버전 고정 확인, TypeScript 타입 검사와 빌드, 프로젝트 설정과 명세·개발 계획 정합성 테스트, 하네스 회귀 테스트를 실행한다. Forge CLI 16.2.0의 자체 shrinkwrap이 두 패키지의 구버전을 다시 설치하므로 postinstall에서 lockfile로 검증된 최상위 패치 버전을 해당 CLI 내부에 반영한다. npm audit에는 이전 버전이 계속 표시될 수 있다. CLI 업데이트 시 고정 필요성을 재검토한다.
 

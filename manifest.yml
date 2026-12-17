@@ -1,0 +1,45 @@
+modules:
+  jira:globalPage:
+    - key: docket-global
+      title: Docket
+      resource: shell
+      resolver:
+        function: resolve-global
+  jira:projectPage:
+    - key: docket-project
+      title: Docket
+      resource: shell
+      resolver:
+        function: resolve-project
+  jira:projectSettingsPage:
+    - key: docket-settings
+      title: Docket
+      resource: shell
+      resolver:
+        function: resolve-settings
+  jira:issuePanel:
+    - key: docket-issue
+      title: Completion Check
+      icon: resource:shell;icon.svg
+      resource: shell
+      resolver:
+        function: resolve-issue
+  function:
+    - key: resolve-global
+      handler: index.global
+    - key: resolve-project
+      handler: index.project
+    - key: resolve-settings
+      handler: index.settings
+    - key: resolve-issue
+      handler: index.issue
+resources:
+  - key: shell
+    path: ui/dist
+permissions:
+  scopes:
+    - read:jira-work
+app:
+  id: ari:cloud:ecosystem::app/00000000-0000-4000-8000-000000000000
+  runtime:
+    name: nodejs26.x

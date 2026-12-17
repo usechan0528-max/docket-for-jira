@@ -7,22 +7,37 @@
   },
   "scripts": {
     "forge": "forge",
-    "lint": "tsc --noEmit",
-    "build": "tsc",
-    "test": "node --test test/*.test.mjs",
+    "lint": "tsc --noEmit && tsc -p ui/tsconfig.json",
+    "build": "tsc && vite build ui --base=./",
+    "test": "node --test test/*.test.mjs && vitest run --config vitest.config.mts",
     "harness:test": "python -m pytest -q scripts",
     "check": "node scripts/forge-pins.mjs --check && npm run lint && npm run build && npm test && npm run harness:test",
     "setup:skills": "python scripts/setup_skills.py",
-    "postinstall": "node scripts/forge-pins.mjs"
+    "postinstall": "node scripts/forge-pins.mjs",
+    "test:surfaces": "npm run build && node test/surface-browser.mjs"
   },
   "devDependencies": {
     "@forge/cli": "16.2.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^18.3.33",
+    "@types/react-dom": "^18.3.7",
     "cross-spawn": "7.1.2",
+    "playwright-core": "^1.66.0",
     "typescript": "7.0.2",
-    "websocket-driver": "0.8.3"
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2",
+    "websocket-driver": "0.8.3",
+    "yaml": "^2.9.1"
   },
   "overrides": {
     "cross-spawn": "7.1.2",
     "websocket-driver": "0.8.3"
+  },
+  "dependencies": {
+    "@forge/api": "^8.6.1",
+    "@forge/bridge": "^7.5.1",
+    "@forge/resolver": "^2.0.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
   }
 }
