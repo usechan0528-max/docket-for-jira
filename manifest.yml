@@ -31,7 +31,13 @@ modules:
     - key: migration-hourly
       function: migrate-storage
       interval: hour
+  consumer:
+    - key: run-worker
+      queue: docket-runs
+      function: process-run
   function:
+    - key: process-run
+      handler: consumer.consume
     - key: migrate-storage
       handler: database.migrate
     - key: resolve-global

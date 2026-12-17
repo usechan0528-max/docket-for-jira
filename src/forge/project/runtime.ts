@@ -1,0 +1,413 @@
+import { analyzeIssue } from "../../domain/requests/engine.js";
+import { issueFingerprint } from "../../domain/requests/sources.js";
+import { diffAssessments } from "../../domain/requests/views.js";
+import type {
+  BudgetPort, Interpretation, Interpreter, IssueAssessment, RequestPolicy, RoleDirectory, StatusCategory
+} from "../../domain/requests/types.js";
+import type {
+  ActivityRow, AnalyzeOutcome, IssuePhase, IssueSummary, ProjectJiraPort, RefreshSignals, ResultStore,
+  RuntimeEvent, RuntimeState, RuntimeStatus
+} from "./types.js";
+
+export interface ProjectRuntimeOptions {
+  installationId: string;
+  projectId: string;
+  jira: ProjectJiraPort;
+  store: ResultStore;
+  interpreter: Interpreter;
+  budget: BudgetPort;
+  policy: RequestPolicy;
+  clock: () => string;
+  signals?: RefreshSignals;
+  roles?: RoleDirectory;
+  /** Model calls per project per UTC day; previews, retries and manual runs all count. */
+  dailyLimit?: number;
+}
+
+interface Tracked {
+  issueId: string;
+  statusCategory: StatusCategory;
+  updatedAt: string;
+  labels: readonly string[];
+  phase: IssuePhase;
+  /** Lower runs first. Requested issues (events, Analyze now) jump the queue. */
+  boost: number;
+}
+
+const RECENT_MS = 30 * 86_400_000;
+
+/**
+ * Shared project analysis runtime (P02, P14, P16, P17, P19 · docs/TEAM_AGENT.md).
+ *
+ * Discovery, events and periodic reconciliation all feed the same per-issue queue and the
+ * same analyse → validate → commit path. A result is committed only when the run's stop
+ * generation is still current, the project is enabled and not paused, the issue is still a
+ * target, and no newer source version has been committed; result and activity commit
+ * together. Deletions, moves and lost access are applied even while paused.
+ */
+export class ProjectRuntime {
+  private readonly issues = new Map<string, Tracked>();
+  private readonly seenEvents = new Set<string>();
+  private readonly cache = new Map<string, Interpretation>();
+  private readonly dailyCalls = new Map<string, number>();
+  private readonly background: Promise<unknown>[] = [];
+  private enabled = false;
+  private paused = false;
+  private mode: "automatic" | "manual" = "automatic";
+  private generation = 0;
+  private excludedLabels = new Set<string>();
+  private policy: RequestPolicy;
+  private discovery = { cursor: null as string | null, done: false, passSeen: new Set<string>() };
+  private lastCheckedAt: string | null = null;
+  private sequence = 0;
+
+  constructor(private readonly options: ProjectRuntimeOptions) {
+    this.policy = options.policy;
+  }
+
+  // ── Settings ──────────────────────────────────────────────────────────────
+
+  enable(): void {
+    if (this.enabled) return;
+    this.enabled = true;
+    this.generation++;
+    this.discovery = { cursor: null, done: false, passSeen: new Set() };
+  }
+
+  disable(): void {
+    this.enabled = false;
+    this.generation++;
+  }
+
+  pause(): void {
+    this.paused = true;
+    this.generation++;
+  }
+
+  /** Keeps the previous mode. Callers reconcile first, then run pending work. */
+  resume(): void {
+    this.paused = false;
+    this.generation++;
+  }
+
+  setMode(mode: "automatic" | "manual"): void {
+    this.mode = mode;
+    for (const issue of this.issues.values()) {
+      if (mode === "automatic" && issue.phase === "stale") issue.phase = "pending";
+      if (mode === "manual" && issue.phase === "pending") issue.phase = "stale";
+    }
+  }
+
+  setExcludedLabels(labels: readonly string[]): void {
+    this.excludedLabels = new Set(labels);
+    for (const issue of this.issues.values()) {
+      const excluded = this.isExcluded(issue.labels);
+      if (excluded) issue.phase = "excluded";
+      else if (issue.phase === "excluded") this.markChanged(issue);
+    }
+  }
+
+  /** A newly published policy makes every analysed issue stale until re-analysed. */
+  applyPolicy(policy: RequestPolicy): void {
+    this.policy = policy;
+    this.generation++;
+    for (const issue of this.issues.values()) if (issue.phase !== "excluded") this.markChanged(issue);
+  }
+
+  // ── Intake: discovery, reconciliation and events ──────────────────────────
+
+  /**
+   * Pages through the project listing from the saved cursor. A completed pass removes
+   * tracked issues that no longer appear and are no longer readable, and marks changed ones.
+   * Runs while paused (removals must apply); it never calls the model.
+   */
+  async reconcile(options: { maxPages?: number } = {}): Promise<void> {
+    if (!this.enabled) return;
+    if (this.discovery.done && this.discovery.cursor === null) {
+      this.discovery = { cursor: null, done: true, passSeen: new Set() };
+    }
+    let pages = 0;
+    do {
+      const page = await this.options.jira.listIssues(this.options.projectId, this.discovery.cursor);
+      for (const summary of page.issues) this.observe(summary);
+      this.discovery.cursor = page.next;
+      pages++;
+      if (page.next === null) break;
+    } while (pages < (options.maxPages ?? Number.POSITIVE_INFINITY));
+
+    if (this.discovery.cursor === null) {
+      for (const issueId of [...this.issues.keys()]) {
+        if (this.discovery.passSeen.has(issueId)) continue;
+        const fetched = await this.options.jira.getIssue(issueId);
+        if (fetched.kind !== "facts" || fetched.facts.projectId !== this.options.projectId) await this.remove(issueId);
+      }
+      this.discovery.done = true;
+      this.discovery.passSeen = new Set();
+      this.lastCheckedAt = this.options.clock();
+    }
+  }
+
+  /** Returns "duplicate" for a redelivered event and "ignored" for a disabled project. */
+  handleEvent(event: RuntimeEvent): "accepted" | "duplicate" | "ignored" {
+    if (!this.enabled) return "ignored";
+    if (this.seenEvents.has(event.eventId)) return "duplicate";
+    this.seenEvents.add(event.eventId);
+    if (event.type === "issue_deleted" || event.type === "issue_moved" || event.type === "access_changed") {
+      this.track(this.verifyAccess(event.issueId));
+      return "accepted";
+    }
+    const issue = this.issues.get(event.issueId);
+    if (issue) {
+      this.markChanged(issue);
+      issue.boost = --this.sequence;
+    } else {
+      this.issues.set(event.issueId, {
+        issueId: event.issueId, statusCategory: "indeterminate", updatedAt: this.options.clock(),
+        labels: [], phase: this.mode === "manual" ? "stale" : "pending", boost: --this.sequence
+      });
+    }
+    return "accepted";
+  }
+
+  /** Waits for removals started by events. */
+  async settle(): Promise<void> {
+    while (this.background.length > 0) await this.background.shift();
+  }
+
+  // ── Processing ────────────────────────────────────────────────────────────
+
+  /** Processes queued issues in priority order. Manual mode runs only with manualRun. */
+  async runPending(options: { manualRun?: boolean; max?: number } = {}): Promise<void> {
+    await this.settle();
+    if (!this.enabled || this.paused) return;
+    if (this.mode === "manual" && !options.manualRun) return;
+    const eligible = (phase: IssuePhase) =>
+      phase === "pending" || phase === "held" || (options.manualRun === true && phase === "stale");
+    const queue = this.ordered().filter(issue => eligible(issue.phase)).slice(0, options.max);
+    for (const issue of queue) {
+      if (!this.enabled || this.paused) return;
+      if (issue.phase === "held" && !this.budgetAvailable()) continue;
+      await this.analyze(issue.issueId);
+    }
+  }
+
+  /** Analyze now: one issue first. Respects pause, disable, exclusion and limits. */
+  async analyzeNow(issueId: string): Promise<{ outcome: AnalyzeOutcome }> {
+    await this.settle();
+    if (!this.enabled || this.paused) return { outcome: "stopped" };
+    if (!this.issues.has(issueId)) {
+      this.issues.set(issueId, {
+        issueId, statusCategory: "indeterminate", updatedAt: this.options.clock(), labels: [],
+        phase: "pending", boost: --this.sequence
+      });
+    }
+    return { outcome: await this.analyze(issueId) };
+  }
+
+  private async analyze(issueId: string): Promise<AnalyzeOutcome> {
+    const generation = this.generation;
+    const fetched = await this.options.jira.getIssue(issueId);
+    if (fetched.kind !== "facts" || fetched.facts.projectId !== this.options.projectId) {
+      await this.remove(issueId);
+      return "removed";
+    }
+    if (!this.live(generation, issueId)) return "discarded";
+    const tracked = this.issues.get(issueId)!;
+    tracked.labels = [...fetched.labels];
+    tracked.statusCategory = fetched.facts.status.category;
+    if (this.isExcluded(fetched.labels)) {
+      tracked.phase = "excluded";
+      return "excluded";
+    }
+    const facts = fetched.facts;
+    const sourceVersion = facts.sourceVersion ?? 0;
+    const meta = { role: this.options.interpreter.role, modelVersion: this.options.interpreter.modelVersion };
+    const stored = await this.options.store.get(issueId);
+    if (stored && stored.sourceVersion > sourceVersion) return "rejected_stale";
+    if (stored && stored.assessment.status === "current"
+        && stored.assessment.fingerprint === issueFingerprint(facts, this.policy.version, meta)) {
+      // Same shareable sources and policy (for example only a restricted comment changed): nothing to do.
+      tracked.phase = "current";
+      return "unchanged";
+    }
+
+    const result = await analyzeIssue(facts, this.policy, {
+      interpreter: this.options.interpreter,
+      budget: this.limitedBudget(),
+      rootTaskId: `project:${this.options.projectId}:${issueId}`,
+      cache: this.cache,
+      ...(this.options.roles ? { roles: this.options.roles } : {})
+    }, stored?.assessment);
+
+    if (!this.live(generation, issueId)) return "discarded";
+    if (result.assessment.status === "held") {
+      tracked.phase = result.assessment.heldReason === "budget_unavailable" ? "held" : "failed";
+      return tracked.phase === "held" ? "held" : "failed";
+    }
+    const latest = await this.options.store.get(issueId);
+    if (latest && latest.sourceVersion > sourceVersion) return "rejected_stale";
+    if (!this.live(generation, issueId)) return "discarded";
+    if (latest && latest.assessment.fingerprint === result.assessment.fingerprint) {
+      tracked.phase = "current";
+      return "unchanged";
+    }
+    const at = this.options.clock();
+    const activity = diffAssessments(latest?.assessment ?? null, result.assessment).map(change => ({
+      projectId: this.options.projectId, issueId, requestId: change.requestId, change: change.change,
+      from: change.from, to: change.to, policyVersion: this.policy.version, at, actor: "agent" as const
+    }));
+    const committed = await this.options.store.commit({
+      issueId, expectedResultVersion: latest?.resultVersion ?? 0,
+      result: { assessment: result.assessment, sourceVersion }, activity
+    });
+    if (!committed.ok) {
+      this.markChanged(tracked);
+      return "conflict";
+    }
+    if (tracked.phase !== "excluded") tracked.phase = "current";
+    this.options.signals?.publish({ projectId: this.options.projectId, resultVersion: committed.resultVersion });
+    return "committed";
+  }
+
+  // ── Queries (callers still filter by the viewer's access) ──────────────────
+
+  /** Current results only; stale, pending or failed issues are listed separately. */
+  async results(): Promise<{ current: IssueAssessment[]; stale: string[] }> {
+    if (!this.enabled) return { current: [], stale: [] };
+    const stored = await this.options.store.list();
+    const current: IssueAssessment[] = [];
+    const stale: string[] = [];
+    for (const record of stored) {
+      const issue = this.issues.get(record.assessment.issueId);
+      if (!issue || issue.phase === "excluded") continue;
+      if (issue.phase === "current") current.push(record.assessment);
+      else stale.push(issue.issueId);
+    }
+    return { current, stale: stale.sort() };
+  }
+
+  async activity(): Promise<ActivityRow[]> {
+    if (!this.enabled) return [];
+    const rows = await this.options.store.activity();
+    return rows.filter(row => {
+      const issue = this.issues.get(row.issueId);
+      return issue !== undefined && issue.phase !== "excluded";
+    });
+  }
+
+  pendingIssueIds(): string[] {
+    return this.ordered().filter(i => i.phase === "pending").map(i => i.issueId);
+  }
+
+  heldIssueIds(): string[] {
+    return this.ordered().filter(i => i.phase === "held").map(i => i.issueId);
+  }
+
+  status(): RuntimeStatus {
+    const counts: Record<IssuePhase, number> = { pending: 0, current: 0, stale: 0, held: 0, failed: 0, excluded: 0 };
+    for (const issue of this.issues.values()) counts[issue.phase]++;
+    const reasons: RuntimeState[] = [];
+    if (!this.enabled) reasons.push("disabled");
+    if (this.paused) reasons.push("paused");
+    if (counts.held > 0 && !this.budgetAvailable()) reasons.push("limit_reached");
+    if (!this.discovery.done) reasons.push("initializing");
+    if (this.mode === "manual") reasons.push("manual");
+    if (reasons.length === 0) reasons.push("active");
+    const targetTotal = counts.current + counts.pending + counts.held + counts.failed + counts.stale;
+    return {
+      state: reasons[0]!,
+      reasons,
+      discovering: !this.discovery.done,
+      counts,
+      targetTotal,
+      complete: this.enabled && this.discovery.done && targetTotal === counts.current,
+      lastCheckedAt: this.lastCheckedAt
+    };
+  }
+
+  // ── Internals ─────────────────────────────────────────────────────────────
+
+  private observe(summary: IssueSummary): void {
+    if (summary.projectId !== this.options.projectId) return;
+    this.discovery.passSeen.add(summary.issueId);
+    const known = this.issues.get(summary.issueId);
+    const excluded = this.isExcluded(summary.labels);
+    if (!known) {
+      this.issues.set(summary.issueId, {
+        issueId: summary.issueId, statusCategory: summary.statusCategory, updatedAt: summary.updatedAt,
+        labels: [...summary.labels], phase: excluded ? "excluded" : this.mode === "manual" ? "stale" : "pending", boost: 0
+      });
+      return;
+    }
+    const changed = known.updatedAt !== summary.updatedAt;
+    known.statusCategory = summary.statusCategory;
+    known.updatedAt = summary.updatedAt;
+    known.labels = [...summary.labels];
+    if (excluded) known.phase = "excluded";
+    else if (changed || known.phase === "excluded") this.markChanged(known);
+  }
+
+  /** Queues an issue again. Exclusion is decided on the next fetch, since labels may have changed. */
+  private markChanged(issue: Tracked): void {
+    issue.phase = this.mode === "manual" ? "stale" : "pending";
+  }
+
+  private ordered(): Tracked[] {
+    const now = Date.parse(this.options.clock());
+    const tier = (i: Tracked) => (i.statusCategory !== "done" || now - Date.parse(i.updatedAt) <= RECENT_MS ? 0 : 1);
+    return [...this.issues.values()].sort((a, b) =>
+      a.boost - b.boost || tier(a) - tier(b) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
+      || (a.issueId < b.issueId ? -1 : 1));
+  }
+
+  private isExcluded(labels: readonly string[]): boolean {
+    return labels.some(label => this.excludedLabels.has(label));
+  }
+
+  private live(generation: number, issueId: string): boolean {
+    const issue = this.issues.get(issueId);
+    return this.enabled && !this.paused && generation === this.generation && issue !== undefined && issue.phase !== "excluded";
+  }
+
+  private async verifyAccess(issueId: string): Promise<void> {
+    const fetched = await this.options.jira.getIssue(issueId);
+    if (fetched.kind !== "facts" || fetched.facts.projectId !== this.options.projectId) {
+      await this.remove(issueId);
+      return;
+    }
+    const issue = this.issues.get(issueId);
+    if (issue) this.markChanged(issue);
+  }
+
+  private async remove(issueId: string): Promise<void> {
+    this.issues.delete(issueId);
+    await this.options.store.remove(issueId);
+  }
+
+  private track(work: Promise<unknown>): void {
+    this.background.push(work);
+  }
+
+  private utcDay(): string {
+    return this.options.clock().slice(0, 10);
+  }
+
+  private budgetAvailable(): boolean {
+    return this.options.dailyLimit === undefined || (this.dailyCalls.get(this.utcDay()) ?? 0) < this.options.dailyLimit;
+  }
+
+  /** Wraps the shared budget with the project's daily call limit (UTC day). */
+  private limitedBudget(): BudgetPort {
+    const inner = this.options.budget;
+    return {
+      reserve: request => {
+        if (!this.budgetAvailable()) return { ok: false, reason: "daily_limit" };
+        const reservation = inner.reserve(request);
+        if (reservation.ok) this.dailyCalls.set(this.utcDay(), (this.dailyCalls.get(this.utcDay()) ?? 0) + 1);
+        return reservation;
+      },
+      settle: (id, units) => inner.settle(id, units),
+      release: id => inner.release(id)
+    };
+  }
+}

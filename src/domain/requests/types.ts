@@ -44,6 +44,8 @@ export interface IssueFacts {
   /** False when any page or stage failed; new results must not be published. */
   complete: boolean;
   failedStage?: string;
+  /** Monotonic issue version (for example the Jira updated timestamp in ms). Used to reject late results. */
+  sourceVersion?: number;
 }
 
 export interface RequestPolicy {

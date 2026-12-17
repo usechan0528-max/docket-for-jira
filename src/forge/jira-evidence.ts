@@ -11,7 +11,7 @@ async function read(response: { status: number; ok: boolean; json(): Promise<unk
 export const jiraEvidence: EvidencePort = {
   async issue(issueId) {
     return read(await api.asUser().requestJira(
-      route`/rest/api/3/issue/${issueId}?fields=project,description,creator,created,updated`
+      route`/rest/api/3/issue/${issueId}?fields=project,description,creator,created,updated,status`
     ));
   },
   async comments(issueId, startAt) {

@@ -1,19 +1,25 @@
-/** A Jira transition or a linked reply alone cannot establish fulfillment. */
-export type RequestState = "waiting" | "fulfilled" | "needs_review" | "excluded";
-export type RequestType = "approval" | "delivery" | "answer";
-export interface Evidence {
-  sourceId: string;
-  revision: string;
-  authorId: string;
-  relation: "request" | "acknowledgement" | "promise" | "fulfillment" | "withdrawal";
-}
-export interface TrackedRequest {
-  id: string;
-  issueId: string;
-  requesterId: string;
-  responderId: string | null;
+import type { AssessedRequest, EvidenceRef, RequestKind } from "./domain/requests/types.js";
+
+export type {
+  RequestState, Assignment, Outcome, EvidenceRelation, IssueFacts, SourceBlock, SourceRecord,
+  StateReason, RiskReason, AssessedRequest
+} from "./domain/requests/types.js";
+
+export type RequestType = RequestKind;
+export type Evidence = EvidenceRef;
+
+/** Transport spelling for the request engine's kind and explicit date. */
+export interface TrackedRequest extends Pick<AssessedRequest,
+  "id" | "issueId" | "requesterId" | "responderIds" | "assignment" | "role" | "state" |
+  "replyLinked" | "outcome" | "reasons" | "risks" | "promisedDate"> {
   type: RequestType;
-  state: RequestState;
   evidence: readonly Evidence[];
   due: string | null;
+}
+
+export function toTrackedRequest(request: AssessedRequest): TrackedRequest {
+  const { id, issueId, requesterId, responderIds, assignment, role, kind, state,
+    replyLinked, outcome, reasons, risks, promisedDate, evidence, due } = request;
+  return { id, issueId, requesterId, responderIds, assignment, role, type: kind, state,
+    replyLinked, outcome, reasons, risks, promisedDate, evidence, due: due?.date ?? null };
 }

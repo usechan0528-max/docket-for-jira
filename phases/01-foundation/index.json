@@ -109,7 +109,7 @@
     {
       "step": 8,
       "name": "run-engine",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P04",
         "P07",
@@ -117,7 +117,8 @@
         "P17",
         "P19"
       ],
-      "track": "A"
+      "track": "A",
+      "summary": "357cd35: CAS run transitions, model adapter and Track B interpreter integration verified with SQLite and fake Jira/models. Queue parks work when no fresh offline authority is installed. No paid invocation. npm run check passed on the staged snapshot. Live Forge verification pending."
     }
   ]
 }
