@@ -1,0 +1,331 @@
+import { modeRank } from "./policy.js";
+import { InMemoryGuardianStore } from "./store.js";
+import { triage } from "./triage.js";
+import {
+  areaKey, GUARDIAN_MODES, type Area, type CallerContext, type Clock, type EffectiveGuardianPolicy,
+  type GuardianAccessPort, type GuardianBudgetPort, type GuardianDecision, type GuardianHealth, type GuardianOutcome,
+  type GuardianRecord, type GuardianResult, type GuardianReviewer, type GuardianStore, type HoldReason,
+  type IncidentEvent, type IncidentSignal, type Recommendation, type ReviewerInput, type SafetyAction,
+  type SafetyEnginePort
+} from "./types.js";
+
+export interface GuardianDeps {
+  reviewer: GuardianReviewer;
+  budget: GuardianBudgetPort;
+  safety: SafetyEnginePort;
+  access: GuardianAccessPort;
+  clock: Clock;
+  store?: GuardianStore;
+}
+
+export interface GuardianStats {
+  modelCalls: number;
+  reused: number;
+  humanReviews: number;
+  skipped: number;
+  consecutiveFailures: number;
+  isolated: boolean;
+}
+
+export interface GuardianSummary {
+  aiReviews: number;
+  humanReviews: number;
+  /** Settled Guardian cost in micro-units. Unknown costs are counted separately, not as 0. */
+  aiCost: number;
+  unknownCostReviews: number;
+  warnings: number;
+}
+
+const ACTION: Record<Recommendation, SafetyAction> = {
+  observe: "record", alert: "alert", intervene: "request_stop", protect: "request_isolation"
+};
+const WARNINGS = new Set<string>(["alert", "intervene", "protect"]);
+const HOUR = 3_600_000;
+const MAX_EXCERPT = 2_000;
+const MAX_REASON = 1_000;
+
+export function actionFor(recommendation: Recommendation): SafetyAction {
+  return ACTION[recommendation];
+}
+
+class Timeout extends Error {}
+
+/**
+ * Event-driven Guardian (P18). It is the only component that may call the Guardian model,
+ * and it does so at most once per incident version and trigger, under a separate budget
+ * sub-limit, concurrency cap and time limit. It returns recommendations only; enforcement
+ * belongs to the injected Safety Engine port. Every failure degrades to human review and
+ * leaves the P16 rule verdict untouched.
+ */
+export class Guardian {
+  private readonly store: GuardianStore;
+  private readonly inFlight = new Map<string, Promise<GuardianResult>>();
+  private running = 0;
+  private health: GuardianHealth | null = null;
+  private readonly counters = { modelCalls: 0, reused: 0, humanReviews: 0, skipped: 0 };
+
+  constructor(private readonly deps: GuardianDeps) {
+    this.store = deps.store ?? new InMemoryGuardianStore();
+  }
+
+  stats(): GuardianStats {
+    const health = this.health ?? { consecutiveFailures: 0, isolated: false, isolatedAt: null };
+    return { ...this.counters, consecutiveFailures: health.consecutiveFailures, isolated: health.isolated };
+  }
+
+  /** Only a Jira administrator may return an isolated Guardian to service. */
+  resetIsolation(ctx: CallerContext): { ok: true } | { ok: false; code: "NOT_AVAILABLE" } {
+    if (ctx.jiraAdmin !== true) return { ok: false, code: "NOT_AVAILABLE" };
+    this.health = { consecutiveFailures: 0, isolated: false, isolatedAt: null };
+    this.store.setHealth(this.health).catch(() => undefined);
+    return { ok: true };
+  }
+
+  records(area: Area): Promise<GuardianRecord[]> {
+    return this.store.listRecords(area);
+  }
+
+  async summary(area: Area): Promise<GuardianSummary> {
+    const records = await this.store.listRecords(area);
+    const reviewed = records.filter(r => r.kind === "reviewed");
+    return {
+      aiReviews: reviewed.length,
+      humanReviews: records.filter(r => r.kind === "human_review").length,
+      aiCost: reviewed.reduce((sum, r) => sum + (r.cost ?? 0), 0),
+      unknownCostReviews: records.filter(r => r.cost === null && (r.kind === "reviewed" || r.reason === "timeout"
+        || r.reason === "model_error" || r.reason === "invalid_output")).length,
+      warnings: reviewed.filter(r => r.recommendation !== null && WARNINGS.has(r.recommendation)).length
+    };
+  }
+
+  /** Reviews one incident version under the effective policy of its area. */
+  reviewIncident(event: IncidentEvent, policy: EffectiveGuardianPolicy): Promise<GuardianResult> {
+    const ruleOutcome = event.ruleOutcome;
+    const done = (outcome: GuardianOutcome): GuardianResult => ({ ruleOutcome, outcome });
+    if (!event || !event.area || areaKey(event.area) !== areaKey(policy.area)) {
+      this.counters.humanReviews += 1;
+      return Promise.resolve(done({ kind: "human_review", reason: "policy_mismatch" }));
+    }
+    const route = triage(event, policy);
+    if (route.route === "skip") {
+      this.counters.skipped += 1;
+      return Promise.resolve(done({ kind: "skipped", reason: route.reason }));
+    }
+    const area = event.area;
+    if (this.stopped(area)) return this.hold(event, "emergency_stop");
+    // Permission is checked before any reuse; a changed version produces a new key.
+    let permissionVersion: string | null;
+    try {
+      permissionVersion = this.deps.access.permissionVersion(area, event);
+    } catch {
+      permissionVersion = null;
+    }
+    if (typeof permissionVersion !== "string" || !permissionVersion) return this.hold(event, "access_unavailable");
+    const evidence = (Array.isArray(event.evidence) ? event.evidence : [])
+      .filter(e => e.visibility === "shared")
+      .map(e => ({ sourceId: e.sourceId, revision: e.revision, excerpt: String(e.excerpt).slice(0, MAX_EXCERPT) }))
+      .sort((a, b) => (a.sourceId < b.sourceId ? -1 : a.sourceId > b.sourceId ? 1 : 0));
+    if (evidence.length === 0) return this.hold(event, "no_shareable_evidence");
+
+    const key = JSON.stringify([areaKey(area), event.incidentId, event.version, event.evidenceVersion,
+      policy.version, permissionVersion]);
+    const pending = this.inFlight.get(key);
+    if (pending) return pending;
+    const work = this.run(event, policy, route.trigger, route.signals, evidence, permissionVersion, key)
+      .finally(() => this.inFlight.delete(key));
+    this.inFlight.set(key, work);
+    return work;
+  }
+
+  private async run(event: IncidentEvent, policy: EffectiveGuardianPolicy, trigger: "auto" | "explicit",
+                    signals: IncidentSignal[], evidence: ReviewerInput["evidence"], permissionVersion: string,
+                    key: string): Promise<GuardianResult> {
+    const area = event.area;
+    const cached = await this.store.getDecision(area, key);
+    if (cached) {
+      this.counters.reused += 1;
+      return { ruleOutcome: event.ruleOutcome,
+        outcome: { kind: "reviewed", reused: true, decision: cached, enforcement: { submitted: false, accepted: false } } };
+    }
+    const health = await this.loadHealth();
+    if (health.isolated) return this.hold(event, "guardian_isolated");
+    if (await this.store.attempts(area, event.incidentId, event.version, trigger) >= 1) {
+      return this.hold(event, "review_limit");
+    }
+    if (this.running >= policy.limits.maxConcurrent) return this.hold(event, "concurrency_limit");
+    // The slot is taken synchronously so concurrent incidents cannot both pass the check.
+    this.running += 1;
+    try {
+      return await this.dispatch(event, policy, trigger, signals, evidence, permissionVersion, key);
+    } finally {
+      this.running -= 1;
+    }
+  }
+
+  private async dispatch(event: IncidentEvent, policy: EffectiveGuardianPolicy, trigger: "auto" | "explicit",
+                         signals: IncidentSignal[], evidence: ReviewerInput["evidence"], permissionVersion: string,
+                         key: string): Promise<GuardianResult> {
+    const { reviewer, budget, clock } = this.deps;
+    const area = event.area;
+    const input: ReviewerInput = deepFreeze({
+      incidentId: event.incidentId,
+      incidentVersion: event.version,
+      ruleId: event.ruleId ?? null,
+      signals: [...signals],
+      policy: { mode: policy.mode, sensitivity: policy.sensitivity, extraRules: [...policy.extraRules] },
+      evidence
+    });
+    let quote: number | null;
+    try {
+      quote = reviewer.quote(input);
+    } catch {
+      quote = null;
+    }
+    if (!isCost(quote)) return this.hold(event, "unpriced");
+    if (quote > policy.limits.maxCostPerReview) return this.hold(event, "over_review_cap");
+
+    const callId = "guardian:" + JSON.stringify([areaKey(area), event.incidentId, event.version, trigger]);
+    const reservation = budget.reserve({
+      callId, rootTaskId: event.rootTaskId, area: structuredClone(area), maxCost: quote, now: clock.now(), guardian: true
+    });
+    if (!reservation.ok) return this.hold(event, "budget_unavailable");
+    await this.store.addAttempt(area, event.incidentId, event.version, trigger);
+
+    this.counters.modelCalls += 1;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const call = Promise.resolve().then(() => reviewer.review(input));
+    let response: { output: unknown; actualCost: number | null };
+    try {
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Timeout()), policy.limits.timeoutMs);
+      });
+      response = await Promise.race([call, timeout]);
+    } catch (error) {
+      budget.settle(callId, null);
+      if (error instanceof Timeout) {
+        // A late response is never used, but its metered cost is still reconciled.
+        call.then(late => { if (isCost(late?.actualCost)) budget.settle(callId, late.actualCost); }, () => undefined);
+        return this.fail(event, policy, "timeout");
+      }
+      return this.fail(event, policy, "model_error");
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+
+    const cost = isCost(response?.actualCost) ? response.actualCost : null;
+    budget.settle(callId, cost);
+    // Responses that arrive after an Emergency Stop are discarded.
+    if (this.stopped(area)) return this.hold(event, "emergency_stop");
+    const parsed = parseOutput(response?.output, new Set(evidence.map(e => e.sourceId)));
+    if (!parsed) return this.fail(event, policy, "invalid_output");
+
+    const recommendation = parsed.recommendation === "none" ? "none"
+      : (GUARDIAN_MODES[Math.min(modeRank(parsed.recommendation), modeRank(policy.mode))] as Recommendation);
+    const decision: GuardianDecision = {
+      reviewId: callId, key, incidentId: event.incidentId, incidentVersion: event.version,
+      recommendation, proposed: parsed.recommendation, reason: parsed.reason, sourceIds: parsed.sourceIds,
+      policyVersion: policy.version, permissionVersion, modelVersion: reviewer.modelVersion, trigger,
+      decidedAt: clock.now(), cost
+    };
+    await this.store.putDecision(area, key, decision);
+    await this.setHealth({ ...(await this.loadHealth()), consecutiveFailures: 0 });
+    await this.store.appendRecord({
+      area: structuredClone(area), incidentId: event.incidentId, incidentVersion: event.version,
+      rootTaskId: event.rootTaskId, at: clock.now(), kind: "reviewed", reason: null, recommendation, cost
+    });
+    await this.checkWarningStorm(area, policy);
+
+    let enforcement = { submitted: false, accepted: false } as { submitted: boolean; accepted: boolean; reason?: string };
+    if (recommendation !== "none") {
+      try {
+        const verdict = this.deps.safety.submit({
+          reviewId: callId, incidentId: event.incidentId, incidentVersion: event.version, area: structuredClone(area),
+          teamId: event.teamId, agentId: event.agentId, taskId: event.taskId, rootTaskId: event.rootTaskId,
+          action: ACTION[recommendation], reason: parsed.reason, sourceIds: [...parsed.sourceIds]
+        });
+        enforcement = { submitted: true, accepted: verdict?.accepted === true,
+          ...(verdict?.reason ? { reason: String(verdict.reason) } : {}) };
+      } catch {
+        enforcement = { submitted: true, accepted: false, reason: "SAFETY_UNAVAILABLE" };
+      }
+    }
+    return { ruleOutcome: event.ruleOutcome, outcome: { kind: "reviewed", reused: false, decision, enforcement } };
+  }
+
+  private stopped(area: Area): boolean {
+    try {
+      return this.deps.safety.isStopped(area) !== false;
+    } catch {
+      return true;
+    }
+  }
+
+  private async hold(event: IncidentEvent, reason: HoldReason): Promise<GuardianResult> {
+    this.counters.humanReviews += 1;
+    await this.store.appendRecord({
+      area: structuredClone(event.area), incidentId: event.incidentId, incidentVersion: event.version,
+      rootTaskId: event.rootTaskId, at: this.deps.clock.now(), kind: "human_review", reason,
+      recommendation: null, cost: null
+    });
+    return { ruleOutcome: event.ruleOutcome, outcome: { kind: "human_review", reason } };
+  }
+
+  private async fail(event: IncidentEvent, policy: EffectiveGuardianPolicy,
+                     reason: "timeout" | "model_error" | "invalid_output"): Promise<GuardianResult> {
+    const health = await this.loadHealth();
+    const failures = health.consecutiveFailures + 1;
+    const isolate = failures >= policy.limits.isolateAfterFailures;
+    await this.setHealth({
+      consecutiveFailures: failures,
+      isolated: health.isolated || isolate,
+      isolatedAt: health.isolatedAt ?? (isolate ? this.deps.clock.now() : null)
+    });
+    return this.hold(event, reason);
+  }
+
+  private async checkWarningStorm(area: Area, policy: EffectiveGuardianPolicy) {
+    const since = this.deps.clock.now() - HOUR;
+    const warnings = (await this.store.listRecords(area)).filter(r =>
+      r.kind === "reviewed" && r.at > since && r.recommendation !== null && WARNINGS.has(r.recommendation)).length;
+    if (warnings >= policy.limits.isolateAfterAlerts) {
+      const health = await this.loadHealth();
+      if (!health.isolated) await this.setHealth({ ...health, isolated: true, isolatedAt: this.deps.clock.now() });
+    }
+  }
+
+  private async loadHealth(): Promise<GuardianHealth> {
+    if (!this.health) this.health = await this.store.health();
+    return { ...this.health };
+  }
+
+  private async setHealth(health: GuardianHealth) {
+    this.health = { ...health };
+    await this.store.setHealth(health);
+  }
+}
+
+function isCost(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+/** Validates untrusted model output. Citations must be shared evidence supplied in the input. */
+function parseOutput(value: unknown, allowed: ReadonlySet<string>):
+    { recommendation: Recommendation | "none"; reason: string; sourceIds: string[] } | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const { recommendation, reason, sourceIds } = value as Record<string, unknown>;
+  if (recommendation !== "none" && !(typeof recommendation === "string"
+    && (GUARDIAN_MODES as readonly string[]).includes(recommendation) && recommendation !== "off")) return null;
+  if (typeof reason !== "string" || !reason.trim() || reason.length > MAX_REASON) return null;
+  if (!Array.isArray(sourceIds) || sourceIds.length === 0) return null;
+  if (!sourceIds.every(id => typeof id === "string" && allowed.has(id))) return null;
+  if (new Set(sourceIds).size !== sourceIds.length) return null;
+  return { recommendation: recommendation as Recommendation | "none", reason: reason.trim(), sourceIds: [...sourceIds] as string[] };
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object") {
+    for (const child of Object.values(value)) deepFreeze(child);
+    Object.freeze(value);
+  }
+  return value;
+}
