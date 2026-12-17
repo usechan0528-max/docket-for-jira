@@ -7,6 +7,7 @@
       "step": 0,
       "name": "ui-verification",
       "status": "pending",
+      "offline_summary": "Automated ADS/UI verification suite (test/ui-verification.test.tsx) and Playwright Chrome multi-viewport check (test/track-c-ui-browser.mjs across 1200/960/768/480/320px, light/dark, focus) pass. Awaiting full Track A/B integrated site and live T09 usability timing.",
       "requirements": [
         "P01",
         "P02",
@@ -65,6 +66,7 @@
       "step": 3,
       "name": "submission",
       "status": "pending",
+      "offline_summary": "Pre-submission checker (src/domain/verification/submission.ts + test/submission.test.ts) passes local freeze checks (4 Forge modules, 0 secrets, 0 demo buttons) and handoff recorded in docs/handoff/track-c-handoff.md. Awaiting Track A full-regression, Track B Rovo decision, 2nd-env live verification, doc English pass, and explicit user approval.",
       "requirements": [
         "P02",
         "P14"
