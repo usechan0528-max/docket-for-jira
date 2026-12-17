@@ -55,7 +55,7 @@ function Root() {
 
   return (
     <QueryClientProvider client={scope.current}>
-      <App state={state} canGoBack={canGoBack} onRetry={() => void load()}
+      <App key={generation.current} state={state} canGoBack={canGoBack} onRetry={() => void load()}
         onLookup={issueKey => void load({ issueKey })}
         onSettings={() => void load({ settings: true })} />
     </QueryClientProvider>

@@ -60,3 +60,10 @@ test("only project-origin checks and settings provide a return path", () => {
     expect(render(state, true)).toContain("Back to project");
   }
 });
+
+test("Messenger is available only from a ready personal or project page", () => {
+  expect(render(project)).toContain("Open Messenger");
+  expect(render({ status: "ready", surface: "global", canManage: false })).toContain("Open Messenger");
+  expect(render({ ...project, surface: "settings", canManage: true })).not.toContain("Open Messenger");
+  expect(render({ ...project, surface: "issue", issueKey: "PAY-42" })).not.toContain("Open Messenger");
+});

@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { project, settings, global as personal, issue } from "../src/index";
 
+vi.mock("../src/forge/database",()=>({revisions:{read:async()=>null}}));
 const jira = vi.hoisted(() => vi.fn());
 vi.mock("@forge/api", () => ({
   default: { asUser: () => ({ requestJira: jira }) },
@@ -36,4 +37,13 @@ test("the server selects each entry point and only returns verified Jira referen
   expect(await project(request(), {})).toEqual({ status: "unavailable" });
   jira.mockResolvedValue({ ok: false });
   expect(await issue(request(), runtime)).toEqual({ status: "unavailable" });
+});
+
+test("chat entry points never accept a browser-selected identity or project",async()=>{
+  const call=(functionKey:string,payload:object={})=>({...request(),call:{functionKey,payload}});
+  expect(await personal(call("messenger.rooms",{accountId:"someone"}),runtime)).toBeNull();
+  expect(await personal(call("messenger.rooms"),{})).toBeNull();
+  expect(await personal(call("messenger.rooms"),runtime)).toMatchObject({rooms:[]});
+  expect(await project(call("messenger.rooms"),runtime)).toBeNull();
+  expect(await personal(call("messenger.apply",{roomId:"unlisted"}),runtime)).toMatchObject({ok:false});
 });

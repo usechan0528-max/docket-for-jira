@@ -3,6 +3,8 @@ import { AccessError, AiBadge, DetailPanel, ItemList, StatusNote, WorkspaceShell
 import type { SurfaceState } from "../../src/surface-contract";
 import "./styles.css";
 
+const ConnectedMessenger = React.lazy(() => import("../messenger/ConnectedMessenger"));
+
 type Props = {
   state: SurfaceState;
   canGoBack?: boolean;
@@ -44,6 +46,7 @@ function IssueLookup({ onLookup }: Pick<Props, "onLookup">) {
 }
 
 export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) {
+  const [showMessenger, setShowMessenger] = useState(false);
   const [compact, setCompact] = useState(false);
   const density = compact ? "compact" : "comfortable";
   if (state.status === "loading") {
@@ -61,6 +64,22 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
   }
 
   const { surface, projectKey, issueKey, canManage } = state;
+  const supportsMessenger = surface === "project" || surface === "global";
+  if (supportsMessenger && showMessenger) {
+    return (
+      <main className="docket" data-density={density} style={{ maxWidth: "none" }}>
+        <header>
+          <button type="button" onClick={() => { setShowMessenger(false); onRetry(); }}>
+            {surface === "global" ? "Back to workspace" : "Back to project"}
+          </button>
+          <span className="docket-scope">{surface === "global" ? "Personal" : "Project · " + projectKey}</span>
+        </header>
+        <React.Suspense fallback={<p role="status">Opening Messenger…</p>}>
+          <ConnectedMessenger />
+        </React.Suspense>
+      </main>
+    );
+  }
   const back = canGoBack && <button type="button" onClick={onRetry}>Back to project</button>;
   if (surface === "issue" && issueKey) {
     return <WorkspaceShell density={density}>{back}<CompletionCheck issueKey={issueKey} /></WorkspaceShell>;
@@ -79,6 +98,8 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
           <button type="button" onClick={onSettings}>Agent Settings</button>}
       </header>
       <div className="docket-tools">
+        {supportsMessenger &&
+          <button type="button" onClick={() => setShowMessenger(true)}>Open Messenger</button>}
         <button type="button" aria-pressed={compact} onClick={() => setCompact(!compact)}>
           Compact view
         </button>

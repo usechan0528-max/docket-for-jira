@@ -20,9 +20,27 @@ try {
     project: async () => ({ ...project, canManage: admin }),
     issue: async () => ({ ...issue, projectId: project.id })
   }));
+  let rooms = null;
+  const messages = [];
+  await page.exposeFunction("chat", (operation, payload) => {
+    if (operation === "messenger.rooms") return rooms;
+    if (operation === "messenger.apply") {
+      messages.push(payload);
+      if (!rooms) return { ok: false };
+      rooms.rooms[0].messages.push({
+        id: payload.requestId, text: payload.action.message.text, level: "Progress",
+        ai: false, author: "Sender"
+      });
+      return { ok: true };
+    }
+    throw new Error("Unknown operation");
+  });
   await page.addInitScript(() => {
     window.__bridge = {
       callBridge: async (name, args) => {
+        if (name === "invoke" && args.functionKey.startsWith("messenger.")) {
+          return window.chat(args.functionKey, args.payload);
+        }
         if (name === "invoke" && args.functionKey === "resolveSurface") return window.lookup(args.payload);
       }
     };
@@ -43,6 +61,10 @@ try {
   const fits = async () => assert.ok(await page.evaluate(() =>
     document.documentElement.scrollWidth <= window.innerWidth));
   await open();
+  await heading("Project AI Team");
+  await button("Open Messenger").click();
+  await page.getByText("No conversations available").waitFor();
+  await button("Back to project").click();
   await heading("Project AI Team");
   const shell = page.getByRole("main");
   assert.equal(await shell.getAttribute("data-density"), "comfortable");
@@ -91,6 +113,27 @@ try {
   await heading("Agent Settings");
   moduleKey = "docket-global";
   await open();
+  await heading("My Workspace");
+  rooms = { scopeKey: "current", rooms: [{
+    scopeKey: "current", title: "My room", id: "team", messages: [],
+    canSend: true, kind: "team", references: [], mentions: [], commands: []
+  }] };
+  await button("Open Messenger").click();
+  await heading("My room");
+  const draft = page.getByLabel("Message", { exact: true });
+  await draft.fill("Check pending approvals");
+  await button("Send").click();
+  await page.getByText("Check pending approvals").waitFor();
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].roomId, "team");
+  assert.equal(messages[0].scopeKey, "current");
+  assert.ok(messages[0].requestId);
+  rooms = null;
+  await draft.fill("Hidden text");
+  await button("Send").click();
+  await page.getByRole("alert").waitFor();
+  assert.doesNotMatch(await page.locator("body").textContent(), /My room|Check pending approvals|Hidden text/);
+  await button("Back to workspace").click();
   await heading("My Workspace");
   assert.deepEqual(errors, []);
   console.log("Four entry points, permission changes and narrow panel fallback passed.");
