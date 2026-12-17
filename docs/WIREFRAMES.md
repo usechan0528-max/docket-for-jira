@@ -4,7 +4,17 @@
 
 HTML 파일을 내려받아 브라우저에서 연다. 외부 서버나 토큰 없이 동작한다. Payments는 카드 결제 기능을 개발하는 가상 Jira 프로젝트명이고 PAY는 이슈 키 접두사다. Release approval은 그 기능을 배포해도 된다는 승인이다. 제품이 전자결재 시스템을 대신하지 않는다. 합성 이슈 두 건으로 상호작용을 설명한다. 128건의 처리 범위와 호출 수는 예시다. 화면을 다시 불러오면 초기 상태로 돌아간다.
 
-상단의 Jira / Payments / Docket은 프로젝트 위치를 보여주는 데모용 표시다. 실제 앱에서는 Jira가 제공하는 탐색 영역을 사용한다. 이 HTML은 브라우저의 밝은 테마와 어두운 테마 설정을 따른다.
+## Jira에서 Docket 열기
+
+- **프로젝트** — Payments의 Board, List 옆에 [Docket 탭](../wireframes/index.html)이 있다. 이 [프로젝트 페이지](https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-project-page/) 안에서 Waiting On, Agent Activity, Agent Settings를 전환한다.
+- **이슈** — [Board](../wireframes/index.html#board)에서 Payment release를 열고 제목 아래 **Docket · Completion Check**를 누른다. Description과 Activity 사이에 [이슈 패널](https://developer.atlassian.com/platform/forge/manifest-reference/modules/jira-issue-panel/)이 펼쳐진다. 실제 Jira에서는 이슈 편집 권한이 있어야 패널 추가 버튼이 보인다.
+- **바로 비교** — [PAY-142 상세](../wireframes/index.html#issue)에서 Jira 상태는 Done이지만 세 요청 중 두 건만 이행됐다. Release approval의 근거를 아래 Comments와 대조할 수 있다.
+
+![Payments 프로젝트 보드와 Docket 탭](../wireframes/board.png)
+
+![PAY-142에서 패널을 열기 전](../wireframes/issue.png)
+
+Jira 탐색과 이슈 필드는 배치 설명을 위한 모의 화면이다. 실제 앱이 그리는 범위는 Docket 탭의 본문과 이슈 패널 내부다. 검색은 샘플 이슈 두 건으로 제한하며 Create는 위치만 표시한다. 테마는 브라우저 설정을 따른다.
 
 ## 1. Agent Settings
 
@@ -36,7 +46,7 @@ Mina가 받아야 할 두 요청 중 오늘 기한인 PAY-151을 먼저 놓는�
 
 ![Completion Check](../wireframes/check.png)
 
-실제 Jira에서는 이슈 패널이다. 프로토타입에서는 좌측 메뉴와 이슈 키 탭으로 두 이슈를 오갈 수 있다. PAY-142 → Release approval → View evidence에서 Mina의 요청과 Jin의 답을 대조한다. Mina는 Draft follow-up으로 편집하고 복사한다. Jira에 게시하지 않는다.
+Waiting On에서 이슈를 열면 패널이 펼쳐진 상태로 시작한다. 보드나 목록에서 열면 직접 펼친다. PAY-142 → Release approval → View evidence에서 Mina의 요청과 Jin의 답을 대조한다. Mina는 Draft follow-up으로 편집하고 복사한다. Jira에 게시하지 않는다.
 
 **역할별 동작** — 오른쪽 위 프로필에서 Alex로 전환하고 PAY-142의 승인 근거를 연다. Correct result에서 제외 사유를 입력하면 팀 목록과 활동에 반영된다. 복원도 사유를 남긴다. 일반 열람자의 Report issue는 검토함으로 보내며 현재 판정을 유지한다.
 
@@ -51,6 +61,6 @@ Manual 또는 Paused에서 같은 이벤트를 재현하면 현재 통계에서 
 ## 5. 반응형과 구현 경계
 
 - 넓은 화면은 프로젝트 탐색, 편집 영역, 운영 상태를 분리한다. 좁은 화면에서는 탐색을 상단으로 옮기고 본문을 한 열로 쌓는다. 모바일의 요청 설명은 상태와 동작 위에 두고 지침 비교는 현재 → 초안 순으로 읽는다.
-- 프로토타입의 네 화면 및 역할 전환은 설계 검토용이다. 실제 Forge에서는 이슈 패널과 프로젝트 페이지를 구분하고 실사용자에게 역할 전환이나 이벤트 모의 실행을 제공하지 않는다.
+- 프로토타입의 역할 전환과 이벤트 시뮬레이션은 설계 검토용이다. 실제 Forge에서는 이슈 패널과 프로젝트 페이지를 구분하고 실사용자에게 역할 전환이나 이벤트 모의 실행을 제공하지 않는다.
 - QA 링크 예시만 규칙으로 처리한다. 임의 자연어, 실제 권한·할당량·이벤트·영구 저장·재시도, 전체 검토자 편집과 25건 이상 페이지 처리는 모의 시연 범위 밖이다. 역할 전환은 접근 통제 구현의 증거가 아니다.
 - Jira 아이콘은 디자인 스킬에 포함된 [Gil Barbara의 logos](https://github.com/gilbarbara/logos) 자료를 사용했다. 아이콘 자료의 CC0와 상표 사용 권한은 구분하며 출품 영상에는 실제 설치 환경의 허용된 자산만 사용한다.

@@ -52,11 +52,116 @@ button.key{min-height:0;padding:0;margin-right:6px}
  .line .wide{flex-basis:100%}
 }
 
+
+/* Simulated Jira host. Only .embedded and #completion contain Docket views. */
+header{gap:12px;padding:0 16px;height:48px}
+.launcher{font-size:21px;line-height:1;letter-spacing:1px;color:var(--muted)}
+.tools{margin:auto}
+.create{color:white;background:var(--blue);padding:6px 12px;border-radius:4px;font-weight:600;gap:4px}
+.search{justify-content:start;font-weight:400;background:var(--surface);display:flex;align-items:center;gap:8px;width:min(46vw,660px);border:1px solid var(--edge);padding:5px 10px;border-radius:5px;color:var(--muted);margin:auto}
+header .profile{padding:0 4px;line-height:16px}
+header .avatar,.metadata .avatar,.board .avatar,.workList .avatar{width:24px;height:24px;font-size:11px}
+.shell{min-height:calc(100vh - 48px);grid-template-columns:232px minmax(0,1fr)}
+aside{background:var(--surface);padding:16px 12px;gap:20px}
+aside nav{display:grid;gap:2px}
+aside nav button{min-height:32px;text-align:left;padding:4px 10px;font-size:14px}
+aside .cap{letter-spacing:0;text-transform:none;font-size:12px;color:var(--muted);margin:0 10px 6px}
+aside .demo{background:var(--wash);border:0;border-radius:6px;padding:12px}
+aside .demo button{min-height:28px}
+.pay,.docket{display:inline-grid;place-items:center;background:#1868db;color:white;border-radius:4px;width:20px;height:20px;flex:none}
+.docket{background:#6254c5}
+.spaceTitle{margin:8px 0 12px}
+.spaceTitle .pay{width:28px;height:28px}
+main{max-width:none;padding:18px 32px 40px}
+main nav{display:flex;gap:8px;flex-wrap:wrap}
+.projectNav{border-bottom:2px solid var(--line);margin-bottom:16px}
+.projectNav button{border-radius:0;gap:6px;padding:8px 10px;color:var(--muted)}
+.projectNav button.active{box-shadow:0 2px var(--link);background:transparent;color:var(--link)}
+.subNav{margin:0 0 20px;gap:4px}
+.subNav button{min-height:30px;padding:4px 10px;font-size:13px}
+.subNav button.active{box-shadow:none}
+.embedded h1{font-size:20px}
+.embedded .head{margin-bottom:12px}
+.embedded .tabs button{padding:6px 4px;font-size:13px}
+.issueKey{white-space:nowrap;color:var(--muted);font-size:13px;gap:5px;font-weight:500}
+.issueKey svg{color:var(--link)}
+.board,.issueGrid{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.board section{padding:10px;background:var(--wash);border-radius:6px;min-height:50vh}
+.board h3{font-size:12px;color:var(--muted);text-transform:uppercase;margin:4px 4px 14px}
+.board button,.workList button{background:var(--surface);width:100%;font-weight:400;text-align:left}
+.board button{display:grid;justify-content:stretch;gap:22px;padding:12px;border:1px solid var(--line);box-shadow:0 1px 2px #091e4220}
+.workList button{justify-content:start;gap:16px;flex-wrap:wrap;border-bottom:1px solid var(--line);border-radius:0;padding:10px}
+.workList button:hover,.board button:hover{background:var(--hover)}
+.trail{margin-bottom:20px;color:var(--muted)}
+.trail .row{gap:6px}
+.issueGrid{grid-template-columns:minmax(0,1fr) minmax(260px,29%);gap:32px}
+.issueGrid h2{font-size:15px}
+.description,.comment p{margin-top:8px;color:var(--ink)}
+.outline{background:var(--surface);border-color:var(--line)}
+.outline[aria-expanded=true]{background:var(--selected);color:var(--link);border-color:transparent}
+#completion{margin:22px 0 0;border:1px solid var(--line);border-radius:6px;padding:0 16px 10px}
+#completion .panelHead{background:var(--wash);margin:0 -15px 4px;padding:8px 14px;border-radius:6px 6px 0 0}
+#completion .item{gap:8px}
+#completion .item p{color:var(--muted)}
+#completion .item:last-of-type{padding-bottom:8px}
+.comments{margin-top:24px}
+.comment{align-items:start;margin-bottom:14px}
+.comment p{margin-top:2px}
+.metadata>div .pill{font-size:14px;padding:6px 12px}
+.metadata details{margin-top:16px;border:1px solid var(--line);border-radius:6px}
+.metadata summary{font-weight:600;cursor:pointer;padding:12px}
+.metadata dl{display:grid;grid-template-columns:38% 1fr;gap:18px 8px;border-top:1px solid var(--line);margin:0;padding:16px;align-items:center}
+.metadata dt{color:var(--muted);font-size:13px;font-weight:600}
+.metadata dd{margin:0;display:flex;align-items:center;gap:6px}
+.priority{color:#e68a00;font-size:20px}
+@media(max-width:1120px){
+ .shell{grid-template-columns:190px minmax(0,1fr)}
+ main{padding:16px 20px}
+ .issueGrid{gap:16px}
+ #completion .wide{flex-basis:100%}
+}
+@media(max-width:1020px){
+ aside{order:2;border-top:1px solid var(--line);padding:8px}
+ aside nav{display:none}
+ aside .demo{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:4px}
+ aside .demo .cap{display:block;margin:6px}
+ .shell{display:flex;flex-direction:column}
+ main{flex:1}
+}
+@media(max-width:790px){
+ .issueGrid{grid-template-columns:1fr}
+ .metadata{grid-row:1}
+ .metadata details{margin-top:6px}
+ .metadata dl{grid-template-columns:32% 1fr}
+ .board{grid-template-columns:1fr}
+ .board section{min-height:auto}
+ .board h3{margin:2px}
+ header .tools,.launcher{display:none}
+ header .profile{margin-left:auto}
+}
+@media(max-width:600px){
+ main{padding:12px}
+ .projectNav,.subNav{gap:2px}
+ .projectNav button,.subNav button{font-size:12px;gap:4px;padding:5px}
+ .subNav svg{display:none}
+ .subNav button{flex:1}
+ .workList .wide{flex-basis:55%}
+ .trail>.link{display:none}
+ .trail .row{gap:3px}
+ #completion{padding-inline:10px}
+ #completion .panelHead{margin-inline:-9px}
+ .embedded .tabs button{font-size:12px}
+}
 </style></head><body>
 <div id="app"></div><dialog id="modal"></dialog><div id="toast" class="toast" role="status"></div>
 <script>
 const $=s=>document.querySelector(s),app=$('#app'),modal=$('#modal')
 const paths={
+ board:'M3 4h18v16H3zM9 4v16m6-16v16',
+ list:'M3 6h1m4 0h13M3 12h1m4 0h13M3 18h1m4 0h13',
+ search:'M17 17l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
+ back:'M20 12H4m6-6-6 6 6 6',
+ card:'M2 5h20v14H2zM2 10h20M6 15h3',
  settings:'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z',
  waiting:'M3 4h18v16H3zM3 13h5l2 3h4l2-3h5M8 8h8',
  check:'M20 12v8H4V4h11M8 11l4 4 9-10',
@@ -78,11 +183,11 @@ const btn=(a,t,i='',c='',disabled=false)=>`<button data-action="${a}" class="${c
 const tag=(t,c='')=>`<span class="pill ${c}">${t}</span>`
 const names=['Mina Park','Jin Lee','Alex Kim'],roles=['Project admin','Team member','Reviewer']
 const avatar=n=>`<span class="avatar a${n}">${['MP','JL','AK'][n]}</span>`
-const nav=[['settings','Agent Settings'],['waiting','Waiting On'],['check','Completion Check'],['activity','Agent Activity']]
+const nav=[['settings','Agent Settings'],['waiting','Waiting On'],['check','Completion Check'],['activity','Agent Activity'],['board','Board'],['list','List']]
 const base='Track release approvals, QA results and delivery dates.\nTreat “LGTM” as code review only.\nOnly accept release approval from the named approver.'
 const sample='Require a report link for QA results.'
 let versions=[base.split('\n')[0],base.split('\n').slice(0,2).join('\n'),base],draft=base
-let page=0,user=0,tab=0,auto=true,paused=false,limit=200,used=68,scope=['Approvals','Deliverables','Answers'],reviewer=true,hidden=[],personal=[[],[],[]],backlog=6,report=null,excluded=false,approval=0,pending=0,issue=142,filter='All changes',filterIssue='All issues',filterActor='All actors',timer
+let page=1,user=0,tab=0,auto=true,paused=false,limit=200,used=68,scope=['Approvals','Deliverables','Answers'],reviewer=true,hidden=[],personal=[[],[],[]],backlog=6,report=null,excluded=false,approval=0,pending=0,issue=142,filter='All changes',filterIssue='All issues',filterActor='All actors',timer
 hidden=personal[user]
 const admin=()=>user===0, canReview=()=>user===2&&reviewer
 const current=()=>versions.at(-1),needsLink=(s=current())=>/report link|link.{0,12}qa/i.test(s)
@@ -90,8 +195,9 @@ const stopped=()=>paused||used>=limit
 const left=()=>backlog+Number(!!pending)
 const percent=()=>Math.round(100*(128-left())/128)
 const status=()=>paused?'Paused':used>=limit?'Limit reached':auto?'Active':'Manual'
+const replies=['I’ll review it Friday morning.','I approve the PAY-142 release.','I withdraw my approval for PAY-142.']
 const requests=()=>[
- {id:0,key:142,name:'Release approval',type:'Approvals',to:1,state:excluded?'Excluded':approval===1?'Fulfilled':approval===2?'Needs review':'Waiting',due:'No due date',why:approval===1?'Jin explicitly approved the release.':approval===2?'Jin withdrew the earlier approval.':'Jin promised a review but has not approved the release.',quote:['I’ll review it Friday morning.','I approve the PAY-142 release.','I withdraw my approval for PAY-142.'][approval]},
+ {id:0,key:142,name:'Release approval',type:'Approvals',to:1,state:excluded?'Excluded':approval===1?'Fulfilled':approval===2?'Needs review':'Waiting',due:'No due date',why:approval===1?'Jin explicitly approved the release.':approval===2?'Jin withdrew the earlier approval.':'Jin promised a review but has not approved the release.',quote:replies[approval]},
  {id:1,key:142,name:'QA results',type:'Answers',to:2,state:needsLink()?'Waiting':'Fulfilled',due:'No due date',why:needsLink()?'The new rule requires a report link.':'Alex provided the requested QA result.',quote:'Security review passed. QA result: PASS.'},
  {id:2,key:142,name:'Security review results',type:'Answers',to:2,state:'Fulfilled',due:'No due date',why:'Alex provided the security result.',quote:'Security review passed. QA result: PASS.'},
  {id:3,key:151,name:'Rollback decision',type:'Answers',to:1,state:'Waiting',due:'Due today',why:'The rollback decision is still missing.',quote:'No response yet.'}
@@ -117,13 +223,71 @@ function head(title,copy,action='',state=''){
 modal.addEventListener("close",()=>{
  const trigger=app.querySelector(`[data-action="${dialogAction}"]`)
  if(trigger&&!trigger.disabled)trigger.focus({preventScroll:true})
- else $('nav .active').focus({preventScroll:true})
+ else $('main [aria-current],main [data-action="panel"]').focus({preventScroll:true})
 })
 modal.oncancel=()=>render()
 let dialogAction
+const projectIcon='<span class="pay">'+icon('card',18)+'</span>'
+const docket='<span class="docket">'+icon('check',16)+'</span>'
+const tickets=[
+ {key:142,title:'Payment release',owner:2,status:'Done',description:'Release the card payment update after QA, security review and sign-off from Jin Lee.'},
+ {key:151,title:'Rollback plan',owner:1,status:'In progress',description:'Decide whether to roll back the payment update before the end of the day.'}
+]
+const issueKey=k=>`<span class="row issueKey">${icon('check',16)} PAY-${k}</span>`
+const issueStatus=t=>tag(t.status,t.key===142?'green':'blue')
+let previousPage=1,panelOpen=false
+function project(){
+ const appPage=page<4
+ const tabButton=(i,label,mark,selected)=>`<button data-action="nav:${i}" ${selected?'class="active" aria-current="page"':''}>${mark}${label}</button>`
+ return `<div class="project">
+ <p class="sm">Spaces</p>
+ <div class="row spaceTitle">${projectIcon}<h1>Payments</h1><span class="muted">${icon('people')}</span></div>
+ <nav aria-label="Payments" class="projectNav">
+ ${tabButton(4,'Board',icon('board'),page===4)}
+ ${tabButton(5,'List',icon('list'),page===5)}
+ ${tabButton(1,'Docket',docket,appPage)}
+ </nav></div>
+ ${appPage?`<nav class="subNav row wrap" aria-label="Docket">${[1,3,0].map(i=>tabButton(i,nav[i][1],icon(nav[i][0]),page===i)).join('')}</nav>
+ <section class="embedded">${[settings,waiting,null,activity][page]()}</section>`:jiraWork()}`
+}
+function jiraWork(){
+ if(page===5)return `<div class="workList">${tickets.map(t=>`<button data-action="ticket:${t.key}">${issueKey(t.key)}<strong class="wide">${t.title}</strong>${issueStatus(t)}${avatar(t.owner)}</button>`).join('')}</div>`
+ return `<div class="row vspace">${avatar(0)}${avatar(1)}${avatar(2)}<small>2 work items</small></div>
+ <div class="board">${['To do','In progress','Done'].map(status=>{
+ const cards=tickets.filter(t=>t.status===status)
+ return `<section><h3>${status} · ${cards.length}</h3>${cards.map(t=>`<button data-action="ticket:${t.key}">${t.title}<span class="spread">${issueKey(t.key)}${avatar(t.owner)}</span></button>`).join('')}</section>`
+ }).join('')}</div>`
+}
+function issueView(){
+ const t=tickets.find(t=>t.key===issue)
+ const comment=(n,text)=>`<div class="comment row">${avatar(n)}<div><strong>${names[n]}</strong><p>${text}</p></div></div>`
+ return `<div class="spread wrap trail"><div class="row wrap">
+ ${btn('back',previousPage===4?'Board':previousPage===5?'List':'Docket','back','ghost')}
+ <span>/</span>${btn('nav:4','Payments','','ghost')} / ${issueKey(issue)}</div>
+ ${btn('nav:1','Waiting On','waiting','link sm')}</div>
+ <div class="issueGrid"><article><h1>${t.title}</h1>
+ <div class="row wrap vspace">
+ <button data-action="panel" aria-expanded="${panelOpen}" class="outline">${docket} Docket · Completion Check ${icon('down',14)}</button>
+ </div>
+ <h2>Description</h2><p class="description">${t.description}</p>
+ ${panelOpen?check():''}
+ <section class="comments"><h2>Activity</h2>
+ <div class="row vspace"><span class="muted">Show:</span>${tag('Comments','blue')}</div>
+ ${comment(0,source(get(issue===142?0:3)))}
+ ${issue===142?comment(2,get(1).quote)+comment(1,replies[pending||approval]):''}
+ </section></article>
+ <div class="metadata"><div class="row">${issueStatus(t)}<small>Jira status</small></div>
+ <details ${matchMedia('(min-width:791px)').matches?'open':''}><summary>Details</summary><dl>
+ <dt>Assignee</dt><dd>${avatar(t.owner)}${names[t.owner]}</dd>
+ <dt>Reporter</dt><dd>${avatar(0)}${names[0]}</dd>
+ <dt>Priority</dt><dd><b class="priority">=</b> Medium</dd>
+ <dt>Labels</dt><dd>${tag('payments')}</dd>
+ <dt>Team</dt><dd>Payments</dd>
+ </dl></details></div></div>`
+}
 function render(){
- document.title=nav[page][1]+' · Docket'
- app.innerHTML=`<header><div class="row crumb"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="19" height="19"><defs>
+ document.title=(page===2?'PAY-'+issue:nav[page][1])+' · Payments · Jira'
+ app.innerHTML=`<header><span class="launcher" aria-hidden="true">⠿</span><div class="row crumb"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="19" height="19"><defs>
         <linearGradient x1="98.0308675%" y1="0.160599572%" x2="58.8877062%" y2="40.7655246%" id="linearGradient-1">
             <stop stop-color="#0052CC" offset="18%"></stop>
             <stop stop-color="#2684FF" offset="100%"></stop>
@@ -137,12 +301,23 @@ function render(){
 				<path d="M244.657778,0 L121.706667,0 C121.706667,14.7201046 127.554205,28.837312 137.962891,39.2459977 C148.371577,49.6546835 162.488784,55.5022222 177.208889,55.5022222 L199.857778,55.5022222 L199.857778,77.3688889 C199.877391,107.994155 224.699178,132.815943 255.324444,132.835556 L255.324444,10.6666667 C255.324444,4.77562934 250.548815,3.60722001e-16 244.657778,0 Z" fill="#2684FF"></path>
 				<path d="M183.822222,61.2622222 L60.8711111,61.2622222 C60.8907238,91.8874888 85.7125112,116.709276 116.337778,116.728889 L138.986667,116.728889 L138.986667,138.666667 C139.025905,169.291923 163.863607,194.097803 194.488889,194.097778 L194.488889,71.9288889 C194.488889,66.0378516 189.71326,61.2622222 183.822222,61.2622222 Z" fill="url(#linearGradient-1)"></path>
 				<path d="M122.951111,122.488889 L0,122.488889 C3.75391362e-15,153.14192 24.8491913,177.991111 55.5022222,177.991111 L78.2222222,177.991111 L78.2222222,199.857778 C78.241767,230.45532 103.020285,255.265647 133.617778,255.324444 L133.617778,133.155556 C133.617778,127.264518 128.842148,122.488889 122.951111,122.488889 Z" fill="url(#linearGradient-2)"></path>
-		</g></svg><strong>Jira</strong><span class="desktop">/</span> Payments <span>/</span> Docket</div>
- <button data-action="profile" class="ghost profile push" aria-label="Switch demo role">${avatar(user)}<span>${names[user]}<br><small>${user===2&&!reviewer?'Team member':roles[user]}</small></span>${icon('down',14)}</button></header>
- <div class="shell"><aside><div><div class="cap">Docket</div><nav aria-label="Docket">${nav.map(([i,t],n)=>btn('nav:'+n,t,i,n===page?'active':'')).join('')}</nav></div>
+		</g></svg><strong>Jira</strong></div>
+ <div class="tools row">
+ <button class="search" data-action="search">${icon('search')} Search</button>
+ <span class="create row" title="Jira control · unavailable in prototype">${icon('plus')} Create</span>
+ </div>
+ <button data-action="profile" class="ghost profile" aria-label="Switch demo role">${avatar(user)}<span>${names[user]}<br><small>${user===2&&!reviewer?'Team member':roles[user]}</small></span>${icon('down',14)}</button></header>
+ <div class="shell"><aside>
+ <nav aria-label="Jira">
+ <div class="cap">Spaces</div>
+ <button class="active" data-action="nav:4">${projectIcon} Payments</button>
+
+ </nav>
+ <nav aria-label="Recent"><div class="cap">Recent</div>
+ ${tickets.map(t=>`<button data-action="ticket:${t.key}">${issueKey(t.key)} ${t.title}</button>`).join('')}
+ </nav>
  <div class="demo"><div class="cap">Prototype</div>${btn('start','First run','bolt','ghost sm')}${btn('simulate','Simulate event','play','ghost sm')}${btn('reset','Reset demo','history','ghost sm')}<small>Sample data · No live writes</small></div></aside>
- <main class="wrap">${[settings,waiting,check,activity][page]()}</main></div>`
- $('nav .active').setAttribute('aria-current','page')
+ <main>${page===2?issueView():project()}</main></div>`
  const ed=$('#rules')
  if(ed)ed.oninput=()=>{draft=ed.value;$('#preview').disabled=!draft.trim()||draft.trim()===current()||stopped();$('#dirty').textContent=draft===current()?'Published':'Draft'}
 }
@@ -179,12 +354,15 @@ function waiting(){
 }
 function check(){
  const all=visible().filter(q=>q.key===issue&&q.state!=='Excluded'),done=all.filter(q=>q.state==='Fulfilled').length
- return head('Completion Check','Based on shared issue content.',btn('analyze','Analyze now','bolt','primary',stopped()))+
- `<div class="tabs">${[142,151].map(n=>btn('open:'+n,'PAY-'+n,'',issue===n?'active':'')).join('')}</div>
- <div class="panel"><div class="spread"><div class="title"><h2>${issue===142?'Payment release':'Rollback plan'}</h2>${tag('Jira: '+(issue===142?'Done':'In progress'))}</div><div class="row"><small>Docket</small>${tag(pending&&issue===142?'Pending':all.length?done+' of '+all.length+' fulfilled':'No tracked requests',done===all.length&&all.length?'green':'amber')}</div></div>
+ return `<section id="completion" aria-label="Docket Completion Check">
+ <div class="spread panelHead wrap"><div class="row">${docket}<h2>Docket · Completion Check</h2></div>
+ ${btn('analyze','Analyze now','bolt','sm',stopped())}</div>
+ <div class="spread wrap">
+ ${tag(pending&&issue===142?'Pending':all.length?done+' of '+all.length+' fulfilled':'No tracked requests',done===all.length&&all.length?'green':'amber')}
+ ${btn('nav:3','Agent Activity','activity','link sm')}</div>
  ${pending&&issue===142?'<p>Waiting for an updated check. Previous results are hidden.</p>':all.map(q=>row(q.name,names[q.to]+' · '+q.why,badge(q.state)+btn('evidence:'+q.id,'View evidence','eye','link sm'))).join('')}
- ${excluded&&issue===142&&canReview()?btn('correct:0','Restore excluded approval','','link'):''}</div>
- <div class="spread mt"><small>Shared with teammates who can view this issue.</small>${btn('nav:3','Agent Activity','activity','link')}</div>`
+ ${excluded&&issue===142&&canReview()?btn('correct:0','Restore excluded approval','','link'):''}
+ </section>`
 }
 function activity(){
  const select=(field,opts,val)=>`<select aria-label="${opts[0]}" data-filter="${field}">${opts.map(o=>`<option ${val===o?'selected':''}>${o}</option>`).join('')}</select>`
@@ -234,6 +412,23 @@ document.onclick=async e=>{
  const b=e.target.closest('[data-action]');if(!b)return
  const [a,v]=b.dataset.action.split(':'),n=Number(v),q=get(n)
  switch(a){
+ case 'search':{
+  dialog('Search Payments',`<input class="full" type="search" id="query" aria-label="Search issues" placeholder="Search by key or summary">
+  <div id="matches"></div>`)
+  const query=$('#query')
+  query.oninput=()=>{
+   const found=tickets.filter(t=>('PAY-'+t.key+' '+t.title).toLowerCase().includes(query.value.trim().toLowerCase()))
+   $('#matches').innerHTML=found.map(t=>row(issueKey(t.key),t.title,btn('ticket:'+t.key,'Open'))).join('')||'<p>No matching issues</p>'
+  }
+  query.oninput()
+  query.focus()
+  break}
+ case 'ticket':
+ case 'open':
+  if(page!==2)previousPage=page
+  issue=n;page=2;panelOpen=a==='open';refresh();scrollTo(0,0);break
+ case 'panel':panelOpen=!panelOpen;render();$('[data-action="panel"]').focus({preventScroll:true});break
+ case 'back':page=previousPage;refresh();scrollTo(0,0);break
  case 'nav': page=n;refresh();scrollTo(0,0);break
  case 'close':refresh();break
  case 'reset':location.reload();break
@@ -274,7 +469,7 @@ document.onclick=async e=>{
  case 'enable':if($('#startlimit').reportValidity()){location.hash='setup-'+$('#startlimit').value;location.reload()}break
  case 'simulate':dialog('Simulate a Jira event',`<p>Try a sample comment on PAY-142. No external writes.</p>${row('Jin Lee approves','“I approve the PAY-142 release.”',btn('event:1','Approve','','',approval===1))}${row('Jin Lee withdraws approval','“I withdraw my approval for PAY-142.”',btn('event:2','Withdraw','','',approval!==1))}`);break
  case 'event':eventFor(n);break
- case 'open':issue=n;page=2;refresh();scrollTo(0,0);break
+
  case 'tab':tab=n;render();break
  case 'hide':hidden.push(n);refresh('Hidden from your list only.');break
  case 'show':hidden.length=0;refresh();break
@@ -296,9 +491,11 @@ document.onclick=async e=>{
  dialog(l.name,`<p>PAY-${l.q.key} · ${l.at} · ${l.actor}</p><div class="diff"><div>At the time<br>${badge(l.q.state)}</div><div>Current result<br>${badge(get(l.id).state)}</div></div><strong>${l.reason?esc(l.reason):l.q.why}</strong><div class="rule">${l.before==='New'?source(l.q):l.q.quote}</div><small>Project instructions · v${l.version}</small><div class="rule">${esc(l.rule)}</div>`,btn('open:'+l.q.key,'Open in Completion Check','','primary'));break}
  }
 }
+if(location.hash==='#issue'){page=2;panelOpen=true}
+if(location.hash==='#board')page=4
 try{
  const first=location.hash.match(/^#setup-([0-9]{1,4})$/)?.[1]
- if(first){location.hash='';limit=Math.max(1,Number(first));used=Math.min(limit,68);backlog=128-used;notify('Automatic analysis started. Run pending checks to continue.')}
+ if(first){page=0;location.hash='';limit=Math.max(1,Number(first));used=Math.min(limit,68);backlog=128-used;notify('Automatic analysis started. Run pending checks to continue.')}
 }catch{}
 render()
 document.documentElement.dataset.ready='true'
