@@ -1,0 +1,54 @@
+# Docket v0.2 화면 설계
+
+[클릭형 와이어프레임](../wireframes/index.html) · [기능 명세](FUNCTIONAL_SPEC.md) · [인수 기준](ACCEPTANCE.md)
+
+HTML 파일을 내려받아 브라우저에서 연다. 외부 서버나 토큰 없이 동작한다. Payments는 카드 결제 기능을 개발하는 가상 Jira 프로젝트명이고 PAY는 이슈 키 접두사다. Release approval은 그 기능을 배포해도 된다는 승인이다. 제품이 전자결재 시스템을 대신하지 않는다. 합성 이슈 두 건으로 상호작용을 설명한다. 128건의 처리 범위와 호출 수는 예시다. 화면을 다시 불러오면 초기 상태로 돌아간다.
+
+## 1. Agent Settings
+
+![Agent Settings](../wireframes/settings.png)
+
+| 위치 | 사용자의 결정 | 동작과 피드백 |
+|---|---|---|
+| 제목과 상태 | 지금 자동으로 분석하는가 | Automatic / Manual은 기본 실행 방식이다. Pause는 일시 정지이며 재개 시 기존 모드를 유지한다. |
+| Project instructions | 어떤 근거가 있어야 완료인가 | 편집 시 Draft로 바뀐다. 미리보기에서 현재와 새 규칙의 판단 사유를 비교한다. Publish 전에는 팀의 결과가 유지된다. |
+| Analysis scope | 어떤 요청을 추적하는가 | Edit scope에서 요청 유형을 고른다. 실제 제품의 이슈 유형과 제외 라벨은 운영 명세를 따른다. |
+| Project coverage | 얼마만큼 확인됐는가 | 현재 사용자가 볼 수 있는 이슈의 최신·대기 수와 비율을 병기한다. 일일 한도는 별도 막대로 표시한다. |
+| Reviewers | 누가 팀 판정을 바꿀 수 있는가 | 관리자는 검토자를 지정한다. 일반 사용자에게 팀 쓰기 버튼을 제공하지 않는다. |
+
+**체험 경로** — First run에서 처음 연결하는 화면을 본다. 기본 화면은 이미 연결된 상태다. Try a QA rule → Preview changes를 누르면 QA 결과에 보고서 링크를 요구하는 예시가 추가된다. Publish v4 후 PAY-142 이행 수는 2/3에서 1/3으로 내려간다. History → v3 Restore as draft → Preview changes → Publish v5로 복원한다.
+
+![Instruction preview](../wireframes/preview.png)
+
+**구현 시 오류 상태** — 오래된 지침을 배포하려 하면 “Instructions changed. Preview again.”을 보여주고 초안을 보존한다. 예산 소진 시 재개 시각, 권한 변경 시 읽기 전용 사유를 표시한다. 실제 정책 해석, 동시 저장과 지침 검증은 백엔드 단계에서 구현한다.
+
+## 2. Waiting On
+
+![Waiting On](../wireframes/waiting.png)
+
+Mina가 받아야 할 두 요청 중 오늘 기한인 PAY-151을 먼저 놓는다. Jin으로 변경하면 Waiting on me에 같은 두 건이 보인다. Alex는 Team waiting에서 확인한다. Hide for me는 자신의 목록에만 적용한다. **Open**은 해당 Jira 이슈의 Completion Check로 이어진다.
+
+실제 제품은 목록 위에 점검 상태와 재처리 필요 건수를 표시한다. 결과 0건과 아직 분석 중인 상태를 구분한다. 복귀 시 탭·필터·스크롤을 복원한다.
+
+## 3. Completion Check
+
+![Completion Check](../wireframes/check.png)
+
+실제 Jira에서는 이슈 패널이다. 프로토타입에서는 좌측 메뉴와 이슈 키 탭으로 두 이슈를 오갈 수 있다. PAY-142 → Release approval → View evidence에서 Mina의 요청과 Jin의 답을 대조한다. Mina는 Draft follow-up으로 편집하고 복사한다. Jira에 게시하지 않는다.
+
+**역할별 동작** — 오른쪽 위 프로필에서 Alex로 전환하고 PAY-142의 승인 근거를 연다. Correct result에서 제외 사유를 입력하면 팀 목록과 활동에 반영된다. 복원도 사유를 남긴다. 일반 열람자의 Report issue는 검토함으로 보내며 현재 판정을 유지한다.
+
+## 4. Agent Activity
+
+![Agent Activity](../wireframes/activity.png)
+
+Reset demo 후 Simulate event → Approve로 승인하고 다시 Withdraw로 철회한다. 활동에서 Approval confirmed를 선택하면 당시 Fulfilled와 현재 Needs review를 비교할 수 있다. 원문과 적용된 지침 버전을 확인하고 현재 이슈로 이동한다. 필터는 이슈, 변경 종류, 행위자의 교집합이다.
+
+Manual 또는 Paused에서 같은 이벤트를 재현하면 현재 통계에서 오래된 결과가 분리된다. Manual에서는 Analyze now를 누르고, 일시 중지 중이면 Resume agent로 재개한다.
+
+## 5. 반응형과 구현 경계
+
+- 넓은 화면은 프로젝트 탐색, 편집 영역, 운영 상태를 분리한다. 좁은 화면에서는 탐색을 상단으로 옮기고 본문을 한 열로 쌓는다. 모바일의 요청 설명은 상태와 동작 위에 두고 지침 비교는 현재 → 초안 순으로 읽는다.
+- 프로토타입의 네 화면 및 역할 전환은 설계 검토용이다. 실제 Forge에서는 이슈 패널과 프로젝트 페이지를 구분하고 실사용자에게 역할 전환이나 이벤트 모의 실행을 제공하지 않는다.
+- QA 링크 예시만 규칙으로 처리한다. 임의 자연어, 실제 권한·할당량·이벤트·영구 저장·재시도, 전체 검토자 편집과 25건 이상 페이지 처리는 모의 시연 범위 밖이다. 역할 전환은 접근 통제 구현의 증거가 아니다.
+- Jira 아이콘은 디자인 스킬에 포함된 [Gil Barbara의 logos](https://github.com/gilbarbara/logos) 자료를 사용했다. 아이콘 자료의 CC0와 상표 사용 권한은 구분하며 출품 영상에는 실제 설치 환경의 허용된 자산만 사용한다.

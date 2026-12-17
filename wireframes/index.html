@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Docket • Payments</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#192b47;background:white;font:14px/1.5 "Segoe UI",Arial,sans-serif;--line:#dce2eb;--blue:#1358d5;--muted:#51627b;--wash:#f6f8fb}
+button,input,select,textarea{font:inherit;color:inherit}button,select{cursor:pointer}button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:7px 13px;font-weight:600;background:white;border:1px solid #ccd4e0;border-radius:7px;transition:background .15s,transform .15s}button:hover,select:hover{background:#eff4fc}button:active{transform:translateY(1px)}:focus-visible{outline:3px solid #659bff;outline-offset:3px}button:disabled{opacity:.5;cursor:default}svg{flex:none;vertical-align:middle}h1,h2,h3,p{margin:0}h1{font-size:29px;letter-spacing:-1px;line-height:1.3}h2{font-size:17px;letter-spacing:-.3px}h3{font-size:14px}p,small,.muted{color:var(--muted)}small{font-size:12px}strong{font-weight:600}
+.row,.spread,.line,.item,.head,.choice,.identity,.title{display:flex;align-items:center;gap:10px}.spread,.head,.item{justify-content:space-between}.wrap,.head,.title{flex-wrap:wrap}.push{margin-left:auto}.primary{color:white;background:var(--blue);border-color:var(--blue)}.primary:hover{background:#0748b7}.link,.ghost{padding:5px 6px;min-height:34px;border-color:transparent;background:transparent}.link{color:var(--blue)}.active{color:#104fae;background:#e8f0ff}.line{border-top:1px solid var(--line);padding-top:16px;margin-top:18px}.icon{color:#526681}.pill,.label{display:inline-flex;align-items:center;gap:6px;border-radius:5px;padding:3px 8px;font-size:12px;font-weight:600;background:#edf0f5;color:#475970}.green{background:#def6e9;color:#116746}.amber{background:#fff1cf;color:#8a5004}.blue{background:#eaf1ff;color:#164fb9}.dot{width:7px;height:7px;background:currentColor;border-radius:50%;display:inline-block}
+header{height:64px;display:flex;align-items:center;gap:18px;padding:0 26px;border-bottom:1px solid var(--line)}.brand{font-weight:700;font-size:22px;letter-spacing:-.8px;gap:9px}.crumb{border-left:1px solid var(--line);padding-left:19px;color:var(--muted)}.avatar{display:inline-grid;place-items:center;flex:none;width:32px;height:32px;border-radius:50%;background:#dbebff;color:#144f99;font-weight:650;font-size:12px}.a1{background:#eae0ff;color:#6941b8}.a2{background:#ffebd6;color:#914813}
+.shell{display:grid;grid-template-columns:226px minmax(0,1fr);min-height:calc(100vh - 64px)}
+aside{background:var(--wash);padding:26px 15px 18px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:22px}.cap{font-weight:650;letter-spacing:1.1px;color:#65758e;font-size:11px;text-transform:uppercase;margin:0 12px 10px}nav{display:grid;gap:4px}nav button{justify-content:flex-start;background:transparent;border:none;font-weight:500;min-height:43px;gap:11px;padding:9px 11px}nav button.active{font-weight:650;color:#1052c8;background:#dfebff}.demo{margin-top:22px;padding:18px 6px 0;border-top:1px solid var(--line)}.demo button{width:100%;justify-content:flex-start}.demo .cap{margin-left:6px}.demo small{display:block;margin:8px 6px}.profile{padding:4px 7px;font-size:13px}.profile span{text-align:left}
+main{min-width:0;width:100%;max-width:1190px;margin:0 auto;padding:29px clamp(24px,3.4vw,58px) 40px}.head{margin-bottom:20px}.head p{margin-top:5px}.title{gap:12px}.title .pill{border-radius:20px;padding:4px 10px}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:24px;align-items:start}.grid>.stack:first-child{grid-column:span 8}.grid>.stack:last-child{grid-column:span 4}.stack{display:grid;gap:20px;min-width:0}.panel{border:1px solid var(--line);border-radius:12px;padding:19px 21px;background:white;min-width:0;box-shadow:0 2px 4px #152c4a05}.panel>p{margin:5px 0 16px;font-size:13px}.choices{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:15px}.choice{position:relative;display:block;text-align:left;min-width:0;border-radius:9px;padding:16px}.choice.active{border-color:#2165eb;box-shadow:inset 0 0 0 .5px #2165eb;background:#f3f7ff}.choice p{font-size:13px;font-weight:400;margin-top:7px}.radio{width:16px;height:16px;flex:none;border:1px solid #aab7ca;border-radius:50%;margin-left:auto}.active .radio{border:5px solid #1961e5}
+.editor{position:relative;margin:15px 0 8px}textarea{display:block;width:100%;padding:14px 16px;min-height:126px;line-height:1.7;resize:vertical;border:1px solid #b7c3d5;border-radius:8px;background:#fcfdff}textarea:focus{background:white}.hint{font-size:12px;line-height:1.5;display:flex;gap:7px;align-items:center;color:var(--muted)}.ring{display:grid;place-items:center;width:100px;height:100px;flex:none;border-radius:50%;background:conic-gradient(#1b63db 0 95%,white 95% 95.7%,#c9d7f5 95.7% 99.3%,white 99.3%)}.ring div{width:81px;height:81px;border-radius:50%;display:grid;place-content:center;background:white;text-align:center}.ring b{font-size:23px;letter-spacing:-.8px;line-height:1.1}.coverage{margin:19px 0 15px;gap:22px}.legend{display:grid;flex:1;gap:8px;font-size:13px}.legend .spread{gap:4px}.bar{height:7px;overflow:hidden;background:#e6ecf5;border-radius:4px;margin:10px 0 6px}.bar i{display:block;background:#2670e6;height:100%;border-radius:4px}.pair{display:grid;gap:6px}.group{margin-top:16px}.tagbox{display:flex;flex-wrap:wrap;gap:6px}.item{padding:16px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}.item:last-child{border:none;padding-bottom:0}.item p{margin-top:3px;font-size:13px}.sub{font-size:13px}.rule{border-left:3px solid #6492ef;padding:12px 16px;margin:12px 0;background:var(--wash);white-space:pre-wrap;overflow-wrap:anywhere}.tabs{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:0 0 20px;gap:12px}.tabs button{border:none;border-radius:0;padding:10px 4px;background:transparent;color:var(--muted);border-bottom:3px solid transparent}.tabs .active{color:var(--blue);border-color:var(--blue)}.notice{background:#eef5ff;padding:13px 16px;border-radius:8px;margin-bottom:18px;display:flex;align-items:center;gap:10px}.key{color:var(--blue);font-weight:600;font-size:13px}.entry{display:grid;grid-template-columns:64px 80px minmax(0,1fr) auto 18px;gap:12px;width:100%;text-align:left;border:none;border-radius:0;border-bottom:1px solid var(--line);padding:16px 4px;font-weight:400}.entry small{display:block;margin-top:4px}.entry:last-child{border:none}.panel .entry:first-of-type{margin-top:12px}
+dialog{color:inherit;border:0;border-radius:15px;box-shadow:0 25px 80px #10294a45;max-width:min(610px,94vw);width:100%;padding:25px;max-height:91dvh}dialog::backdrop{background:#11254166}dialog h2{font-size:20px}dialog>.spread{margin-bottom:16px}dialog p{margin:8px 0 14px}label{display:block;font-weight:600;margin:16px 0 6px}input:not([type=checkbox]),select{background:white;border:1px solid #bbc7d8;border-radius:6px;padding:9px 12px;max-width:100%}input[type=checkbox]{width:17px;height:17px;accent-color:var(--blue);vertical-align:middle;margin-right:8px}.bottom{justify-content:flex-end;flex-wrap:wrap}.diff{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}.diff>div{padding:14px;border:1px solid var(--line);border-radius:9px}.diff .pill{margin:8px 0}.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#162c49;color:white;padding:12px 20px;border-radius:8px;z-index:5;max-width:94vw;width:max-content}.toast:empty{display:none}.empty{text-align:center;padding:35px 14px}.sm{font-size:13px}.m0{margin:0}.full{width:100%}.mt{margin-top:16px}.vspace{margin:16px 0}.wide{min-width:0;flex:1}.faded{opacity:.7}
+@media(max-width:1170px){.shell{grid-template-columns:201px minmax(0,1fr)}main{padding:26px 22px}.grid>.stack:first-child{grid-column:span 7}.grid>.stack:last-child{grid-column:span 5}.panel{padding:17px}.coverage{gap:12px}.choice{padding:12px}aside{padding-inline:10px}}
+@media(max-width:1020px){.shell{display:block}aside{border-right:none;padding:6px 16px;gap:0;border-bottom:1px solid var(--line)}aside .cap,.demo small{display:none}nav,.demo{display:flex;flex-wrap:wrap;gap:4px}.demo{margin:0;padding:0;border:none}.demo button{width:auto;font-size:12px}nav button{font-size:13px;min-height:38px}.head{margin-bottom:18px}.coverage{flex-wrap:wrap}.choice .row{gap:6px}}
+@media(max-width:790px){.grid{grid-template-columns:1fr}.grid>.stack:first-child,.grid>.stack:last-child{grid-column:auto}.head p{font-size:13px}.head{align-items:start}.panel{padding:18px}.crumb{gap:6px}header{padding:0 15px;gap:10px}.coverage{gap:26px}.head>div:first-child{flex:1;min-width:200px}main{padding:22px 16px}.title{gap:7px}h1{font-size:24px}}
+@media(max-width:600px){.profile span:not(.avatar),.crumb>span,.crumb>svg:not(:first-child),.desktop{display:none}header{height:54px}.brand{font-size:19px}.crumb{padding-left:10px}.profile{gap:4px}aside{padding:6px 10px}nav{display:grid;grid-template-columns:1fr 1fr}nav button{font-size:12px;gap:7px;padding:8px 5px}.demo{justify-content:space-between}.demo button{padding:4px;gap:4px}.demo button svg{display:none}.choices{grid-template-columns:1fr;gap:8px}.choice p{margin-top:2px}.panel{padding:15px}.stack{gap:14px}.entry{grid-template-columns:57px 1fr 18px;gap:6px}.entry>span:nth-child(3){grid-column:2;grid-row:2}.entry>span:nth-child(4){display:none}.entry>svg{grid-column:3;grid-row:1}.diff{grid-template-columns:1fr}.tabs{gap:6px;display:grid;grid-template-columns:1fr 1fr}.item>.wide{flex-basis:100%}.key{display:inline-block}.panel .item{justify-content:flex-start}.item>button:last-child{margin-left:auto}.profile .avatar{width:28px;height:28px}.tabs button{font-size:12px}.spread{flex-wrap:wrap}.head .primary{font-size:13px}dialog{padding:17px}.line{flex-wrap:wrap}.head>div:first-child{min-width:100%}.panel textarea{font-size:14px;min-height:200px}.row{max-width:100%}.wrap>.wide{min-width:150px}.legend{min-width:112px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<div id="app"></div><dialog id="modal"></dialog><div id="toast" class="toast" role="status"></div>
+<script>
+const $=s=>document.querySelector(s),app=$('#app'),modal=$('#modal')
+const paths={
+ settings:'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z',
+ waiting:'M3 4h18v16H3zM3 13h5l2 3h4l2-3h5M8 8h8',
+ check:'M20 12v8H4V4h11M8 11l4 4 9-10',
+ activity:'M2 12h5l3-9 4 18 3-9h5',
+ pause:'M7 5h3v14H7zM15 5h3v14h-3z',play:'M6 4v16l14-8z',
+ down:'M6 9l6 6 6-6',right:'M9 6l6 6-6 6',close:'M6 6l12 12M6 18L18 6',
+ bolt:'M13 2L4 14h7l-1 8 10-13h-8z',manual:'M4 3l5 17 3-7 7-3zM13 13l7 7',
+ history:'M3 4v6h6M3 10a9 9 0 1 1 1 7M12 7v5l4 2',
+ scope:'M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+ file:'M5 3h10l4 4v14H5zM9 11h6m-6 5h6M14 3v5h5',
+ eye:'M2 12Q12-3 22 12Q12 27 2 12M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+ plus:'M5 12h14M12 5v14',lock:'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3M12 14v3',
+ people:'M5 8a4 4 0 1 0 8 0 4 4 0 1 0-8 0M2 20v-1a7 5 0 0 1 14 0v1M16 5q6 3 0 6m2 4q4 1 4 5',
+ arrow:'M4 12h16m-6-6 6 6-6 6',tick:'M4 12l5 5L20 6',clock:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M12 7v5l3 2'
+}
+const icon=(k,w=17)=>`<svg aria-hidden="true" width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[k]}"/></svg>`
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const btn=(a,t,i='',c='',disabled=false)=>`<button data-action="${a}" class="${c}" ${disabled?'disabled':''}>${i?icon(i):''}${t}</button>`
+const tag=(t,c='')=>`<span class="pill ${c}">${t}</span>`
+const names=['Mina Park','Jin Lee','Alex Kim'],roles=['Project admin','Team member','Reviewer']
+const avatar=n=>`<span class="avatar a${n}">${['MP','JL','AK'][n]}</span>`
+const nav=[['settings','Agent Settings'],['waiting','Waiting On'],['check','Completion Check'],['activity','Agent Activity']]
+const base='Track release approvals, QA results and delivery dates.\nTreat “LGTM” as code review only.\nOnly accept release approval from the named approver.'
+const sample='Require a report link for QA results.'
+let versions=[base.split('\n')[0],base.split('\n').slice(0,2).join('\n'),base],draft=base
+let page=0,user=0,tab=0,auto=true,paused=false,limit=200,used=68,scope=['Approvals','Deliverables','Answers'],reviewer=true,hidden=[],personal=[[],[],[]],backlog=6,report=null,excluded=false,approval=0,pending=0,issue=142,filter='All changes',filterIssue='All issues',filterActor='All actors',timer
+hidden=personal[user]
+const admin=()=>user===0, canReview=()=>user===2&&reviewer
+const current=()=>versions.at(-1),needsLink=(s=current())=>/report link|link.{0,12}qa/i.test(s)
+const stopped=()=>paused||used>=limit
+const left=()=>backlog+Number(!!pending)
+const percent=()=>Math.round(100*(128-left())/128)
+const status=()=>paused?'Paused':used>=limit?'Limit reached':auto?'Active':'Manual'
+const requests=()=>[
+ {id:0,key:142,name:'Release approval',type:'Approvals',to:1,state:excluded?'Excluded':approval===1?'Fulfilled':approval===2?'Needs review':'Waiting',due:'No due date',why:approval===1?'Jin explicitly approved the release.':approval===2?'Jin withdrew the earlier approval.':'Jin promised a review but has not approved the release.',quote:['I’ll review it Friday morning.','I approve the PAY-142 release.','I withdraw my approval for PAY-142.'][approval]},
+ {id:1,key:142,name:'QA results',type:'Answers',to:2,state:needsLink()?'Waiting':'Fulfilled',due:'No due date',why:needsLink()?'The new rule requires a report link.':'Alex provided the requested QA result.',quote:'Security review passed. QA result: PASS.'},
+ {id:2,key:142,name:'Security review results',type:'Answers',to:2,state:'Fulfilled',due:'No due date',why:'Alex provided the security result.',quote:'Security review passed. QA result: PASS.'},
+ {id:3,key:151,name:'Rollback decision',type:'Answers',to:1,state:'Waiting',due:'Due today',why:'The rollback decision is still missing.',quote:'No response yet.'}
+]
+const source=q=>q.key===142?'Alex, please share the security and QA results. Jin, please approve the release.':'Jin, please confirm today whether we should roll back.'
+const get=id=>requests()[id]
+const visible=()=>requests().filter(q=>scope.includes(q.type))
+const badge=s=>tag(s,s==='Waiting'?'amber':s==='Fulfilled'?'green':s==='Needs review'?'blue':'')
+const logs=[]
+function log(id,name,before,at,actor='Agent'){
+ const q=get(id)
+ logs.unshift({id,name,before,at,actor,q,version:versions.length,rule:current()})
+}
+log(0,'Approval requested','New','09:00')
+log(2,'Security results received','Waiting','09:10')
+log(1,'QA results received','Waiting','09:10')
+log(3,'Rollback decision requested','New','09:20')
+let minute=600;const now=()=>{minute++;return Math.floor(minute/60)+':'+String(minute%60).padStart(2,'0')}
+const row=(title,text,action='')=>`<div class="item"><div class="wide"><strong>${title}</strong><p>${text}</p></div>${action}</div>`
+function head(title,copy,action='',state=''){
+ return `<div class="head"><div><div class="title"><h1>${title}</h1>${state}</div><p>${copy}</p></div>${action}</div>`
+}
+modal.oncancel=()=>render()
+function render(){
+ document.title=nav[page][1]+' · Docket'
+ app.innerHTML=`<header><div class="brand row"><svg width="30" height="31" viewBox="0 0 32 32" aria-hidden="true"><path fill="#165adc" d="M2 3h13a13 13 0 010 26H2l6-7h7a6 6 0 000-12H2z"/><path fill="#56a3ff" d="M2 13h14l-6 6H2z"/></svg>Docket</div>
+ <div class="row crumb"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="19" height="19"><defs>
+        <linearGradient x1="98.0308675%" y1="0.160599572%" x2="58.8877062%" y2="40.7655246%" id="linearGradient-1">
+            <stop stop-color="#0052CC" offset="18%"></stop>
+            <stop stop-color="#2684FF" offset="100%"></stop>
+        </linearGradient>
+        <linearGradient x1="100.665247%" y1="0.45503212%" x2="55.4018095%" y2="44.7269807%" id="linearGradient-2">
+            <stop stop-color="#0052CC" offset="18%"></stop>
+            <stop stop-color="#2684FF" offset="100%"></stop>
+        </linearGradient>
+    </defs>
+    <g>
+				<path d="M244.657778,0 L121.706667,0 C121.706667,14.7201046 127.554205,28.837312 137.962891,39.2459977 C148.371577,49.6546835 162.488784,55.5022222 177.208889,55.5022222 L199.857778,55.5022222 L199.857778,77.3688889 C199.877391,107.994155 224.699178,132.815943 255.324444,132.835556 L255.324444,10.6666667 C255.324444,4.77562934 250.548815,3.60722001e-16 244.657778,0 Z" fill="#2684FF"></path>
+				<path d="M183.822222,61.2622222 L60.8711111,61.2622222 C60.8907238,91.8874888 85.7125112,116.709276 116.337778,116.728889 L138.986667,116.728889 L138.986667,138.666667 C139.025905,169.291923 163.863607,194.097803 194.488889,194.097778 L194.488889,71.9288889 C194.488889,66.0378516 189.71326,61.2622222 183.822222,61.2622222 Z" fill="url(#linearGradient-1)"></path>
+				<path d="M122.951111,122.488889 L0,122.488889 C3.75391362e-15,153.14192 24.8491913,177.991111 55.5022222,177.991111 L78.2222222,177.991111 L78.2222222,199.857778 C78.241767,230.45532 103.020285,255.265647 133.617778,255.324444 L133.617778,133.155556 C133.617778,127.264518 128.842148,122.488889 122.951111,122.488889 Z" fill="url(#linearGradient-2)"></path>
+		</g></svg><span>Jira</span>${icon('right',14)}<strong>Payments</strong></div>
+ <button data-action="profile" class="ghost profile push" aria-label="Switch demo role">${avatar(user)}<span>${names[user]}<br><small>${user===2&&!reviewer?'Team member':roles[user]}</small></span>${icon('down',14)}</button></header>
+ <div class="shell"><aside><div><div class="cap">Payments project</div><nav>${nav.map(([i,t],n)=>btn('nav:'+n,t,i,n===page?'active':'')).join('')}</nav></div>
+ <div class="demo"><div class="cap">Prototype</div>${btn('start','First run','bolt','ghost sm')}${btn('simulate','Simulate event','play','ghost sm')}${btn('reset','Reset demo','history','ghost sm')}<small>Sample data · No live writes</small></div></aside>
+ <main class="wrap">${[settings,waiting,check,activity][page]()}</main></div>`
+ const ed=$('#rules')
+ if(ed)ed.oninput=()=>{draft=ed.value;$('#preview').disabled=!draft.trim()||draft.trim()===current()||stopped();$('#dirty').textContent=draft===current()?'Published':'Draft'}
+}
+function settings(){
+ const mode=(isAuto,name,copy,i)=>`<button data-action="mode:${+isAuto}" class="choice ${auto===isAuto?'active':''}" aria-pressed="${auto===isAuto}" ${admin()?'':'disabled'}><span class="row">${icon(i,19)}${name}<span class="radio"></span></span><p>${copy}</p></button>`
+ return head('Agent Settings','Manage how Docket checks requests in Payments.',admin()?btn('pause',paused?'Resume agent':'Pause agent',paused?'play':'pause'):tag('Read only'),tag('<i class="dot"></i>'+status(),status()==='Active'?'green':'amber'))+
+ (stopped()||!auto?`<div class="notice">${icon('clock')}${paused?'Checks are paused. Access changes still apply.':used>=limit?'Daily limit reached. Checks resume at 00:00 UTC.':'Manual mode. Run checks when you need them.'} ${pending?'PAY-142 pending.':''}</div>`:'')+
+ `<div class="grid"><div class="stack"><div class="panel"><h2>Analysis mode</h2><div class="choices">${mode(true,'Automatic','Check issues and comments as they change.','bolt')}${mode(false,'Manual','Check only when a teammate requests it.','manual')}</div></div>
+ <div class="panel"><div class="spread"><div class="row"><h2>Project instructions</h2>${tag('v'+versions.length,'blue')}</div>${btn('history','History','history','link sm')}</div>
+ <p>Define what counts as a fulfilled request for this team.</p>
+ <textarea id="rules" aria-label="Project instructions" ${admin()?'':'readonly'}>${esc(admin()?draft:current())}</textarea>
+ <div class="spread"><small id="dirty">${admin()&&draft!==current()?'Draft':'Published'}</small>${admin()?btn('sample','Try a QA rule','plus','link sm'):''}</div>
+ ${admin()?`<div class="line spread"><div class="hint wide">${icon('eye',16)}Preview before publishing to the team.</div><button id="preview" class="primary" data-action="preview" ${stopped()||!draft.trim()||draft.trim()===current()?'disabled':''}>Preview changes ${icon('arrow')}</button></div>`:''}</div>
+ <div class="panel"><div class="spread"><h2>Analysis scope</h2>${admin()?btn('scope','Edit scope','','link sm'):''}</div>${row('All project issues','Includes open and completed issues.') }<div class="tagbox mt">${scope.map(s=>tag(s)).join('')}</div></div>
+ </div><div class="stack"><div class="panel"><div class="row">${icon('activity',19)}<h2>Project coverage</h2></div>
+ <div class="coverage row"><div class="ring" style="${'background:conic-gradient(#1b63db '+percent()+'%,#c9d7f5 '+percent()+'%)'}"><div><b>${percent()}%</b><small>checked</small></div></div>
+ <div class="legend">${[['Up to date',128-left(),'#1b63db'],['Pending',left(),'#adbfdf']].map(([n,c,b])=>`<div class="spread"><span><i class="dot" style="color:${b}"></i> ${n}</span><strong>${c}</strong></div>`).join('')}<div class="spread"><small>Visible issues</small><strong>128</strong></div></div></div>
+ <div class="line spread"><strong class="sm">Daily analysis limit</strong>${admin()?btn('limit','Edit','','link sm'):''}</div><div class="spread sm"><span>${used} of ${limit} calls</span><small>${Math.floor(100*used/limit)}%</small></div>
+ <div class="bar"><i style="width:${100*used/limit}%"></i></div><small>Resets at 00:00 UTC</small>
+ <div class="line">${btn('run','Run pending checks','play','full',!admin()||stopped()||!left())}</div></div>
+ <div class="panel"><div class="spread"><h2>Reviewers</h2>${admin()?btn('reviewer','Manage','','link sm'):''}</div><p>Reviewers can correct shared results.</p>${reviewer?`<div class="row">${avatar(2)}<strong>Alex Kim</strong></div>`:tag('No reviewers')}</div>
+ <div class="hint">${icon('lock',16)}Restricted comments are excluded.</div></div></div>`
+}
+function waiting(){
+ const all=visible().filter(q=>q.state==='Waiting'&&!(pending&&q.key===142))
+ const sets=[all.filter(q=>user===0&&!hidden.includes(q.id)),all.filter(q=>q.to===user&&!hidden.includes(q.id)),all,visible().filter(q=>!(pending&&q.key===142)&&(q.state==='Needs review'||report===q.id))]
+ const list=sets[tab], groups=[...new Set(list.map(q=>tab===1?0:q.to))]
+ return head('Waiting On','Open requests across Payments.',btn('nav:0','Agent settings','settings'))+
+ `<div class="tabs">${['Waiting on others','Waiting on me','Team waiting','Needs review'].map((s,i)=>btn('tab:'+i,s+' '+sets[i].length,'',tab===i?'active':'')).join('')}</div>
+ ${pending?'<div class="notice">PAY-142 needs a new check. Its older results are excluded.</div>':''}
+ ${hidden.length&&tab<2?btn('show','Show hidden ('+hidden.length+')','eye','link'):''}
+ <div class="stack">${groups.map(n=>`<div class="panel"><div class="row">${avatar(n)}<h2>${names[n]}</h2>${tag(list.filter(q=>(tab===1?0:q.to)===n).length)}</div>${list.filter(q=>(tab===1?0:q.to)===n).sort((a,b)=>b.id-a.id).map(q=>row(`<span class="key">PAY-${q.key}</span>　${q.name}`,q.due+' · '+(q.key===142?'Done':'In progress')+(report===q.id?' · Reported':''),(tab<2?btn('hide:'+q.id,'Hide for me','','ghost sm'):'')+btn('open:'+q.key,'Open','right'))).join('')}</div>`).join('')||'<div class="panel empty">No requests in this view.</div>'}</div>`
+}
+function check(){
+ const all=visible().filter(q=>q.key===issue&&q.state!=='Excluded'),done=all.filter(q=>q.state==='Fulfilled').length
+ return head('Completion Check','Based on shared issue content.',btn('analyze','Analyze now','bolt','',stopped()))+
+ `<div class="tabs">${[142,151].map(n=>btn('open:'+n,'PAY-'+n,'',issue===n?'active':'')).join('')}</div>
+ <div class="panel"><div class="spread"><div class="title"><h2>${issue===142?'Payment release':'Rollback plan'}</h2>${tag(issue===142?'Done':'In progress')}</div>${tag(pending&&issue===142?'Pending':all.length?done+' of '+all.length+' fulfilled':'No tracked requests',done===all.length&&all.length?'green':'amber')}</div>
+ ${pending&&issue===142?'<p>Waiting for an updated check. Previous results are hidden.</p>':all.map(q=>row(q.name,names[q.to]+' · '+q.why,badge(q.state)+btn('evidence:'+q.id,'View evidence','eye','link sm'))).join('')}
+ ${excluded&&issue===142&&canReview()?btn('correct:0','Restore excluded approval','','link'):''}</div>
+ <div class="spread mt"><small>Shared with teammates who can view this issue.</small>${btn('nav:3','Agent Activity','activity','link')}</div>`
+}
+function activity(){
+ const select=(field,opts,val)=>`<select aria-label="${opts[0]}" data-filter="${field}">${opts.map(o=>`<option ${val===o?'selected':''}>${o}</option>`).join('')}</select>`
+ return head('Agent Activity','See what changed, who changed it and why.')+`<div class="row wrap vspace">${select('issue',['All issues','PAY-142','PAY-151'],filterIssue)}${select('change',['All changes',...new Set(logs.map(l=>l.name))],filter)}${select('actor',['All actors','Agent','Reviewer'],filterActor)}${btn('clear','Clear filters','','link')}</div>
+ <div class="panel"><h2>Today</h2>${logs.map((l,n)=>!scope.includes(l.q.type)||filterIssue!=='All issues'&&filterIssue!=='PAY-'+l.q.key||filter!=='All changes'&&filter!==l.name||filterActor!=='All actors'&&filterActor!==l.actor?'':`<button class="entry" data-action="log:${n}"><small>${l.at}</small><span class="key">PAY-${l.q.key}</span><span><strong>${l.name}</strong><small>${l.before} → ${l.q.state}</small></span><span>${tag(l.actor)}</span>${icon('right')}</button>`).join('')||'<div class="empty">No matching activity</div>'}</div>`
+}
+function dialog(title,content,actions=''){
+ modal.innerHTML=`<div class="spread"><h2 id="modal-title">${title}</h2><button class="ghost" aria-label="Close" data-action="close">${icon('close',20)}</button></div>${content}${actions?`<div class="line bottom">${btn('close','Cancel','','ghost')}${actions}</div>`:''}`
+ modal.setAttribute('aria-labelledby','modal-title')
+ if(!modal.open)modal.showModal()
+ modal.scrollTop=0
+}
+function notify(txt){clearTimeout(timer);$('#toast').textContent=txt;timer=setTimeout(()=>$('#toast').textContent='',3000)}
+function refresh(msg=''){modal.close();render();if(msg)notify(msg)}
+function analyze(){
+ if(pending){
+  const before=get(0).state
+  approval=pending;pending=0
+  if(!excluded&&scope.includes('Approvals'))log(0,approval===1?'Approval confirmed':'Approval withdrawn',before,now())
+ }
+ used++
+}
+function evidence(q){
+ const allow=user===0&&q.state==='Waiting'
+ dialog(q.name,`<div class="spread"><strong>PAY-${q.key} · ${names[q.to]}</strong>${badge(q.state)}</div><p>${q.why}</p>
+ <small>REQUEST · MINA PARK</small><div class="rule">${source(q)}</div><small>RESPONSE · ${names[q.to].toUpperCase()}</small><div class="rule">${q.quote}</div>
+ <small>Instructions v${versions.length} · Shared issue content</small>`,
+ (canReview()&&q.id===0?btn('correct:0','Correct result'):btn('report:'+q.id,report===q.id?'Reported':'Report issue','','',report===q.id))+(allow?btn('draft:'+q.id,'Draft follow-up','','primary'):''))
+}
+function eventFor(next){
+ pending=next
+ if(auto&&!stopped())analyze()
+ refresh(pending?'PAY-142 queued for analysis.':'PAY-142 updated for the team.')
+}
+document.onchange=e=>{
+ const k=e.target.dataset.filter,v=e.target.value
+ if(!k)return
+ if(k==='change')filter=v
+ if(k==='actor')filterActor=v
+ if(k==='issue')filterIssue=v
+ render()
+}
+document.onclick=async e=>{
+ const b=e.target.closest('[data-action]');if(!b)return
+ const [a,v]=b.dataset.action.split(':'),n=Number(v),q=get(n)
+ switch(a){
+ case 'nav': page=n;refresh();scrollTo(0,0);break
+ case 'close':refresh();break
+ case 'reset':location.reload();break
+ case 'profile':dialog('View as',names.map((name,i)=>row(name,i===2&&!reviewer?'Team member':roles[i],btn('user:'+i,user===i?'Current':'Switch','','',user===i))).join(''));break
+ case 'user':user=n;tab=user===0?0:user===1?1:2;hidden=personal[user];refresh('Viewing as '+names[n]);break
+ case 'mode':auto=!!n;if(auto&&pending&&!stopped())analyze();refresh(auto?'Automatic checks enabled.':'Manual mode enabled.');break
+ case 'pause':if(paused){paused=false;if(auto&&pending&&!stopped())analyze();refresh('Agent resumed.')}else dialog('Pause analysis?', '<p>Checks will stop for everyone in Payments. Access changes and deletions still apply.</p>',btn('confirmPause','Pause agent','pause','primary'));break
+ case 'confirmPause':paused=true;refresh('Analysis paused.');break
+ case 'sample':if(!draft.includes(sample))draft=draft.trim()+'\n'+sample;render();$('#rules').focus();break
+ case 'preview':{
+  if(!scope.includes('Answers')){notify('Add Answers to the scope to preview this example.');return}
+  used++
+  const diff=needsLink(draft)!==needsLink()
+  dialog('Preview changes',`<div class="notice">${icon('eye')}Sample comparison only. Nothing has been published.</div>
+  <strong>PAY-142 · QA results</strong><div class="rule">Alex Kim · “Security review passed. QA result: PASS.”</div>
+  <div class="diff">${[current(),draft].map((s,i)=>`<div><h3>${i?'Draft':'Current · v'+versions.length}</h3>${badge(needsLink(s)?'Waiting':'Fulfilled')}<p>${needsLink(s)?'A report link is required.':'A written result is enough.'}</p></div>`).join('')}</div>
+  <p>${diff?'One sample request changes.':'No change for this example.'} Publishing applies these instructions to Payments.</p><small>This prototype only models the QA report link rule.</small>`,btn('publish','Publish v'+(versions.length+1),'','primary'))
+  break}
+ case 'publish':{
+  let prev=get(1).state
+  versions.push(draft=draft.trim())
+  if(get(1).state!==prev&&scope.includes('Answers'))log(1,'QA requirement changed',prev,now())
+  refresh('Published v'+versions.length+' · Sample results updated.');break}
+ case 'history':dialog('Instruction history',versions.map((s,i)=>`<div class="spread"><strong>Version ${i+1}</strong>${i===versions.length-1?tag('Current','green'):admin()?btn('restore:'+i,'Restore as draft','','link'):''}</div><div class="rule">${esc(s)}</div>`).reverse().join(''));break
+ case 'restore':draft=versions[n];refresh('Restored as draft. Preview before publishing.');break
+ case 'limit':dialog('Daily analysis limit',`<p>Every model call counts, including previews and retries. Resets at 00:00 UTC.</p><label for="budget">Calls per day</label><input id="budget" type="number" required min="1" max="9999" value="${limit}"><p>${used} calls used today.</p>`,btn('budget','Save limit','','primary'));break
+ case 'budget':if(!$('#budget').value||!$('#budget').reportValidity())return;limit=Number($('#budget').value);refresh('Daily limit updated.');break
+ case 'scope':dialog('Analysis scope',`<p>All issues in Payments, including completed issues.</p><h3>Request types</h3>${['Approvals','Deliverables','Answers'].map(s=>`<label><input type="checkbox" value="${s}" ${scope.includes(s)?'checked':''}>${s}</label>`).join('')}<p>Removing a type hides those requests for the whole team.</p>`,btn('scopeSave','Apply scope','','primary'));break
+ case 'scopeSave':if(!modal.querySelector(':checked')){b.textContent='Select at least one type';return}scope=Array.from(modal.querySelectorAll(':checked'),i=>i.value);refresh('Scope updated.');break
+ case 'reviewer':dialog('Manage reviewers',`<p>Reviewers can correct results on issues they can access. They cannot approve on someone else’s behalf.</p><label><input id="alex" type="checkbox" ${reviewer?'checked':''}>Alex Kim</label>`,btn('role','Save changes','','primary'));break
+ case 'role':reviewer=$('#alex').checked;refresh('Reviewer access updated.');break
+ case 'run':if(pending)analyze();{const count=Math.min(limit-used,backlog);backlog-=count;used+=count}refresh(backlog?'Daily limit reached.':'Pending checks completed.');break
+ case 'start':dialog('Enable Docket for Payments',`<p>As project admin, start automatic checks for all 128 issues, including completed work.</p>
+ <div class="notice">${icon('lock')}Only shared issue content is analyzed. Restricted comments stay out.</div>
+ <p>Open issues and recently updated work are checked first. The remaining history follows.</p>
+ <label for="startlimit">Daily model calls</label><input id="startlimit" type="number" required min="1" max="9999" value="200">
+ <p>This demo resets the sample project and opens a simulated first scan.</p>`,btn('enable','Enable agent','bolt','primary'));break
+ case 'enable':if($('#startlimit').reportValidity()){location.hash='setup-'+$('#startlimit').value;location.reload()}break
+ case 'simulate':dialog('Simulate a Jira event',`<p>Try a sample comment on PAY-142. No external writes.</p>${row('Jin Lee approves','“I approve the PAY-142 release.”',btn('event:1','Approve','','',approval===1))}${row('Jin Lee withdraws approval','“I withdraw my approval for PAY-142.”',btn('event:2','Withdraw','','',approval!==1))}`);break
+ case 'event':eventFor(n);break
+ case 'open':issue=n;page=2;refresh();scrollTo(0,0);break
+ case 'tab':tab=n;render();break
+ case 'hide':hidden.push(n);refresh('Hidden from your list only.');break
+ case 'show':hidden.length=0;refresh();break
+ case 'analyze':if(issue===142)analyze();else used++;refresh('Check complete.');break
+ case 'evidence':evidence(q);break
+ case 'report':report=n;refresh('Reported for review. The result is unchanged.');break
+ case 'correct':dialog(excluded?'Restore request':'Correct result',`<p>${excluded?'Restore release approval to team tracking.':'Exclude release approval from tracking for everyone in Payments.'}</p><label for="reason">Reason for this change</label><input class="full" id="reason" required pattern=".*\\S.*">`,btn('correctSave',excluded?'Restore request':'Exclude from tracking','','primary'));break
+ case 'correctSave':{
+  if(!$('#reason').reportValidity())return
+  const before=get(0).state
+  excluded=!excluded;report=null;log(0,excluded?'Request excluded':'Request restored',before,now(),'Reviewer')
+  logs[0].reason=$('#reason').value
+  refresh('Shared result updated.');break}
+ case 'draft':dialog('Draft follow-up',`<p>PAY-${q.key} · Visible to everyone who can access the issue</p><textarea aria-label="Comment draft" id="message">${names[q.to].split(' ')[0]}, could you confirm ${n===0?'whether you approve the PAY-142 release':n===1?'the QA report link':'the rollback decision'}?</textarea><p>Copy only. This prototype never posts to Jira.</p>`,btn('copy','Copy draft','','primary'));break
+ case 'copy':try{await navigator.clipboard.writeText($('#message').value);refresh('Draft copied. The request is still waiting.')}catch{$('#message').select();b.textContent='Press Ctrl+C to copy'}break
+ case 'clear':filter='All changes';filterActor='All actors';filterIssue='All issues';render();break
+ case 'log':{
+ const l=logs[n]
+ dialog(l.name,`<p>PAY-${l.q.key} · ${l.at} · ${l.actor}</p><div class="diff"><div>At the time<br>${badge(l.q.state)}</div><div>Current result<br>${badge(get(l.id).state)}</div></div><strong>${l.reason?esc(l.reason):l.q.why}</strong><div class="rule">${l.before==='New'?source(l.q):l.q.quote}</div><small>Project instructions · v${l.version}</small><div class="rule">${esc(l.rule)}</div>`,btn('open:'+l.q.key,'Open in Completion Check','','primary'));break}
+ }
+}
+try{
+ const first=location.hash.match(/^#setup-([0-9]{1,4})$/)?.[1]
+ if(first){location.hash='';limit=Math.max(1,Number(first));used=Math.min(limit,68);backlog=128-used;notify('Automatic analysis started. Run pending checks to continue.')}
+}catch{}
+render()
+document.documentElement.dataset.ready='true'
+</script></body></html>

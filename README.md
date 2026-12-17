@@ -4,6 +4,8 @@ v0.2는 Jira 프로젝트 단위로 요청을 자동 분석하고 팀 지침에 
 
 [PRD](docs/PRD.md) · [프로젝트 운영](docs/TEAM_AGENT.md) · [기능 명세](docs/FUNCTIONAL_SPEC.md) · [인수 기준](docs/ACCEPTANCE.md) · [개발 및 출품 계획](PRODUCT_PLAN.md) · [구조](docs/ARCHITECTURE.md) · [결정](docs/ADR.md) · [단계](phases/index.json)
 
+[클릭형 와이어프레임](wireframes/index.html) · [화면별 UX와 체험 순서](docs/WIREFRAMES.md) · [대회 제출 체크리스트](docs/CODEGEIST.md)
+
 ## 개발 환경
 
 Node 버전은 .nvmrc, Python은 3.10 이상을 사용한다. Windows PowerShell에서 npm 실행 정책이 적용되면 npm.cmd를 쓴다.
