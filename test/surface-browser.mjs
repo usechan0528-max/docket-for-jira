@@ -44,6 +44,23 @@ try {
     document.documentElement.scrollWidth <= window.innerWidth));
   await open();
   await heading("Project AI Team");
+  const shell = page.getByRole("main");
+  assert.equal(await shell.getAttribute("data-density"), "comfortable");
+  await button("Compact view").click();
+  assert.equal(await shell.getAttribute("data-density"), "compact");
+  await page.evaluate(() => {
+    const style = document.documentElement.style;
+    style.setProperty("--ds-surface", "#191a20");
+    style.setProperty("--ds-text", "#f1f2f4");
+  });
+  assert.equal(await shell.evaluate(node => getComputedStyle(node).color), "rgb(241, 242, 244)");
+  const details = button("About this view");
+  await details.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog").waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.ok(await details.evaluate(node => document.activeElement === node));
   await button("Agent Settings").click();
   await heading("Agent Settings");
   admin = false;
@@ -57,6 +74,11 @@ try {
   await heading("Completion Check");
   const fallback = await page.getByRole("region").innerText();
   await fits();
+  // A revalidated context cannot inherit an open issue from the previous context.
+  moduleKey = "docket-global";
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await heading("My Workspace");
+  assert.equal(await page.getByText("PAY-42").count(), 0);
   moduleKey = "docket-issue";
   await open();
   await heading("Completion Check");

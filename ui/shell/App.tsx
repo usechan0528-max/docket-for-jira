@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useState } from "react";
+import { AccessError, AiBadge, DetailPanel, ItemList, StatusNote, WorkspaceShell } from "../components/Workspace";
 import type { SurfaceState } from "../../src/surface-contract";
 import "./styles.css";
 
@@ -17,10 +18,9 @@ function CompletionCheck({ issueKey }: { issueKey: string }) {
         <h2>Completion Check</h2>
         <strong>{issueKey}</strong>
       </header>
-      <div className="docket-note">
-        <strong>Not configured</strong>
-        <p>Ask a project admin to set up analysis before checking this issue.</p>
-      </div>
+      <StatusNote title="Not configured">
+        Ask a project admin to set up analysis before checking this issue.
+      </StatusNote>
     </section>
   );
 }
@@ -44,29 +44,30 @@ function IssueLookup({ onLookup }: Pick<Props, "onLookup">) {
 }
 
 export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) {
+  const [compact, setCompact] = useState(false);
+  const density = compact ? "compact" : "comfortable";
   if (state.status === "loading") {
-    return <main className="docket"><p role="status">Checking access…</p></main>;
+    return <WorkspaceShell density={density}><p role="status">Checking access…</p></WorkspaceShell>;
   }
 
   if (state.status !== "ready" ||
       (state.surface === "settings" && !state.canManage) ||
       (state.surface === "issue" && !state.issueKey)) {
     return (
-      <main className="docket">
-        <p role="alert">Docket is unavailable. Check your access and try again.</p>
-        <button type="button" onClick={onRetry}>Try again</button>
-      </main>
+      <WorkspaceShell density={density}>
+        <AccessError onRetry={onRetry} />
+      </WorkspaceShell>
     );
   }
 
   const { surface, projectKey, issueKey, canManage } = state;
   const back = canGoBack && <button type="button" onClick={onRetry}>Back to project</button>;
   if (surface === "issue" && issueKey) {
-    return <main className="docket">{back}<CompletionCheck issueKey={issueKey} /></main>;
+    return <WorkspaceShell density={density}>{back}<CompletionCheck issueKey={issueKey} /></WorkspaceShell>;
   }
 
   return (
-    <main className="docket">
+    <WorkspaceShell density={density}>
       {back}
       <header>
         <h2>{surface === "global" ? "My Workspace" :
@@ -77,17 +78,28 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
         {surface === "project" && canManage &&
           <button type="button" onClick={onSettings}>Agent Settings</button>}
       </header>
+      <div className="docket-tools">
+        <button type="button" aria-pressed={compact} onClick={() => setCompact(!compact)}>
+          Compact view
+        </button>
+        <DetailPanel title="About this view">
+          <ItemList label="Access and scope">
+            <li>{surface === "global" ? "Your personal workspace is private." :
+              "Project views respect your Jira permissions."}</li>
+            <li><AiBadge /> identifies an AI team member.</li>
+            <li>Opening an issue check does not change its Jira status.</li>
+          </ItemList>
+        </DetailPanel>
+      </div>
       {surface === "global" && (
-        <div className="docket-note">
-          <strong>No workspace configured</strong>
-          <p>Open Docket in a Jira project to look up an issue.</p>
-        </div>
+        <StatusNote title="No workspace configured">
+          Open Docket in a Jira project to look up an issue.
+        </StatusNote>
       )}
       {surface === "settings" && (
-        <div className="docket-note">
-          <strong>Project analysis is off</strong>
-          <p>Project setup is not available in this build. No issues are being analyzed.</p>
-        </div>
+        <StatusNote title="Project analysis is off">
+          Project setup is not available in this build. No issues are being analyzed.
+        </StatusNote>
       )}
       {surface === "project" && (
         <>
@@ -95,6 +107,6 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
           {issueKey && <CompletionCheck issueKey={issueKey} />}
         </>
       )}
-    </main>
+    </WorkspaceShell>
   );
 }

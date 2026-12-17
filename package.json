@@ -34,10 +34,17 @@
     "websocket-driver": "0.8.3"
   },
   "dependencies": {
+    "@atlaskit/icon": "^38.5.1",
     "@forge/api": "^8.6.1",
     "@forge/bridge": "^7.5.1",
+    "@forge/events": "^3.0.13",
+    "@forge/kvs": "^2.1.5",
+    "@forge/llm": "^1.1.2",
     "@forge/resolver": "^2.0.2",
+    "@forge/sql": "^4.0.13",
+    "@tanstack/react-query": "^5.108.8",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "zod": "^4.6.7"
   }
 }
