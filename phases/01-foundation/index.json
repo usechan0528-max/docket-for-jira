@@ -85,12 +85,13 @@
     {
       "step": 6,
       "name": "usage-budget",
-      "status": "pending",
+      "status": "completed",
       "requirements": [
         "P16",
         "P17"
       ],
-      "track": "A"
+      "track": "A",
+      "summary": "baf3f78: Checked budget and Guardian scopes, unknown settlement, calendar thresholds and replay. npm run check passed on the staged snapshot. Live Forge verification pending."
     },
     {
       "step": 7,
