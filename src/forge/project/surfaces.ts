@@ -1,0 +1,449 @@
+import { checkInstructionDraft, draftKey, normaliseDraft } from "../../domain/review/instructions.js";
+import type { InstructionDraft } from "../../domain/review/instructions.js";
+import { issueTally, waitingOn } from "../../domain/requests/views.js";
+import type { IssueTally, WaitingGroup, WaitingTab } from "../../domain/requests/views.js";
+import type { AccountId, AssessedRequest, IssueAssessment, RequestPolicy, StateReason } from "../../domain/requests/types.js";
+import type { ProjectRuntime } from "./runtime.js";
+import type { ActivityRow } from "./types.js";
+
+/** Server-side access checks. Callers never supply their own permissions. */
+export interface ReviewAccessPort {
+  canReadIssue(viewerId: AccountId, issueId: string): Promise<boolean>;
+  isProjectAdmin(viewerId: AccountId): Promise<boolean>;
+}
+
+export interface DirectoryPort {
+  displayName(accountId: AccountId): string | null;
+}
+
+export type Failure<C extends string> = { ok: false; code: C };
+
+type DecisionAction = "exclude" | "restore" | "set_waiting";
+
+export interface Decision {
+  requestId: string;
+  issueId: string;
+  version: number;
+  action: DecisionAction;
+  reason: string;
+  reviewerId: AccountId;
+  at: string;
+  /** Evidence and policy the reviewer saw; a change sends the request back to review. */
+  evidenceKey: string;
+  policyVersion: string;
+}
+
+export interface Report {
+  id: string;
+  requestId: string;
+  issueId: string;
+  reporterId: AccountId;
+  reason: string;
+  at: string;
+  open: boolean;
+}
+
+export interface ReviewerActivityRow {
+  id: string;
+  projectId: string;
+  issueId: string;
+  requestId: string;
+  change: "excluded" | "restored" | "reviewer_waiting";
+  from: string;
+  to: string;
+  policyVersion: string;
+  at: string;
+  actor: "reviewer";
+  reason: string;
+}
+
+export type ActivityItem = (ActivityRow | ReviewerActivityRow) & { seq: number };
+
+export interface PolicyVersionRecord {
+  number: number;
+  policy: RequestPolicy;
+  draft: InstructionDraft;
+  publishedBy: AccountId | null;
+  at: string;
+  restoredFrom?: number;
+}
+
+export interface ProjectReviewServiceOptions {
+  runtime: ProjectRuntime;
+  access: ReviewAccessPort;
+  clock: () => string;
+  directory?: DirectoryPort;
+  reviewers?: readonly AccountId[];
+  dailyLimit?: number;
+}
+
+const PAGE_SIZE = 25;
+
+const evidenceKey = (request: AssessedRequest) =>
+  request.evidence.map(e => `${e.sourceId}@${e.revision}:${e.relation}`).join("|");
+
+/**
+ * Resolver-level service behind Waiting On, Completion Check, Agent Activity and Agent Settings
+ * (FUNCTIONAL_SPEC §3–4, TEAM_AGENT). Every read filters by the viewer's current issue access
+ * before counting. Reports never change results; only designated reviewers record decisions,
+ * which are versioned and re-checked against current evidence and policy. Personal hiding
+ * affects only the viewer's two personal tabs. Follow-up drafts are copy-only; there is no
+ * Jira write path here.
+ */
+export class ProjectReviewService {
+  private readonly decisionsByRequest = new Map<string, Decision[]>();
+  private readonly reviewerRows: ReviewerActivityRow[] = [];
+  private readonly reports: Report[] = [];
+  private readonly hidden = new Map<AccountId, Set<string>>();
+  private readonly drafts = new Map<string, { id: string; ownerId: AccountId; requestId: string; issueId: string; resultVersion: number; text: string }>();
+  private readonly previews = new Map<string, { key: string; baseVersion: number; actor: AccountId }>();
+  private readonly versions: PolicyVersionRecord[];
+  private reviewers: Set<AccountId>;
+  private settingsVersion = 1;
+  private dailyLimit: number | null;
+  private counter = 0;
+
+  constructor(private readonly options: ProjectReviewServiceOptions) {
+    this.reviewers = new Set(options.reviewers ?? []);
+    this.dailyLimit = options.dailyLimit ?? null;
+    const policy = options.runtime.currentPolicy();
+    this.versions = [{ number: 1, policy, draft: { text: "", rules: { ...(policy.rules ?? {}) } }, publishedBy: null, at: options.clock() }];
+  }
+
+  // ── Shared, access-filtered results ───────────────────────────────────────
+
+  private async visibleAssessments(viewer: AccountId): Promise<IssueAssessment[]> {
+    const { current } = await this.options.runtime.results();
+    const visible: IssueAssessment[] = [];
+    for (const assessment of current) {
+      if (await this.options.access.canReadIssue(viewer, assessment.issueId)) visible.push(this.overlay(assessment));
+    }
+    return visible;
+  }
+
+  private overlay(assessment: IssueAssessment): IssueAssessment {
+    return { ...assessment, requests: assessment.requests.map(r => this.applyDecision(r, assessment.policyVersion)) };
+  }
+
+  private applyDecision(request: AssessedRequest, policyVersion: string): AssessedRequest {
+    const decision = this.decisionsByRequest.get(request.id)?.at(-1);
+    if (!decision || decision.action === "restore") return request;
+    if (decision.evidenceKey !== evidenceKey(request) || decision.policyVersion !== policyVersion) {
+      const reasons: StateReason[] = [...request.reasons.filter(r => r !== "decision_conflict"), "decision_conflict"];
+      return { ...request, state: "needs_review", reasons };
+    }
+    if (decision.action === "exclude") return { ...request, state: "excluded" };
+    return { ...request, state: "waiting", reasons: ["reviewer_restored"], fulfilledBy: null };
+  }
+
+  private async findRequest(viewer: AccountId, requestId: string): Promise<{ request: AssessedRequest; assessment: IssueAssessment } | null> {
+    for (const assessment of await this.visibleAssessments(viewer)) {
+      const request = assessment.requests.find(r => r.id === requestId);
+      if (request) return { request, assessment };
+    }
+    return null;
+  }
+
+  async waitingOn(viewer: AccountId, tab: WaitingTab, options: { timeZone?: string } = {}): Promise<WaitingGroup[]> {
+    const requests = (await this.visibleAssessments(viewer)).flatMap(a => a.requests);
+    return waitingOn(requests, viewer, tab, {
+      now: this.options.clock(),
+      ...(options.timeZone ? { timeZone: options.timeZone } : {}),
+      hiddenRequestIds: [...(this.hidden.get(viewer) ?? [])]
+    });
+  }
+
+  async hide(viewer: AccountId, requestId: string): Promise<void> {
+    const set = this.hidden.get(viewer) ?? new Set<string>();
+    set.add(requestId);
+    this.hidden.set(viewer, set);
+  }
+
+  async unhide(viewer: AccountId, requestId: string): Promise<void> {
+    this.hidden.get(viewer)?.delete(requestId);
+  }
+
+  /** Review inbox: unresolved requests and open reports, kept apart; reports are not counted as requests. */
+  async needsReview(viewer: AccountId): Promise<{ requests: AssessedRequest[]; reports: Report[] }> {
+    const visible = await this.visibleAssessments(viewer);
+    const readable = new Set(visible.map(a => a.issueId));
+    return {
+      requests: visible.flatMap(a => a.requests.filter(r => r.state === "needs_review")),
+      reports: this.reports.filter(r => r.open && readable.has(r.issueId)).map(r => ({ ...r }))
+    };
+  }
+
+  async completionCheck(viewer: AccountId, issueId: string): Promise<
+    | { ok: true; issueKey: string; jiraStatus: IssueAssessment["jiraStatus"]; label: string; tally: IssueTally;
+        sections: Record<"review" | "waiting" | "fulfilled" | "excluded", AssessedRequest[]>; basedOn: string }
+    | Failure<"NOT_AVAILABLE">
+  > {
+    if (!(await this.options.access.canReadIssue(viewer, issueId))) return { ok: false, code: "NOT_AVAILABLE" };
+    const assessment = (await this.visibleAssessments(viewer)).find(a => a.issueId === issueId);
+    if (!assessment) return { ok: false, code: "NOT_AVAILABLE" };
+    const tally = issueTally(assessment);
+    const pick = (state: AssessedRequest["state"]) => assessment.requests.filter(r => r.state === state);
+    const done = assessment.jiraStatus.category === "done";
+    const open = tally.waiting + tally.review;
+    const label = tally.display === "no_explicit_requests" ? "No explicit requests"
+      : tally.display === "all_excluded" ? "All requests excluded from tracking"
+      : `${done && open > 0 ? "Done · unresolved items · " : ""}${tally.fulfilled}/${tally.total} fulfilled · ${tally.waiting} waiting · ${tally.review} review`;
+    return {
+      ok: true, issueKey: assessment.issueKey, jiraStatus: assessment.jiraStatus, label, tally,
+      sections: { review: pick("needs_review"), waiting: pick("waiting"), fulfilled: pick("fulfilled"), excluded: pick("excluded") },
+      basedOn: "Based on shared issue content"
+    };
+  }
+
+  // ── Reports and reviewer decisions ────────────────────────────────────────
+
+  async report(viewer: AccountId, input: { requestId: string; reason: string }): Promise<{ ok: true; reportId: string } | Failure<"NOT_AVAILABLE" | "INVALID_INPUT">> {
+    if (typeof input.reason !== "string" || input.reason.trim() === "") return { ok: false, code: "INVALID_INPUT" };
+    const found = await this.findRequest(viewer, input.requestId);
+    if (!found) return { ok: false, code: "NOT_AVAILABLE" };
+    const id = "report-" + ++this.counter;
+    this.reports.push({ id, requestId: input.requestId, issueId: found.assessment.issueId, reporterId: viewer,
+      reason: input.reason.trim(), at: this.options.clock(), open: true });
+    return { ok: true, reportId: id };
+  }
+
+  async correct(viewer: AccountId, input: { requestId: string; action: DecisionAction; reason: string; expectedVersion: number }):
+    Promise<{ ok: true; version: number } | Failure<"FORBIDDEN" | "NOT_AVAILABLE" | "VERSION_CONFLICT" | "INVALID_INPUT">> {
+    if (!this.reviewers.has(viewer)) return { ok: false, code: "FORBIDDEN" };
+    if (!["exclude", "restore", "set_waiting"].includes(input.action) || typeof input.reason !== "string" || input.reason.trim() === "") {
+      return { ok: false, code: "INVALID_INPUT" };
+    }
+    const found = await this.findRequest(viewer, input.requestId);
+    if (!found) return { ok: false, code: "NOT_AVAILABLE" };
+    const history = this.decisionsByRequest.get(input.requestId) ?? [];
+    if (input.expectedVersion !== history.length) return { ok: false, code: "VERSION_CONFLICT" };
+    // Compare against the shared result without the previous decision applied.
+    const { current } = await this.options.runtime.results();
+    const raw = current.find(a => a.issueId === found.assessment.issueId)?.requests.find(r => r.id === input.requestId);
+    if (!raw) return { ok: false, code: "NOT_AVAILABLE" };
+    const decision: Decision = {
+      requestId: input.requestId, issueId: found.assessment.issueId, version: history.length + 1, action: input.action,
+      reason: input.reason.trim(), reviewerId: viewer, at: this.options.clock(), evidenceKey: evidenceKey(raw),
+      policyVersion: found.assessment.policyVersion
+    };
+    this.decisionsByRequest.set(input.requestId, [...history, decision]);
+    const after = this.applyDecision(raw, found.assessment.policyVersion);
+    this.reviewerRows.push({
+      id: `decision:${input.requestId}@${decision.version}`, projectId: found.assessment.projectId,
+      issueId: found.assessment.issueId, requestId: input.requestId,
+      change: input.action === "exclude" ? "excluded" : input.action === "restore" ? "restored" : "reviewer_waiting",
+      from: found.request.state, to: after.state, policyVersion: found.assessment.policyVersion, at: decision.at,
+      actor: "reviewer", reason: decision.reason
+    });
+    for (const report of this.reports) if (report.requestId === input.requestId) report.open = false;
+    return { ok: true, version: decision.version };
+  }
+
+  decisions(requestId: string): Decision[] {
+    return (this.decisionsByRequest.get(requestId) ?? []).map(d => ({ ...d }));
+  }
+
+  // ── Agent Activity ────────────────────────────────────────────────────────
+
+  async activity(viewer: AccountId, filters: { issueId?: string; change?: string; actor?: "agent" | "reviewer"; cursor?: string | null } = {}):
+    Promise<{ items: ActivityItem[]; nextCursor: string | null; emptyState: "no_activity" | "no_match" | null; canClearFilters: boolean }> {
+    const agentRows = await this.options.runtime.activity();
+    const all: ActivityItem[] = [
+      ...agentRows.map((row, i) => ({ ...row, seq: i })),
+      ...this.reviewerRows.map((row, i) => ({ ...row, seq: 1_000_000 + i }))
+    ];
+    const readable = new Map<string, boolean>();
+    const visible: ActivityItem[] = [];
+    for (const row of all) {
+      if (!readable.has(row.issueId)) readable.set(row.issueId, await this.options.access.canReadIssue(viewer, row.issueId));
+      if (readable.get(row.issueId)) visible.push(row);
+    }
+    visible.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : b.seq - a.seq));
+    const filtered = visible.filter(row =>
+      (!filters.issueId || row.issueId === filters.issueId) &&
+      (!filters.change || row.change === filters.change) &&
+      (!filters.actor || row.actor === filters.actor));
+    const start = filters.cursor ? Number(filters.cursor) : 0;
+    const items = filtered.slice(start, start + PAGE_SIZE);
+    const hasFilters = Boolean(filters.issueId || filters.change || filters.actor);
+    return {
+      items,
+      nextCursor: start + PAGE_SIZE < filtered.length ? String(start + PAGE_SIZE) : null,
+      emptyState: filtered.length > 0 ? null : visible.length === 0 && !hasFilters ? "no_activity" : "no_match",
+      canClearFilters: hasFilters
+    };
+  }
+
+  async activityDetail(viewer: AccountId, rowId: string): Promise<{ ok: true; row: ActivityItem; current: AssessedRequest | null } | Failure<"NOT_AVAILABLE">> {
+    let cursor: string | null = null;
+    do {
+      const page = await this.activity(viewer, { cursor });
+      const row = page.items.find(r => r.id === rowId);
+      if (row) {
+        const found = await this.findRequest(viewer, row.requestId);
+        return { ok: true, row, current: found ? found.request : null };
+      }
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    return { ok: false, code: "NOT_AVAILABLE" };
+  }
+
+  // ── Follow-up drafts (copy only) ──────────────────────────────────────────
+
+  private async draftable(viewer: AccountId, requestId: string): Promise<
+    { ok: true; request: AssessedRequest; assessment: IssueAssessment; resultVersion: number } | Failure<"NOT_AVAILABLE" | "SOURCE_CHANGED">
+  > {
+    const issueId = requestId.split("/")[0] ?? "";
+    if (!(await this.options.access.canReadIssue(viewer, issueId))) return { ok: false, code: "NOT_AVAILABLE" };
+    const resultVersion = await this.options.runtime.resultVersion(issueId);
+    if (resultVersion === null) return { ok: false, code: "SOURCE_CHANGED" };
+    const found = await this.findRequest(viewer, requestId);
+    if (!found) return { ok: false, code: "NOT_AVAILABLE" };
+    const { request } = found;
+    const responders = request.responderIds.filter(id => id !== viewer);
+    if (request.requesterId !== viewer || request.state !== "waiting" || request.responderIds.length !== 1 || responders.length !== 1) {
+      return { ok: false, code: "NOT_AVAILABLE" };
+    }
+    return { ok: true, request, assessment: found.assessment, resultVersion };
+  }
+
+  async followUpDraft(viewer: AccountId, requestId: string): Promise<
+    { ok: true; draft: { id: string; text: string; canCopy: true; canPost: false; resultVersion: number } } | Failure<"NOT_AVAILABLE" | "SOURCE_CHANGED">
+  > {
+    const check = await this.draftable(viewer, requestId);
+    if (!check.ok) return check;
+    const { request, assessment } = check;
+    const name = this.options.directory?.displayName(request.responderIds[0]!) ?? "Hi";
+    const subject = request.target?.subject ?? `${assessment.issueKey} ${request.deliverable.toLowerCase()}`;
+    const text = request.kind === "approval"
+      ? `${name}, could you confirm whether you approve the ${subject}? If approval is pending, what still needs to happen?`
+      : `${name}, could you share the ${request.deliverable.toLowerCase()} for ${assessment.issueKey}?`;
+    const id = "draft-" + ++this.counter;
+    this.drafts.set(id, { id, ownerId: viewer, requestId, issueId: assessment.issueId, resultVersion: check.resultVersion, text });
+    return { ok: true, draft: { id, text, canCopy: true, canPost: false, resultVersion: check.resultVersion } };
+  }
+
+  /** Re-checks source, result version and access before returning text for the clipboard. */
+  async copyDraft(viewer: AccountId, draftId: string): Promise<{ ok: true; text: string } | Failure<"NOT_AVAILABLE" | "SOURCE_CHANGED">> {
+    const draft = this.drafts.get(draftId);
+    if (!draft || draft.ownerId !== viewer) return { ok: false, code: "NOT_AVAILABLE" };
+    const check = await this.draftable(viewer, draft.requestId);
+    if (!check.ok || check.resultVersion !== draft.resultVersion) {
+      const found = await this.findRequest(viewer, draft.requestId);
+      if (!found || found.request.state !== "waiting" || (!check.ok && check.code === "NOT_AVAILABLE")) this.drafts.delete(draftId);
+      return { ok: false, code: check.ok ? "SOURCE_CHANGED" : check.code === "NOT_AVAILABLE" ? "SOURCE_CHANGED" : check.code };
+    }
+    return { ok: true, text: draft.text };
+  }
+
+  /** The first integration is copy-only: there is no Jira write path. */
+  async postDraft(_viewer: AccountId, _draftId: string): Promise<Failure<"NOT_SUPPORTED">> {
+    return { ok: false, code: "NOT_SUPPORTED" };
+  }
+
+  // ── Project instructions ──────────────────────────────────────────────────
+
+  async previewPolicy(viewer: AccountId, draft: InstructionDraft): Promise<
+    | { ok: true; previewToken: string; issues: Array<{ issueId: string; changes: Array<{ requestId: string; from: string; to: string; reasons: string[] }> }> }
+    | Failure<"FORBIDDEN" | "UNSAFE_INSTRUCTION" | "INVALID_INPUT" | "STOPPED" | "BUDGET_HELD">
+  > {
+    if (!(await this.options.access.isProjectAdmin(viewer))) return { ok: false, code: "FORBIDDEN" };
+    const problem = checkInstructionDraft(draft);
+    if (problem) return { ok: false, code: problem };
+    const base = this.versions.at(-1)!;
+    const result = await this.options.runtime.preview(this.policyFor(normaliseDraft(draft), base, "preview"));
+    if (!result.ok) return result;
+    const readable: typeof result.issues = [];
+    for (const issue of result.issues) {
+      if (issue.changes.length > 0 && await this.options.access.canReadIssue(viewer, issue.issueId)) readable.push(issue);
+    }
+    const token = `preview-${++this.counter}-${Math.random().toString(36).slice(2)}`;
+    this.previews.set(token, { key: draftKey(draft), baseVersion: base.number, actor: viewer });
+    return { ok: true, previewToken: token, issues: readable };
+  }
+
+  async publishPolicy(viewer: AccountId, input: { draft: InstructionDraft; baseVersion: number; previewToken: string }):
+    Promise<{ ok: true; version: number } | Failure<"FORBIDDEN" | "VERSION_CONFLICT" | "PREVIEW_REQUIRED" | "UNSAFE_INSTRUCTION" | "INVALID_INPUT">> {
+    if (!(await this.options.access.isProjectAdmin(viewer))) return { ok: false, code: "FORBIDDEN" };
+    const problem = checkInstructionDraft(input.draft);
+    if (problem) return { ok: false, code: problem };
+    const base = this.versions.at(-1)!;
+    if (input.baseVersion !== base.number) return { ok: false, code: "VERSION_CONFLICT" };
+    const preview = this.previews.get(input.previewToken);
+    if (!preview || preview.key !== draftKey(input.draft) || preview.baseVersion !== base.number || preview.actor !== viewer) {
+      return { ok: false, code: "PREVIEW_REQUIRED" };
+    }
+    this.previews.delete(input.previewToken);
+    const draft = normaliseDraft(input.draft);
+    const number = base.number + 1;
+    const policy = this.policyFor(draft, base, `policy-${number}`);
+    const restoredFrom = this.pendingRestore?.key === draftKey(draft) ? this.pendingRestore.from : undefined;
+    this.pendingRestore = null;
+    this.versions.push({ number, policy, draft, publishedBy: viewer, at: this.options.clock(),
+      ...(restoredFrom !== undefined ? { restoredFrom } : {}) });
+    this.options.runtime.applyPolicy(policy);
+    return { ok: true, version: number };
+  }
+
+  private pendingRestore: { key: string; from: number } | null = null;
+
+  /** Restore copies an old version into a draft; it still needs preview and publish. */
+  async restorePolicy(viewer: AccountId, version: number): Promise<{ ok: true; draft: InstructionDraft } | Failure<"FORBIDDEN" | "NOT_AVAILABLE">> {
+    if (!(await this.options.access.isProjectAdmin(viewer))) return { ok: false, code: "FORBIDDEN" };
+    const record = this.versions.find(v => v.number === version);
+    if (!record) return { ok: false, code: "NOT_AVAILABLE" };
+    const draft = normaliseDraft({ text: record.draft.text, rules: { ...record.draft.rules } });
+    this.pendingRestore = { key: draftKey(draft), from: version };
+    return { ok: true, draft };
+  }
+
+  policyHistory(): PolicyVersionRecord[] {
+    return this.versions.map(v => ({ ...v }));
+  }
+
+  private policyFor(draft: InstructionDraft, base: PolicyVersionRecord, version: string): RequestPolicy {
+    const instructionsVersion = draft.text === base.draft.text
+      ? base.policy.instructionsVersion ?? base.policy.version
+      : `text-${version}`;
+    return { version, instructionsVersion, rules: { ...draft.rules } };
+  }
+
+  // ── Agent Settings ────────────────────────────────────────────────────────
+
+  async settingsView(viewer: AccountId): Promise<{
+    canEdit: boolean; version: number; policyVersion: number; instructions: string;
+    mode: string; paused: boolean; excludedLabels: string[]; dailyLimit: number | null; reviewers: AccountId[] | null;
+    status: ReturnType<ProjectRuntime["status"]>
+  }> {
+    const admin = await this.options.access.isProjectAdmin(viewer);
+    const settings = this.options.runtime.settings();
+    const latest = this.versions.at(-1)!;
+    return {
+      canEdit: admin, version: this.settingsVersion, policyVersion: latest.number, instructions: latest.draft.text,
+      mode: settings.mode, paused: settings.paused, excludedLabels: settings.excludedLabels,
+      dailyLimit: this.dailyLimit, reviewers: admin ? [...this.reviewers] : null, status: this.options.runtime.status()
+    };
+  }
+
+  async updateSettings(viewer: AccountId, input: {
+    expectedVersion: number; mode?: "automatic" | "manual"; paused?: boolean; excludedLabels?: string[];
+    reviewers?: AccountId[]; dailyLimit?: number | null;
+  }): Promise<{ ok: true; version: number } | Failure<"FORBIDDEN" | "VERSION_CONFLICT" | "INVALID_INPUT">> {
+    if (!(await this.options.access.isProjectAdmin(viewer))) return { ok: false, code: "FORBIDDEN" };
+    if (input.expectedVersion !== this.settingsVersion) return { ok: false, code: "VERSION_CONFLICT" };
+    if (input.dailyLimit !== undefined && input.dailyLimit !== null && (!Number.isInteger(input.dailyLimit) || input.dailyLimit < 0)) {
+      return { ok: false, code: "INVALID_INPUT" };
+    }
+    const runtime = this.options.runtime;
+    if (input.mode) runtime.setMode(input.mode);
+    if (input.excludedLabels) runtime.setExcludedLabels(input.excludedLabels);
+    if (input.paused === true) runtime.pause();
+    if (input.paused === false) runtime.resume();
+    if (input.reviewers) this.reviewers = new Set(input.reviewers);
+    if (input.dailyLimit !== undefined) {
+      this.dailyLimit = input.dailyLimit;
+      runtime.setDailyLimit(input.dailyLimit);
+    }
+    return { ok: true, version: ++this.settingsVersion };
+  }
+}

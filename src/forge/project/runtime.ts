@@ -60,9 +60,11 @@ export class ProjectRuntime {
   private discovery = { cursor: null as string | null, done: false, passSeen: new Set<string>() };
   private lastCheckedAt: string | null = null;
   private sequence = 0;
+  private dailyLimit: number | undefined;
 
   constructor(private readonly options: ProjectRuntimeOptions) {
     this.policy = options.policy;
+    this.dailyLimit = options.dailyLimit;
   }
 
   // ── Settings ──────────────────────────────────────────────────────────────
@@ -269,6 +271,60 @@ export class ProjectRuntime {
     return "committed";
   }
 
+  /**
+   * Policy preview: re-assesses current results under a draft policy without committing,
+   * writing activity, publishing signals or touching Jira. Structured-rule drafts reuse the
+   * cached interpretation, so they make no model calls. Held while paused or over the limit.
+   */
+  async preview(policy: RequestPolicy, issueIds?: readonly string[]): Promise<
+    | { ok: true; issues: Array<{ issueId: string; changes: Array<{ requestId: string; from: string; to: string; reasons: string[] }> }> }
+    | { ok: false; code: "STOPPED" | "BUDGET_HELD" }
+  > {
+    if (!this.enabled || this.paused) return { ok: false, code: "STOPPED" };
+    const targets = [...this.issues.values()]
+      .filter(issue => issue.phase === "current" && (!issueIds || issueIds.includes(issue.issueId)));
+    const issues: Array<{ issueId: string; changes: Array<{ requestId: string; from: string; to: string; reasons: string[] }> }> = [];
+    for (const issue of targets) {
+      const stored = await this.options.store.get(issue.issueId);
+      const fetched = await this.options.jira.getIssue(issue.issueId);
+      if (!stored || fetched.kind !== "facts") continue;
+      const result = await analyzeIssue(fetched.facts, policy, {
+        interpreter: this.options.interpreter, budget: this.limitedBudget(),
+        rootTaskId: `preview:${this.options.projectId}:${issue.issueId}`, cache: this.cache,
+        ...(this.options.roles ? { roles: this.options.roles } : {})
+      }, stored.assessment);
+      if (result.assessment.status === "held") {
+        if (result.assessment.heldReason === "budget_unavailable") return { ok: false, code: "BUDGET_HELD" };
+        continue;
+      }
+      const before = new Map(stored.assessment.requests.map(r => [r.id, r]));
+      const changes = result.assessment.requests
+        .filter(r => before.get(r.id)?.state !== r.state)
+        .map(r => ({ requestId: r.id, from: before.get(r.id)?.state ?? "new", to: r.state, reasons: [...r.reasons] }));
+      issues.push({ issueId: issue.issueId, changes });
+    }
+    return { ok: true, issues };
+  }
+
+  /** Confirmed result version of a current issue, or null when it is not current. */
+  async resultVersion(issueId: string): Promise<number | null> {
+    if (!this.enabled || this.issues.get(issueId)?.phase !== "current") return null;
+    return (await this.options.store.get(issueId))?.resultVersion ?? null;
+  }
+
+  /** Admin change of the daily model-call limit; null removes it. */
+  setDailyLimit(limit: number | null): void {
+    this.dailyLimit = limit ?? undefined;
+  }
+
+  currentPolicy(): RequestPolicy {
+    return this.policy;
+  }
+
+  settings(): { mode: "automatic" | "manual"; paused: boolean; enabled: boolean; excludedLabels: string[] } {
+    return { mode: this.mode, paused: this.paused, enabled: this.enabled, excludedLabels: [...this.excludedLabels] };
+  }
+
   // ── Queries (callers still filter by the viewer's access) ──────────────────
 
   /** Current results only; stale, pending or failed issues are listed separately. */
@@ -393,7 +449,7 @@ export class ProjectRuntime {
   }
 
   private budgetAvailable(): boolean {
-    return this.options.dailyLimit === undefined || (this.dailyCalls.get(this.utcDay()) ?? 0) < this.options.dailyLimit;
+    return this.dailyLimit === undefined || (this.dailyCalls.get(this.utcDay()) ?? 0) < this.dailyLimit;
   }
 
   /** Wraps the shared budget with the project's daily call limit (UTC day). */
