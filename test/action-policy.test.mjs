@@ -91,6 +91,13 @@ test('Require approval wins over Automatic and approval requirements accumulate'
   assert.deepEqual(d.requirements.map(r => r.id).sort(), ['default', 'lead', 'qa']);
 });
 
+test('a layer may add approvers without setting a mode', () => {
+  const p = policy([layer('proj', 'project', {}, { approvals: { post_comment: { id: 'lead', mode: 'single', approvers: [JIN] } } })]);
+  const d = decideAction(p, ctx('post_comment'));
+  assert.deepEqual(d.requirements.map(r => r.id), ['default', 'lead']);
+  assert.equal(decideAction(p, ctx('analyze')).requirements.length, 0);
+});
+
 test('layers can only shorten approval validity', () => {
   const p = policy([
     layer('a', 'project', {}, { approvalTtlMs: { post_comment: 2 * HOUR } }),

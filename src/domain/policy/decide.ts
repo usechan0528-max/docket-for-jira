@@ -70,12 +70,14 @@ export function decideAction(policy: ActionPolicy, ctx: PolicyContext): PolicyDe
     const layerMode = layer.modes[action];
     const extraTtl = layer.approvalTtlMs?.[action];
     if (typeof extraTtl === "number" && extraTtl > 0) ttl = ttl === null ? null : Math.min(ttl, extraTtl);
-    if (!layerMode) continue;
+    const req = layer.approvals?.[action];
+    if (!layerMode && !req) continue;
     applied.push({ id: layer.id, level: layer.level, version: layer.version });
+    // Approvers accumulate across layers; they apply whenever the action ends up requiring approval.
+    if (req) requirements.push(req);
+    if (!layerMode) continue;
     mode = mode === null ? layerMode : stricter(mode, layerMode);
     if (layerMode === "require_approval") explicitApproval = true;
-    const req = layer.approvals?.[action];
-    if (req) requirements.push(req);
   }
   let effective: ActionMode = mode ?? defaultMode(action);
 
