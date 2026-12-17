@@ -17,7 +17,8 @@ Codegeist 목표는 docs/PRD.md의 P01–P15 전체다. docs/DELIVERY.md와 phas
 - 현재 사용자의 이슈 및 댓글 접근권을 재검증한다. 파생 요약과 건수에도 동일한 제한을 적용한다.
 - Jira 원문과 모델 응답을 신뢰하지 않는다. 모델에는 게시 권한을 주지 않는다. 게시 직전 최신 원문, 사용자 확인, 초안 버전과 중복 방지를 검증한다.
 - 테스트에는 가짜 Jira와 모델을 사용한다. 실제 토큰, 고객 데이터, 모델 키를 UI·로그·Git에 남기지 않는다.
-- 화면 작업에 design-taste-frontend와 docs/UI_GUIDE.md를 적용한다. 검수 시 .claude/commands/review.md와 security-audit을 읽고 변경 범위를 명시한다. 공용 스킬 원본은 .claude/skills/에 있다.
+- Jira 내 화면은 주변 Jira UI와 Atlassian Design System을 우선한다. docs/UI_GUIDE.md에 따라 design-taste-frontend의 정렬·간격·가독성 원칙만 적용한다.
+- 검수 시 .claude/commands/review.md와 security-audit을 읽고 변경 범위를 명시한다. 공용 스킬 원본은 .claude/skills/에 있다.
 
 <!-- ai-memory:start -->
 ## Long-term memory (ai-memory)
