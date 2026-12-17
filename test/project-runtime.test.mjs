@@ -305,3 +305,43 @@ test('a policy change re-queues analysed issues without new request IDs', async 
   assert.equal(after.policyVersion, 'policy-2');
   assert.deepEqual(after.requests.map(r => r.id), ids);
 });
+
+test('review regressions: missing source versions fail safely and failed analyses retry a bounded number of times', async () => {
+  const { jira, runtime } = setup();
+  jira.add('PAY-142', { category: 'done', sources: [C1, C2, C3] });
+  const original = jira.getIssue.bind(jira);
+  jira.getIssue = async id => { const r = await original(id); if (r.kind === 'facts') delete r.facts.sourceVersion; return r; };
+  runtime.enable();
+  await runtime.reconcile();
+  await runtime.runPending();
+  assert.equal(runtime.status().counts.failed, 1);
+  assert.deepEqual((await runtime.results()).current, []);
+  jira.getIssue = original;
+
+  let failures = 1;
+  const flaky = scriptedModel(SCRIPT);
+  const inner = flaky.interpret.bind(flaky);
+  flaky.interpret = async input => { if (failures-- > 0) throw new Error('transient'); return inner(input); };
+  const second = setup({ model: flaky });
+  second.jira.add('PAY-142', { category: 'done', sources: [C1, C2, C3] });
+  second.runtime.enable();
+  await second.runtime.reconcile();
+  await second.runtime.runPending();
+  assert.equal(second.runtime.status().counts.failed, 1);
+  await second.runtime.runPending();
+  assert.equal(second.runtime.status().counts.current, 1);
+});
+
+test('review regressions: re-enabling re-verifies issues before showing results', async () => {
+  const { jira, runtime } = setup();
+  jira.add('PAY-142', { category: 'done', sources: [C1, C2, C3] });
+  runtime.enable();
+  await runtime.reconcile();
+  await runtime.runPending();
+  runtime.disable();
+  jira.issues.get('PAY-142').projectId = 'OPS';
+  runtime.enable();
+  assert.deepEqual((await runtime.results()).current, []);
+  await runtime.reconcile();
+  assert.equal(runtime.status().targetTotal, 0);
+});

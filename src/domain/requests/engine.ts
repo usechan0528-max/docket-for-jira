@@ -99,7 +99,8 @@ export async function analyzeIssue(
     usage.calls = 1;
     // The model gets a frozen copy; validation uses our own copy, so tampering cannot help it.
     const request = interpreter.interpret(deepFreeze(structuredClone({
-      issueKey: facts.issueKey, policyVersion: policy.version, sources: inputs
+      issueKey: facts.issueKey, policyVersion: policy.version, sources: inputs,
+      ...(policy.instructionsText ? { instructions: policy.instructionsText } : {})
     })));
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error("model timeout")), deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);
