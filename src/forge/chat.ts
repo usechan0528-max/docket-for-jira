@@ -1,0 +1,187 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import {
+  deliverScheduled, forwardMessage, pinMessage, readMessages, sendMessage,
+  type MessengerCommand, type MessengerContext, type Room
+} from "../domain/messenger.js";
+import { type RevisionStore, type Scope } from "./storage.js";
+
+type Actor = { installationId: string; accountId: string };
+type Reference = Parameters<MessengerContext["canRead"]>[1];
+
+/** A short-lived server snapshot. current() must invalidate stale grants, including on CAS retries. */
+export interface RoomGrant {
+  scope: Exclude<Scope, { area: "execution" }>;
+  room: Omit<Room, "messages">;
+  scopeKey: string;
+  title: string;
+  canSend: boolean;
+  canPin: boolean;
+  allowedCommands: readonly MessengerCommand[];
+  references: (Reference & { label: string })[];
+  forwardTargets?: { id: string; label: string; recipients: { id: string; name: string }[] }[];
+  canRead: MessengerContext["canRead"];
+  current: () => boolean;
+}
+
+export type RoomProvider = (actor: Actor, roomId: string) => Promise<RoomGrant | null>;
+type Stored = { messages: Room["messages"]; requests: string[] };
+type Result = { ok: true; intent?: MessengerCommand } | { ok: false; code: "NOT_AVAILABLE" };
+const denied = { ok: false, code: "NOT_AVAILABLE" } as const;
+const id = z.string().min(1).max(255);
+const request = z.strictObject({
+  roomId: id, scopeKey: id, requestId: id,
+  action: z.discriminatedUnion("type", [
+    z.strictObject({ type: z.literal("send"), message: z.unknown() }),
+    z.strictObject({ type: z.literal("pin"), messageId: id, pinned: z.boolean() }),
+    z.strictObject({ type: z.literal("save-skill"), messageId: id }),
+    z.strictObject({ type: z.literal("forward"), messageId: id, destinationId: id,
+      recipients: z.array(id).min(1), excerpt: z.string().min(1).max(12000) })
+  ])
+});
+
+function resource(grant: RoomGrant) {
+  const { teamId, kind, id } = grant.room;
+  return JSON.stringify(["messenger", teamId, kind, id]);
+}
+
+function context(actor: Actor, grant: RoomGrant, messageId: string, now: number): MessengerContext {
+  return {
+    actorId: actor.accountId, installationId: actor.installationId, roomIds: [grant.room.id],
+    allowedCommands: grant.allowedCommands, messageId, now, canRead: grant.canRead
+  };
+}
+
+export class ChatStore {
+  constructor(private readonly store: RevisionStore, private readonly provider?: RoomProvider) {}
+
+  private async grant(actor: Actor, roomId: string) {
+    if (!actor.installationId || !actor.accountId || !id.safeParse(roomId).success) return null;
+    const grant = await this.provider?.(actor, roomId);
+    if (!grant?.current()) return null;
+    const { room, scope } = grant;
+    if (room.id !== roomId || scope.installationId !== actor.installationId ||
+        room.installationId !== actor.installationId || !room.teamId ||
+        (scope.area === "personal" && scope.ownerId !== actor.accountId) ||
+        !room.members.some(m => m.id === actor.accountId && m.kind === "human")) return null;
+    if (room.kind === "dm" && (room.members.length !== 2 ||
+        room.members.filter(m => m.kind === "agent").length !== 1)) return null;
+    return grant;
+  }
+
+  private async load(grant: RoomGrant): Promise<Room> {
+    const data = await this.store.read<Stored>(grant.scope, resource(grant));
+    return { ...grant.room, messages: data?.value.messages ?? [] };
+  }
+
+  async getRoom(actor: Actor, roomId: string) {
+    try {
+      const grant = await this.grant(actor, roomId);
+      if (!grant) return null;
+      const room = await this.load(grant);
+      if (!grant.current()) return null;
+      const references = grant.references.filter(ref => grant.canRead(actor.accountId, ref))
+        .map(({ id, label, kind }) => ({ id, label, kind }));
+      const messages = readMessages(room, context(actor, grant, "", Date.now())).map(m => {
+        const sender = room.members.find(user => user.id === m.sender);
+        return {
+          id: m.id, text: m.text, pinned: m.pinned, parentId: m.threadId,
+          author: sender?.name ?? "Former member", ai: sender?.kind === "agent",
+          level: m.threadId ? "Detailed" as const : "Progress" as const,
+          references: m.refs.flatMap(ref => references.filter(r => r.id === ref.id && r.kind === ref.kind).map(r => r.label))
+        };
+      });
+      return {
+        id: room.id, scopeKey: grant.scopeKey, title: grant.title, kind: room.kind,
+        messages, canSend: grant.canSend, canPin: grant.canPin, commands: grant.allowedCommands,
+        mentions: [...room.members.map(m => m.name), ...Object.keys(room.groups), "everyone",
+          ...(room.leaderId ? ["leader"] : [])].map(name => "@" + name),
+        references, forwardTargets: grant.forwardTargets
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Server clock only. Publish app-local messages, never invoke commands or tools. */
+  async deliverDue(actor: Actor, roomId: string, now = Date.now()): Promise<number | null> {
+    if (!Number.isSafeInteger(now) || now < 0) return null;
+    const unchanged = Symbol("no delivery");
+    try {
+      const grant = await this.grant(actor, roomId);
+      if (!grant?.canSend) return null;
+      return await this.store.transition<Stored, number>(grant.scope, resource(grant),
+        { messages: [], requests: [] }, state => {
+          if (!grant.current() || !grant.canSend) throw Error("NOT_AVAILABLE");
+          let room: Room = { ...grant.room, messages: state.messages };
+          let count = 0;
+          for (const item of state.messages) {
+            if (item.sender !== actor.accountId || !item.sendAt || item.sendAt > now) continue;
+            const next = deliverScheduled(room, context(actor, grant, item.id, now), item.id);
+            if (next !== room) count++;
+            room = next;
+          }
+          // Abort the reducer before writing an empty row or incrementing a version on a no-op.
+          if (!count) throw unchanged;
+          if (!grant.current()) throw Error("NOT_AVAILABLE");
+          return { state: { ...state, messages: room.messages }, result: count };
+        });
+    } catch (error) {
+      return error === unchanged ? 0 : null;
+    }
+  }
+
+  async apply(actor: Actor, input: unknown): Promise<Result> {
+    const parsed = request.safeParse(input);
+    if (!parsed.success) return denied;
+    const { roomId, scopeKey, requestId, action } = parsed.data;
+    try {
+      const source = await this.grant(actor, roomId);
+      if (!source || source.scopeKey !== scopeKey) return denied;
+      const target = action.type === "forward" ? await this.grant(actor, action.destinationId) : source;
+      if (!target || (action.type === "pin" ? !source.canPin : !source.canSend || !target.canSend)) return denied;
+      const original = action.type === "forward" ? await this.load(source) : null;
+      const key = createHash("sha256").update(JSON.stringify([actor.accountId, requestId])).digest("hex");
+      const ctx = context(actor, target, key, Date.now());
+      return await this.store.transition<Stored, Result>(target.scope, resource(target),
+        { messages: [], requests: [] }, state => {
+          if (!source.current() || !target.current() || state.requests.includes(key)) throw Error("NOT_AVAILABLE");
+          const room = { ...target.room, messages: state.messages };
+          let next = room;
+          let intent: MessengerCommand | undefined;
+          switch (action.type) {
+            case "send": {
+              next = sendMessage(room, ctx, action.message);
+              const sent = next.messages.at(-1);
+              if (sent && !sent.sendAt) intent = sent.command;
+              break;
+            }
+            case "pin":
+              next = pinMessage(room, ctx, action.messageId, action.pinned);
+              break;
+            case "save-skill":
+              if (!source.allowedCommands.includes("/skill") ||
+                  !readMessages(room, ctx).some(m => m.id === action.messageId)) throw Error("NOT_AVAILABLE");
+              intent = "/skill";
+              break;
+            case "forward": {
+              const { type, ...confirmation } = action;
+              if (!original || original.id === room.id) throw Error("NOT_AVAILABLE");
+              next = forwardMessage(original, room, {
+                ...ctx, roomIds: [original.id, room.id],
+                canRead: (user, ref) => source.canRead(actor.accountId, ref) && target.canRead(user, ref)
+              }, confirmation);
+              break;
+            }
+          }
+          if (next === room && action.type !== "save-skill") throw Error("NOT_AVAILABLE");
+          return {
+            state: { messages: next.messages, requests: [...state.requests, key] },
+            result: intent ? { ok: true, intent } : { ok: true }
+          };
+        });
+    } catch {
+      return denied;
+    }
+  }
+}

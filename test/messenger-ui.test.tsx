@@ -1,0 +1,50 @@
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, test, vi } from "vitest";
+import { Messenger, type RoomView, composeMessage, visibleMessages, roomKey } from "../ui/messenger/Messenger";
+
+const room: RoomView = {
+  id: "r", title: "Release", scopeKey: "viewer-v1", kind: "team",
+  mentions: ["@QA", "@leader", "@everyone"], commands: ["/task", "/help"],
+  canSend: true, references: [{ id: "a", label: "Notes", kind: "attachment" }],
+  messages: [
+    { id: "1", author: "QA", ai: true, level: "Summary", text: "Conclusion" },
+    { id: "2", author: "Lee", ai: false, level: "Progress", text: "Reviewing" },
+    { id: "3", author: "QA", ai: true, level: "Detailed", text: "Evidence", parentId: "1" },
+    { id: "4", author: "Lee", ai: false, level: "Detailed", text: "Detail" }
+  ]
+};
+function render(active: RoomView | null, scopeKey = "viewer-v1") {
+  return renderToStaticMarkup(<Messenger scopeKey={scopeKey} room={active} rooms={[room]}
+    onRoom={vi.fn()} onAction={vi.fn()} />);
+}
+
+test("stale rooms, revoked access and cross-scope lists are cleared", () => {
+  expect(render(room, "viewer-v2")).not.toMatch(/Conclusion|Reviewing|Release|Notes/);
+  expect(render(null)).not.toContain("Conclusion");
+  expect(roomKey(room)).not.toEqual(roomKey({ ...room, id: "other" }));
+  expect(roomKey(room)).not.toEqual(roomKey({ ...room, scopeKey: "viewer-v2" }));
+});
+
+test("progress shows summary and status, with thread content separate", () => {
+  const markup = render(room);
+  expect(markup).toContain("Conclusion");
+  expect(markup).toContain("Reviewing");
+  expect(markup).not.toContain("Evidence");
+  expect(markup).toContain("@QA");
+  expect(markup).toContain("/task");
+  expect(markup).not.toContain("/meeting");
+  expect(visibleMessages(room, "Summary", "")).toHaveLength(1);
+  expect(visibleMessages(room, "Detailed", "detail").map(m => m.id)).toEqual(["4"]);
+  expect(render({ ...room, canSend: false })).not.toContain("<textarea");
+});
+
+test("disabled commands, unauthorized references and past dates fail closed", () => {
+  expect(composeMessage(room, { text: "/approval" })).toBeNull();
+  expect(composeMessage(room, { text: "/unknown" })).toBeNull();
+  expect(composeMessage(room, { text: "Hi", reference: "stale" })).toBeNull();
+  expect(composeMessage(room, { text: "Hi", scheduledAt: "2001-01-01" })).toBeNull();
+  expect(composeMessage(room, { text: "Hi", parentId: "gone" })).toBeNull();
+  expect(composeMessage(room, { text: " /task check ", reference: "a" }))
+    .toMatchObject({ text: "/task check", refs: [{ kind: "attachment", id: "a" }] });
+});
