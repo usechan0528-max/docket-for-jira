@@ -140,7 +140,9 @@ export function createPrivateTasks(deps: PrivateTaskDeps) {
     if (stop) await runs.stopTask(scope, taskId, stop);
   }
 
-  async function createTaskWith(ctx: CallerContext, payload: unknown, input: CreateTaskInput | null): Promise<Result<TaskView>> {
+  async function createTaskWith(
+    ctx: CallerContext, payload: unknown, input: CreateTaskInput | null, seed?: { links?: PersonalTask["links"] }
+  ): Promise<Result<TaskView>> {
     const scope = personalScope(ctx);
     const requestId = (payload as { requestId?: unknown } | null)?.requestId;
     if (!scope) return fail("NOT_AVAILABLE", requestId);
@@ -173,6 +175,7 @@ export function createPrivateTasks(deps: PrivateTaskDeps) {
     }
     const now = clock.now();
     const task = newTask({ id, installationId: scope.installationId, ownerId: scope.ownerId, now, access: await initialAccess(scope, now), input: fields });
+    if (seed?.links) task.links = JSON.parse(JSON.stringify(seed.links)) as PersonalTask["links"];
     const invariant = checkTaskInvariants(task);
     if (invariant) return fail("INVALID_INPUT", env.requestId, invariant);
     try {
@@ -404,5 +407,42 @@ export function createPrivateTasks(deps: PrivateTaskDeps) {
     }
   };
 
-  return { handlers, ai, internal: { readOwned, ownedTasks, readSettings, createTaskWith, commitTask } };
+  /**
+   * Server-side update with its own command ID (no client version). Idempotent: a command
+   * already in history returns the stored task. Retries only known version conflicts.
+   */
+  async function internalUpdate(
+    scope: PersonalScope, taskId: string, commandId: string, action: string, mutate: (task: PersonalTask) => PersonalTask | string
+  ): Promise<Revision<PersonalTask> | string> {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const rev = await readOwned(scope, taskId);
+      if (!rev || rev.value.status === "deleted") return "NOT_AVAILABLE";
+      if (rev.history.some(h => h.commandId === commandId)) return rev;
+      const next = mutate(JSON.parse(JSON.stringify(rev.value)) as PersonalTask);
+      if (typeof next === "string") return next;
+      next.updatedAt = clock.now();
+      try {
+        return await store.commit<PersonalTask>(scope, taskResource(taskId), rev.version, {
+          commandId, actor: scope.ownerId, action, signature: digest({ action, commandId }), at: clock.now(), value: next
+        });
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== "VERSION_CONFLICT") return "WRITE_UNKNOWN";
+      }
+    }
+    return "VERSION_CONFLICT";
+  }
+
+  /** Server-internal hooks for later steps (jira-conversion). */
+  const system = {
+    /** Records the Jira issue created from a task so the two are merged and counted once. */
+    async linkConvertedIssue(scope: PersonalScope, taskId: string, issueId: string): Promise<boolean> {
+      const result = await internalUpdate(scope, taskId, `convert-link:${issueId}`, "task.convertLink", task => {
+        if (task.jiraIssueId && task.jiraIssueId !== issueId) return "ALREADY_LINKED";
+        return { ...task, jiraIssueId: issueId };
+      });
+      return typeof result !== "string";
+    }
+  };
+
+  return { handlers, ai, system, internal: { readOwned, ownedTasks, readSettings, createTaskWith, internalUpdate } };
 }

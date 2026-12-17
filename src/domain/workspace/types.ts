@@ -194,6 +194,40 @@ export interface DerivedRecord {
   invalidated?: boolean;
 }
 
+export interface SmartList {
+  id: string;
+  name: string;
+  /** TaskFilters (see views.ts); validated on save. */
+  filters: Record<string, string[]>;
+}
+
+/** Owner-only My Tasks preferences. Never shared with teams. */
+export interface MyWorkPreferences {
+  lastView: "list" | "board" | "calendar" | "timeline";
+  sort: "recommended" | "manual";
+  manualOrder: string[];
+  excludedProjectIds: string[];
+  projectImportance: Record<string, number>;
+  capacityMinutes: number;
+  smartLists: SmartList[];
+  /** My Day plan; only valid on its own date in the owner's time zone. */
+  myDay: { date: IsoDate; itemIds: string[] } | null;
+}
+
 export interface WorkspaceSettings {
   defaultTeamId: string | null;
+  preferences?: MyWorkPreferences;
+}
+
+export type CandidateStatus = "pending" | "accepted" | "merged" | "ignored";
+
+/** Personal work item proposed by AI with evidence. Not confirmed until the owner accepts or merges it. */
+export interface TaskCandidate {
+  id: string;
+  title: string;
+  evidence: Array<{ issueId: string; projectId?: string; requestId?: string; quote: string }>;
+  suggestedDueDate?: IsoDate;
+  status: CandidateStatus;
+  taskId?: string;
+  proposedAt: Instant;
 }
