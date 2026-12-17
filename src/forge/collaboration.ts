@@ -1,3 +1,4 @@
+import type {ApprovalHandlers} from '../domain/approvals/index.js';
 import { createHash } from 'node:crypto';
 import { RevisionStore, scopeKey, type Scope } from './storage.js';
 import { delegateTask, advanceDelegation, type DelegationState, type DelegationEvent,
@@ -196,6 +197,33 @@ export class CollaborationService {
     if (item.plan.action==='report-draft' && !current.allowDraft) throw Error('HELD');
     const parentTaskId=workflow.type==='delegate' ? workflow.value.parentTaskId : undefined;
     return {plan:item.plan,version,type:workflow.type,stopEpoch:current.stopEpoch,parentTaskId};
+  }
+
+  /** Only request permission to share the specific proposal. Never approve or publish it here. */
+  async requestProposalReview(inbox:Pick<ApprovalHandlers,'create'>,version:number,index:number) {
+    const grant=this.refresh();
+    const {scope,actor}=grant;
+    const {resource,binding}=identity(grant);
+    if (scope.area!=='project' || !Number.isSafeInteger(index) || index<0) throw Error('NOT_AVAILABLE');
+    const state=(await this.store.read<RecordState>(scope,resource))?.value;
+    if (!state || state.binding!==binding || version!==state.version || state.workflow.type!=='meeting')
+      throw Error('NOT_AVAILABLE');
+    const meeting=state.workflow.value;
+    const proposal=meeting.minutes?.pendingApproval[index];
+    const current=this.refresh();
+    recheck(state,current);
+    if (meeting.status!=='closed' || !proposal || proposal.due<=current.now ||
+        !current.permitted(proposal.owner,[proposal.ref])) throw Error('NOT_AVAILABLE');
+    const key=hash([binding,version,index,proposal,meeting.reportTo]);
+    const result=await inbox.create({installationId:scope.installationId,accountId:actor,agentId:proposal.owner},{
+      action:'share',target:{projectId:scope.projectId},visibility:'team',risk:'medium',
+      reason:'Review the proposed meeting action before sharing it with the team.',
+      before:{},after:{proposalDigest:key,due:proposal.due,owner:proposal.owner},
+      links:{taskId:meeting.taskId,conversationId:meeting.reportTo},idempotencyKey:key
+    });
+    recheck(state,this.refresh());
+    if (!result.ok) throw Error(result.code);
+    return {id:result.value.id,status:result.value.status};
   }
 
   async snapshot() {
