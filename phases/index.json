@@ -11,6 +11,10 @@
     {
       "dir": "03-experience",
       "status": "pending"
+    },
+    {
+      "dir": "04-activity",
+      "status": "pending"
     }
   ]
 }

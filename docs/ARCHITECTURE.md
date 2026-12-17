@@ -1,5 +1,5 @@
 # Docket for Jira 구조
-[PRD](PRD.md), [기능 명세](FUNCTIONAL_SPEC.md)와 [인수 기준 A01–A20](ACCEPTANCE.md)을 구현 기준으로 사용한다. [초기 기획안](../PRODUCT_PLAN.md) §3은 원본 자산의 참고 경로다. 이 저장소는 별도 배포 단위다. 다른 체크아웃 경로에 런타임 의존성을 두지 않는다.
+[PRD](PRD.md), [기능 명세](FUNCTIONAL_SPEC.md)와 [인수 기준 A01–A25](ACCEPTANCE.md)을 구현 기준으로 사용한다. [초기 기획안](../PRODUCT_PLAN.md) §3은 원본 자산의 참고 경로다. 이 저장소는 별도 배포 단위다. 다른 체크아웃 경로에 런타임 의존성을 두지 않는다.
 
 - src/contracts.ts는 초안 계약이다. src/domain은 원문 정규화 이후 요청별 이행 판정과 응답자별 집계를 순수 함수로 제공한다.
 - src/forge에서 현재 사용자 권한으로 원문을 읽고 모델의 근거 ID·작성자·버전을 검증한다. 설치·사용자·프로젝트·이슈별 저장과 게시 작업을 분리한다.

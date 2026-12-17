@@ -18,7 +18,7 @@ setup:skills는 저장소의 디자인·보안 스킬을 Codex 프로젝트 경�
 
 ## Codex와 Claude Code 협업
 
-1. [공통 규칙](AGENTS.md)과 [단계 계획](phases/01-domain/index.json)을 확인한다. 먼저 01-domain, 다음 02-forge, 마지막 03-experience 순서다.
+1. [공통 규칙](AGENTS.md)과 [단계 계획](phases/01-domain/index.json)을 확인한다. 먼저 01-domain, 다음 02-forge, 03-experience 순서로 진행한다. 공유 요청과 권한 계약을 갖춘 뒤 P1 기능인 [04-activity](phases/04-activity/index.json)를 진행한다.
 2. 구현자는 한 번에 아래 명령 중 하나만 실행한다. 실행기는 해당 단계 묶음의 남은 작업을 순서대로 수행하고 codex/브랜치에 커밋한다. 기본으로 원격에 푸시하지 않는다.
 3. 상대 도구는 [리뷰 기준](.claude/commands/review.md)으로 변경을 검토한다. 교대할 때 브랜치, 커밋, 마지막 통과 명령, 미해결 사항을 남긴다. 판단이 다르면 테스트와 기획안의 인수 조건을 기준으로 조정한다.
 

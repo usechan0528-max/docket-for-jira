@@ -1,0 +1,8 @@
+{
+  "project": "Docket for Jira",
+  "phase": "04-activity",
+  "steps": [
+    { "step": 0, "name": "activity-history", "status": "pending" },
+    { "step": 1, "name": "activity-view", "status": "pending" }
+  ]
+}
