@@ -435,10 +435,16 @@ export function createPrivateTasks(deps: PrivateTaskDeps) {
   /** Server-internal hooks for later steps (jira-conversion). */
   const system = {
     /** Records the Jira issue created from a task so the two are merged and counted once. */
-    async linkConvertedIssue(scope: PersonalScope, taskId: string, issueId: string): Promise<boolean> {
+    async linkConvertedIssue(
+      scope: PersonalScope, taskId: string, issueId: string, meta?: { issueKey?: string; conversionId?: string }
+    ): Promise<boolean> {
       const result = await internalUpdate(scope, taskId, `convert-link:${issueId}`, "task.convertLink", task => {
         if (task.jiraIssueId && task.jiraIssueId !== issueId) return "ALREADY_LINKED";
-        return { ...task, jiraIssueId: issueId };
+        return {
+          ...task, jiraIssueId: issueId,
+          ...(meta?.issueKey ? { jiraIssueKey: meta.issueKey } : {}),
+          ...(meta?.conversionId ? { jiraConversionId: meta.conversionId } : {})
+        };
       });
       return typeof result !== "string";
     }
