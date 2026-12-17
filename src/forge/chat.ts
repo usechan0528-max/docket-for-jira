@@ -14,6 +14,7 @@ export interface RoomGrant {
   scope: Exclude<Scope, { area: "execution" }>;
   room: Omit<Room, "messages">;
   scopeKey: string;
+  guard?: {resource:string;version:number};
   title: string;
   canSend: boolean;
   canPin: boolean;
@@ -125,7 +126,7 @@ export class ChatStore {
           if (!count) throw unchanged;
           if (!grant.current()) throw Error("NOT_AVAILABLE");
           return { state: { ...state, messages: room.messages }, result: count };
-        });
+        },grant.guard);
     } catch (error) {
       return error === unchanged ? 0 : null;
     }
@@ -179,7 +180,7 @@ export class ChatStore {
             state: { messages: next.messages, requests: [...state.requests, key] },
             result: intent ? { ok: true, intent } : { ok: true }
           };
-        });
+        },target.guard);
     } catch {
       return denied;
     }

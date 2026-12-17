@@ -97,9 +97,15 @@ test("published deployment rooms cross the bridge only in their current scope",a
   const {channelSnapshot, publishRooms}=await import("../src/forge/channels");
   const db=new DatabaseSync(":memory:");
   db.exec("CREATE TABLE docket_state (record_key TEXT PRIMARY KEY, version INTEGER, body TEXT)");
+  let beforeWrite:(()=>Promise<unknown>)|undefined;
   const store=new RevisionStore({
     read:async (sql,args)=>db.prepare(sql).get(...args) as any,
-    write:async (sql,args)=>Number(db.prepare(sql).run(...args).changes)
+    write:async (sql,args)=>{
+      const hook=beforeWrite;
+      beforeWrite=undefined;
+      await hook?.();
+      return Number(db.prepare(sql).run(...args).changes);
+    }
   });
   const scope={installationId:"i",area:"personal",ownerId:"me"} as const;
   const room=snapshot();
@@ -113,8 +119,15 @@ test("published deployment rooms cross the bridge only in their current scope",a
   const send={scopeKey:current!.scopeKey,roomId:"r",requestId:"send",action:{type:"send",message:{text:"@Quinn review"}}};
   expect((await current!.apply(send)).ok).toBe(true);
   expect((await channelSnapshot(store,scope,actor,access))?.rooms[0]?.messages).toHaveLength(1);
-  await publishRooms(store,scope,actor.accountId,1,[]);
+  beforeWrite=()=>publishRooms(store,scope,actor.accountId,1,[]);
+  expect((await current!.apply({...send,requestId:"during-revoke"})).ok).toBe(false);
   expect((await current!.apply({...send,requestId:"post-revoke"})).ok).toBe(false);
+  expect((await channelSnapshot(store,scope,actor,access))?.rooms).toEqual([]);
+  await publishRooms(store,scope,actor.accountId,2,[room,{...room,id:'r2'}]);
+  const restored=await channelSnapshot(store,scope,actor,access);
+  expect(restored?.rooms[0]?.messages).toHaveLength(1);
+  beforeWrite=()=>publishRooms(store,scope,actor.accountId,3,[]);
+  expect((await restored!.apply({...send,scopeKey:restored!.scopeKey,roomId:"r2"})).ok).toBe(false);
   expect((await channelSnapshot(store,scope,actor,access))?.rooms).toEqual([]);
   db.close();
 });

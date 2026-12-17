@@ -41,15 +41,19 @@ export async function channelSnapshot(store:RevisionStore,scope:ChannelScope,act
   const published=record?.value.rooms ?? [];
   const provider=createRoomProvider(async (_,roomId)=>{
     const entry=published.find(r=>r.id===roomId);
-    if (!entry || !entry.humans.some(h=>h.id===actor.accountId)) return null;
+    const member=entry?.humans.find(h=>h.id===actor.accountId);
+    if (!entry || !member) return null;
     // External references and effectful commands require live ACL/command providers.
-    return {...entry,accountId:actor.accountId,projectId:scope.area==="project"?scope.projectId:undefined,
+    return {...entry,
+      canSend:entry.canSend && (member.canSend ?? scope.area==="personal"),
+      canPin:entry.canPin && (member.canPin ?? scope.area==="personal"),
+      accountId:actor.accountId,projectId:scope.area==="project"?scope.projectId:undefined,
       accessVersion:revision,allowedCommands:["/help"],references:[],canRead:()=>false,current:()=>true};
   });
   const grants=new Map<string,RoomGrant>();
   for (const {id} of published) {
     const grant=await provider(actor,id);
-    if (grant) grants.set(id,{...grant,scopeKey});
+    if (grant) grants.set(id,{...grant,scopeKey,guard:{resource,version:revision}});
   }
   const chat=new ChatStore(store,async (_,id)=>{
     const grant=grants.get(id);
