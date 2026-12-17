@@ -20,6 +20,19 @@ try {
     project: async () => ({ ...project, canManage: admin }),
     issue: async () => ({ ...issue, projectId: project.id })
   }));
+  let release = {team:{teamId:null,name:"Release Review Team",reportFormat:"brief",version:null},messages:[]};
+  await page.exposeFunction("release", payload => {
+    if (payload.action==="save") {
+      assert.equal(payload.name,"Release Review Team");
+      assert.equal(payload.expectedVersion,null);
+      release.team={...release.team,teamId:"private-team",version:1};
+    }
+    if (payload.action==="send") {
+      assert.equal(payload.teamId,"private-team");
+      release.messages.push({id:"msg",text:payload.text,sender:"user"});
+    }
+    return {body:{ok:true,data:release}};
+  });
   let rooms = null;
   const messages = [];
   await page.exposeFunction("chat", (operation, payload) => {
@@ -41,6 +54,7 @@ try {
         if (name === "invoke" && args.functionKey.startsWith("messenger.")) {
           return window.chat(args.functionKey, args.payload);
         }
+        if (name === "invoke" && args.functionKey === "release.room") return window.release(args.payload);
         if (name === "invoke" && args.functionKey === "resolveSurface") return window.lookup(args.payload);
       }
     };
@@ -62,6 +76,12 @@ try {
     document.documentElement.scrollWidth <= window.innerWidth));
   await open();
   await heading("Project AI Team");
+  await button("Private release team").click();
+  await button("Create team").click();
+  await page.getByLabel("Private team message").fill("Review this release");
+  await button("Send message").click();
+  await page.getByText("Review this release",{exact:true}).first().waitFor();
+  await button("Back to project").click();
   await button("Open Messenger").click();
   await page.getByText("No conversations available").waitFor();
   await button("Back to project").click();

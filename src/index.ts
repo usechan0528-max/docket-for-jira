@@ -1,5 +1,7 @@
 import api, { route } from "@forge/api";
 import Resolver from "@forge/resolver";
+import { releaseRoom } from "./forge/release-bridge";
+import { releaseJira } from "./forge/release-jira";
 import { channelSnapshot } from "./forge/channels";
 import { revisions } from "./forge/database";
 import { parseIdentity } from "./domain/access";
@@ -34,6 +36,15 @@ function entryPoint(moduleKey: string) {
     parseIdentity(context) ? resolveSurface({ ...context, moduleKey }, payload, jira)
       : { status: "unavailable" }
   );
+  if (moduleKey === "docket-project") {
+    resolver.define("release.room", async ({context,payload}) => {
+      const identity=parseIdentity(context);
+      const projectId=(context.extension as {project?:{id?:string}}|undefined)?.project?.id;
+      if (!identity || typeof projectId!=="string" || !/^\d+$/.test(projectId)) return {ok:false};
+      const actor={accountId:identity.accountId,installationId:identity.installationId,projectId};
+      return releaseRoom(revisions,actor,releaseJira({...actor,policy:async()=>null}),payload);
+    });
+  }
   if (moduleKey === "docket-global" || moduleKey === "docket-project") {
     const snapshot = async (context: Record<string, unknown>) => {
       const actor = parseIdentity(context);

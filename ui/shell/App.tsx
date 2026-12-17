@@ -3,6 +3,7 @@ import { AccessError, AiBadge, DetailPanel, ItemList, StatusNote, WorkspaceShell
 import type { SurfaceState } from "../../src/surface-contract";
 import "./styles.css";
 
+const ReleaseRoom = React.lazy(async () => ({default:(await import("../messenger/ReleaseRoom")).ReleaseRoom}));
 const ConnectedMessenger = React.lazy(() => import("../messenger/ConnectedMessenger"));
 
 type Props = {
@@ -46,6 +47,7 @@ function IssueLookup({ onLookup }: Pick<Props, "onLookup">) {
 }
 
 export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) {
+  const [showRelease, setShowRelease] = useState(false);
   const [showMessenger, setShowMessenger] = useState(false);
   const [compact, setCompact] = useState(false);
   const density = compact ? "compact" : "comfortable";
@@ -65,6 +67,15 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
 
   const { surface, projectKey, issueKey, canManage } = state;
   const supportsMessenger = surface === "project" || surface === "global";
+  if (surface === "project" && showRelease) {
+    return <WorkspaceShell density={density}>
+      <button type="button" onClick={() => {setShowRelease(false); onRetry();}}>Back to project</button>
+      <span className="docket-scope">Personal · {projectKey}</span>
+      <React.Suspense fallback={<p role="status">Opening release team…</p>}>
+        <ReleaseRoom />
+      </React.Suspense>
+    </WorkspaceShell>;
+  }
   if (supportsMessenger && showMessenger) {
     return (
       <main className="docket" data-density={density} style={{ maxWidth: "none" }}>
@@ -98,6 +109,8 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
           <button type="button" onClick={onSettings}>Agent Settings</button>}
       </header>
       <div className="docket-tools">
+        {surface === "project" &&
+          <button type="button" onClick={() => setShowRelease(true)}>Private release team</button>}
         {supportsMessenger &&
           <button type="button" onClick={() => setShowMessenger(true)}>Open Messenger</button>}
         <button type="button" aria-pressed={compact} onClick={() => setCompact(!compact)}>
