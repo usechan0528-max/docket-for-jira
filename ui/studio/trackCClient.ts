@@ -1,0 +1,102 @@
+import type { StoredDefinition, LeaderMode, LeaderPermissionPreset, AutonomyLevel } from "../../src/domain/library/types";
+import type { TeamDeployment } from "../../src/domain/deployments/types";
+import type { PlaygroundPreviewResult } from "../../src/domain/playground/types";
+import type { StoredSkillDefinition, SkillExecutionResult, SkillValidationResult } from "../../src/domain/skills/types";
+import type { StoredKnowledgeSource, RetrieveChunksResult } from "../../src/domain/knowledge/types";
+import type { LongTermMemoryEntry, MemoryProposal } from "../../src/domain/memory/types";
+import type { InsightsResult } from "../../src/domain/insights/index";
+import type { CoachingGoal, CoachingMode, CoachingPlanResult, CoachingFeedbackDecision, CoachExportFormat } from "../../src/domain/coach/index";
+import type { OverviewViewModel, WorkspacePreferences } from "../../src/domain/overview/index";
+
+/**
+ * Typed client contract connecting all 5 Track C live views to Track C's persistent Forge host
+ * (src/forge/track-c-host.ts) or a mock/in-memory bridge during local testing.
+ */
+export interface TrackCBridgeClient {
+  // Studio & Deployments
+  listDefinitions(scope: "personal" | "shared"): Promise<readonly StoredDefinition[]>;
+  saveDefinition(
+    scope: "personal" | "shared",
+    input: { kind: "agent" | "team"; name: string; roleOrTemplateId: string; goal: string; instructions?: string }
+  ): Promise<StoredDefinition>;
+  publishDefinition(
+    scope: "personal" | "shared",
+    definitionId: string,
+    expectedVersion: number
+  ): Promise<StoredDefinition>;
+  listDeployments(scope: "personal" | "shared"): Promise<readonly TeamDeployment[]>;
+  deployTeam(
+    scope: "personal" | "shared",
+    input: { teamDefinitionId: string; projectIds: readonly string[] }
+  ): Promise<TeamDeployment>;
+  updateLeadership(
+    scope: "personal" | "shared",
+    deploymentId: string,
+    expectedVersion: number,
+    patch: { leaderMode: LeaderMode; leaderPreset: LeaderPermissionPreset; autonomyLevel?: AutonomyLevel }
+  ): Promise<TeamDeployment>;
+  setAgentConsent(
+    scope: "personal" | "shared",
+    deploymentId: string,
+    agentId: string,
+    consented: boolean,
+    expectedVersion: number
+  ): Promise<TeamDeployment>;
+  revokeDeployment(
+    scope: "personal" | "shared",
+    deploymentId: string,
+    expectedVersion: number
+  ): Promise<TeamDeployment>;
+  previewDefinition(
+    scope: "personal" | "shared",
+    definitionId: string,
+    prompt: string
+  ): Promise<PlaygroundPreviewResult>;
+
+  // Skills
+  listSkills(): Promise<readonly StoredSkillDefinition[]>;
+  saveSkill(input: { name: string; kind: "Instruction" | "Action" | "Workflow"; steps: readonly { id: string; type: string; label: string }[] }): Promise<StoredSkillDefinition>;
+  publishSkill(skillId: string, expectedVersion: number): Promise<StoredSkillDefinition>;
+  validateSkill(definition: Record<string, unknown>): Promise<SkillValidationResult>;
+  runSkill(skillId: string, inputs: Record<string, unknown>): Promise<SkillExecutionResult>;
+  exportSkill(skillId: string, format: "json" | "markdown"): Promise<string>;
+  importSkill(format: "json" | "markdown", content: string): Promise<StoredSkillDefinition>;
+
+  // Knowledge & Memory
+  listKnowledge(scope: "personal" | "shared"): Promise<readonly StoredKnowledgeSource[]>;
+  connectKnowledge(
+    scope: "personal" | "shared",
+    input: { title: string; sourceType: string; referenceMode: "Live" | "Pinned"; content: string }
+  ): Promise<StoredKnowledgeSource>;
+  searchKnowledge(scope: "personal" | "shared", keywords: readonly string[]): Promise<RetrieveChunksResult>;
+  disconnectKnowledge(scope: "personal" | "shared", sourceId: string, revoke: boolean): Promise<void>;
+  listMemoryState(): Promise<{
+    readonly proposals: readonly MemoryProposal[];
+    readonly memories: readonly LongTermMemoryEntry[];
+  }>;
+  proposeMemory(agentId: string, text: string): Promise<MemoryProposal>;
+  decideMemory(
+    proposalId: string,
+    decision: "approve" | "reject",
+    memoryScope?: "project_only" | "agent_common",
+    projectId?: string
+  ): Promise<LongTermMemoryEntry | null>;
+  disableMemory(memoryId: string): Promise<void>;
+  deleteMemory(memoryId: string): Promise<void>;
+
+  // Work Insights & Work Coach
+  getInsightsAndCoach(): Promise<{
+    readonly consentActive: boolean;
+    readonly insights: InsightsResult;
+    readonly coachingPlan: CoachingPlanResult;
+    readonly goals: readonly CoachingGoal[];
+  }>;
+  setInsightsConsent(active: boolean): Promise<{ readonly active: boolean; readonly version: number }>;
+  setCoachingMode(mode: CoachingMode): Promise<CoachingPlanResult>;
+  recordCoachFeedback(suggestionId: string, decision: CoachingFeedbackDecision): Promise<void>;
+  exportCoachReport(format: CoachExportFormat): Promise<string>;
+
+  // Overview
+  getOverview(scope: "personal" | "shared"): Promise<OverviewViewModel>;
+  saveOverviewPreferences(prefs: Partial<WorkspacePreferences>): Promise<WorkspacePreferences>;
+}

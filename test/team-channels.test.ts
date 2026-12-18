@@ -104,3 +104,152 @@ test("misbound, inactive or malformed assignments fail before replacing the last
     expect(await publishTeamChannels(store, personal, me, 0, [a])).toBe(1);
   } finally { db.close(); }
 });
+
+import { vi } from "vitest";
+import { MESSENGER_COMMANDS } from "../src/domain/messenger";
+import { dispatchDue } from "../src/forge/scheduled";
+import { executionControl } from "../src/forge/execution";
+
+test("route every command through an authorized channel and keep forwarded text inert", async () => {
+  const { store, db } = setup();
+  try {
+    await publishTeamChannels(store, personal, me, 0, [assignment("first")]);
+    const view = (await channelSnapshot(store, personal, me, access))!;
+    const room = view.rooms[0]!;
+    expect(room.commands).toEqual(MESSENGER_COMMANDS);
+    const send = (text:string, threadId?:string) => view.apply({roomId:room.id,scopeKey:view.scopeKey,
+      requestId:text, action:{type:"send",message:{text,threadId}}});
+    for (const [text,page] of [["/skill","Skills"],["/remember","Knowledge"],["/approval","Approval Inbox"]]) {
+      expect(await send(text!)).toMatchObject({ok:true,page});
+    }
+    expect(await send("/help")).toMatchObject({ok:true,intent:"/help"});
+    expect(await send("/schedule missing date")).toMatchObject({ok:false});
+    expect(await send("/summary")).toMatchObject({ok:true,intent:"/summary"});
+    for (const text of ["/task Validate", "/assign @Quinn Validate", "/meeting Scope", "/report High Risk", "/review @Quinn Release"]) {
+      expect(await send(text)).toMatchObject({ok:true,workflow:{taskId:expect.any(String)}});
+    }
+    const latest=(await channelSnapshot(store,personal,me,access))!;
+    const id=latest.rooms[0]!.messages.find(m=>m.text.startsWith("/assign"))!.id;
+    expect(await send("/status",id)).toMatchObject({ok:true,workflow:{taskId:expect.any(String)}});
+    expect(await send("/stop",id)).toMatchObject({ok:true,workflow:{taskId:expect.any(String)}});
+    expect(await send("/stop bogus")).toMatchObject({ok:false});
+  } finally { db.close(); }
+});
+
+test("unattended delivery rechecks recipients, directory and stop epoch, never replays a command", async () => {
+  const {store,db}=setup();
+  const now=vi.spyOn(Date,"now").mockReturnValue(100);
+  try {
+    const admin={...me,canManageProject:true};
+    await publishTeamChannels(store,project,admin,0,[assignment("shared",true)]);
+    const view=(await channelSnapshot(store,project,me,access))!;
+    const schedule=(requestId:string,sendAt:number)=>view.apply({roomId:view.rooms[0]!.id,
+      scopeKey:view.scopeKey,requestId,action:{type:"send",message:{text:"/schedule "+requestId,sendAt}}});
+    expect(await schedule("later",150)).toMatchObject({ok:true});
+    expect(await view.apply({roomId:view.rooms[0]!.id,scopeKey:view.scopeKey,requestId:"literal",
+      action:{type:"send",message:{text:"/task @Quinn Review",sendAt:151}}})).toMatchObject({ok:true});
+    expect(await schedule("cancel",400000)).toMatchObject({ok:true});
+    const run=(allowed=true)=>dispatchDue(store,me.installationId,async subject=>allowed || subject.accountId!=="v");
+    now.mockReturnValue(200);
+    expect(await run(false)).toBe(0);
+    now.mockReturnValue(300201);
+    expect(await run()).toBe(2);
+    expect(await run()).toBe(0);
+    await executionControl(store,"install",access,{action:"stop",expectedEpoch:0});
+    now.mockReturnValue(400001);
+    expect(await run()).toBe(0);
+    await executionControl(store,"install",access,{action:"resume",expectedEpoch:1});
+    expect(await run()).toBe(0);
+    const messages=(await channelSnapshot(store,project,me,access))!.rooms[0]!.messages;
+    expect(messages.map(m=>m.text)).toEqual(["later","/task @Quinn Review"]);
+    expect(messages[1]?.command).toBeUndefined();
+  } finally { now.mockRestore(); db.close(); }
+});
+
+test("team pause fences both collaboration and scheduled publication across resume",async()=>{
+  const {store,db}=setup();
+  const now=vi.spyOn(Date,"now").mockReturnValue(100);
+  try {
+    await publishTeamChannels(store,personal,me,0,[assignment("first")]);
+    const view=(await channelSnapshot(store,personal,me,access))!;
+    const send=(text:string,sendAt?:number)=>view.apply({roomId:view.rooms[0]!.id,
+      scopeKey:view.scopeKey,requestId:text,action:{type:"send",message:{text,sendAt}}});
+    expect(await send("Delivery",150)).toMatchObject({ok:true});
+    const {ExecutionControlStore}=await import("../src/forge/execution");
+    const controls=new ExecutionControlStore(store,"install");
+    const initial=await controls.get("install");
+    const target={kind:"team" as const,teamId:"first"};
+    const key=JSON.stringify(["team","first"]);
+    const pause={target,state:"paused" as const,version:1,stoppedAt:120,changedAt:120,changedBy:"u"};
+    expect(await controls.put({...initial,revision:1,stopEpoch:1,scopes:{[key]:pause}},0)).toBe(true);
+    now.mockReturnValue(200);
+    expect(await send("Later",300)).toMatchObject({ok:false});
+    expect(await send("/task Blocked")).not.toHaveProperty("workflow");
+    expect(await controls.put({...initial,revision:2,stopEpoch:2,scopes:{[key]:{...pause,state:"active",version:2}}},1)).toBe(true);
+    expect(await dispatchDue(store,"install",access,access)).toBe(0);
+    expect((await channelSnapshot(store,personal,me,access))!.rooms[0]!.messages.map(m=>m.text)).not.toContain("Delivery");
+  } finally { now.mockRestore(); db.close(); }
+});
+
+test("server channel ports recheck source grants and dispatch only authorized work",async()=>{
+  const {store,db}=setup();
+  try {
+    await publishTeamChannels(store,personal,me,0,[assignment("first")]);
+    let allowed=true;
+    const queue:string[]=[];
+    const options={
+      access, sources:async()=>({
+        references:[{id:"source",kind:"attachment" as const,label:"Notes"}],
+        canRead:()=>allowed,current:()=>allowed
+      }),
+      runtime:async()=>({
+        publish:async (id:string)=>{queue.push(id);}, current:()=>true,budgetAvailable:()=>true,
+        authority:async (job:import("../src/domain/runs").Job)=>({
+          current:()=>true,authorized:true,approvalValid:true,inputVersion:job.inputVersion,maxCost:10,
+          limits:[{scope:"installation",period:"day" as const,cost:100},
+            {scope:"root:"+job.rootTaskId,period:"lifetime" as const,calls:4}],
+          execute:async()=>{throw Error("NOT_EXPECTED");}
+        })
+      })
+    };
+    let bindings=0;
+    const runtime=options.runtime;
+    options.runtime=async()=>{bindings++;return runtime();};
+    const view=(await channelSnapshot(store,personal,me,access,options))!;
+    const room=view.rooms[0]!;
+    expect(room.references[0]?.label).toBe("Notes");
+    const request={scopeKey:view.scopeKey,roomId:room.id,requestId:"test",
+      action:{type:"send",message:{text:"/task Review",refs:[{kind:"attachment",id:"source"}]}}};
+    expect(await view.apply(request)).toMatchObject({ok:true,workflow:{taskId:expect.any(String)}});
+    expect(queue).toHaveLength(1);
+    const refreshed=(await channelSnapshot(store,personal,me,access,options))!;
+    const messageId=refreshed.rooms[0]!.messages[0]!.id;
+    expect(await refreshed.apply({...request,requestId:"pause",action:{type:"workflow",event:{type:"pause"},messageId}}))
+      .toMatchObject({ok:true,workflow:{status:"paused"}});
+    expect(bindings).toBe(2);
+    expect(await view.apply(request)).toMatchObject({ok:false});
+    allowed=false;
+    expect(await view.apply({...request,requestId:"revoked"})).toMatchObject({ok:false});
+    expect((await channelSnapshot(store,personal,me,access))!.rooms[0]!.messages).toEqual([]);
+    expect(queue).toHaveLength(1);
+  } finally {db.close();}
+});
+
+test("a replayed pause cannot undo a subsequent explicit resume",async()=>{
+  const {store,db}=setup();
+  try {
+    await publishTeamChannels(store,personal,me,0,[assignment("first")]);
+    const view=(await channelSnapshot(store,personal,me,access))!;
+    const roomId=view.rooms[0]!.id;
+    const location={scopeKey:view.scopeKey,roomId};
+    await view.apply({...location,requestId:"a",action:{type:"send",message:{text:"/task Read"}}});
+    const next=(await channelSnapshot(store,personal,me,access))!;
+    const messageId=next.rooms[0]!.messages[0]!.id;
+    const act=(type:string)=>next.apply({...location,requestId:type,action:{type:"workflow",messageId,
+      event:type==="status" ? type : {type}}});
+    expect(await act("pause")).toMatchObject({ok:true,workflow:{status:"paused"}});
+    expect(await act("resume")).toMatchObject({ok:true});
+    await act("pause");
+    expect(await act("status")).not.toMatchObject({workflow:{status:"paused"}});
+  } finally {db.close();}
+});

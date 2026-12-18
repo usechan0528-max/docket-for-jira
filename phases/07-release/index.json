@@ -7,7 +7,7 @@
       "step": 0,
       "name": "ui-verification",
       "status": "pending",
-      "offline_summary": "Automated ADS/UI verification suite (test/ui-verification.test.tsx) and Playwright Chrome multi-viewport check (test/track-c-ui-browser.mjs across 1200/960/768/480/320px, light/dark, focus) pass. Awaiting full Track A/B integrated site and live T09 usability timing.",
+      "offline_summary": "Round 2 automated UI/UX verification expanded: four-entry-point & T09 usability evaluator (src/domain/verification/usabilityProtocol.ts), interactive connected UI tests (test/round2-connected-ui.test.tsx), and Playwright Chrome verification of TrackCWorkspace across 1200/960/768/480/320px, Light/Dark, Compact/Comfortable, keyboard Escape focus return, accessible chart table, and Korean verbatim quote preservation (test/round2-ui-browser.mjs). Awaiting Track A StudioRoutes.tsx integration and live Jira site + real-user T09 timing.",
       "requirements": [
         "P01",
         "P02",

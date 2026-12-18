@@ -1,6 +1,12 @@
 # Track A 통합 인계
 
-통합 브랜치는 `codex/track-a`다. 기준 빌드 `0e3ff4b`에는 B의 `5a52f02`와 C의 `07c89e7`이 포함된다. 01은 로컬 인수 기준으로 완료했다. 05는 네 작업 모두 구현·검증된 범위를 단계별 `offline_summary`에 남겼다. 실제 배치 및 사용자 흐름의 연결이 남아 있다.
+2차 작업 브랜치는 `codex/round-2-a`이며 기준은 `be51520`이다. `ba2f224`에서 SQL·실행·정산을, `3f0438c`에서 공용 셸·관리 제어·Messenger를 연결했다. 다른 트랙의 2차 변경은 병합하지 않았다.
+
+## 2차 검증 결과
+
+`npm run test:track-a`를 통과했다. 포함된 `npm run check`에서 Node 302개, Vitest 228개, Python 70개가 통과했다. Python의 anyio 플러그인에서 pytest 10 관련 폐기 예정 경고 1개가 발생했다. 로컬 Chrome에서 가짜 Bridge로 네 진입점·권한 변경·좁은 패널, Messenger 3열·예약·업무 상태·Skills 이동, Studio 계열 5개 너비·테마·키보드를 확인했다. 설치된 `@forge/manifest`의 전체 로컬 검증도 통과했다.
+
+`FORGE_DISABLE_ANALYTICS=1`을 해당 프로세스에서만 적용해 CLI를 점검했다. `forge whoami`와 `forge lint`는 모두 `NOT_LOGGED_IN`으로 종료했다. 앱 ID는 자리표시자이며 승인된 개발 사이트와 두 번째 환경은 확인되지 않았다. 배포·설치·실제 SQL·유료 추론·Jira 쓰기·외부 알림은 실행하지 않았다. 01의 완료 표시는 기존 로컬 기준이다. 05는 외부 연결을 기다리며 07/1은 C의 통합 화면 검수 이후에 진행한다.
 
 ## 재현
 
@@ -17,16 +23,24 @@ Node와 Python은 저장소 요구 버전을 사용한다. 로컬 Chrome이 설�
 
 ## 서버 연결 지점
 
-- `src/index.ts`에서 전역·프로젝트·설정·이슈 문맥을 분리한다. 브라우저가 계정이나 설치를 정하지 않는다. 공용 셸은 `ui/shell/App.tsx`다.
-- `src/forge/studio-host.ts`의 `studio.call`은 정의 목록·저장·버전 게시·모의 미리보기와 스킬 검증만 허용한다. 개인 Studio는 편집 가능하며 프로젝트 Studio는 목록 전용이다. Knowledge·Coach·Overview는 개인 미리보기다. 정의 이벤트 재생은 카탈로그 변경 시 마이그레이션이 필요하다.
-- C의 배치 담당 코드는 `publishTeamChannels`에 검증한 전체 목록을 전달한다. 설치 범위에서 재사용하지 않는 배치 ID, 사용자별 권한, 에이전트 동의 및 기대 버전이 필요하다. 철회 시에도 목록을 갱신한다. 현재 Studio 배포는 이 정보의 영속 원본이 없어 비활성화했다.
-- `messenger.rooms`와 `messenger.apply`는 배치된 채널만 다룬다. 도메인은 명령 13개를 구분한다. 현재 서버는 /help만 허용하고 외부 첨부·이슈 참조는 차단한다. 예약은 발신자가 예정 시각 이후 다시 열거나 새로 고칠 때 수신권을 재검사한다.
-- 개인 프리셋은 별도 `release.room`에서 생성·수정·대화한다. `ReleaseTeamStore`와 `releaseJira`를 연결했다. QA·PM 처리와 보고서 저장은 가짜 모델로 검증했다. 화면에서는 이슈를 지정한 검토 실행을 차단한다.
-- B의 프로젝트 분석에는 `createProjectRuntime`에 최신 사용자 권한, 실행 통제가 적용된 해석기와 공용 예산을 주입한다. 읽기 시 원문·상태·지침 버전을 재검사한다. 현재 재검증 가능한 최신 활동만 노출한다. 실시간 자동 분석과 프로젝트 설정 화면은 미연결이다.
-- `WorkspaceStore`는 개인 업무와 파생 자료를 저장한다. `WorkspaceDelegation`의 grant는 호출마다 최신 업무와 팀을 제공받아야 한다. `CollaborationDispatcher`는 선점·큐·결과 수집을 분리한다. 사용자 화면의 위임, 회의 진행 및 알림 발송 연결이 남았다. `requestProposalReview`는 제안 공유 승인 요청만 만든다. 승인 저장소는 `ApprovalStore`다.
-- `RunService`의 설치별 제어는 별도 관리 권한을 요구한다. `usageSnapshot`은 원래 영역을 매핑할 수 있는 관리자 집계만 허용한다. 모델별 토큰과 청구 확인액은 미측정이다. Guardian의 동기 예약 포트와 다중 인스턴스 정지 제어는 추가 통합이 필요하다.
-- 저장 단위당 750,000바이트를 초과하면 쓰기를 보류한다. 설치 실행 원장, 프로젝트 판정, 개인 릴리스 팀, 승인함과 채널 디렉터리에 분할·보존 전략이 필요하다. 선점과 큐 제출은 별도 작업이므로 결과 불명 시 원래 ID로 대조한다.
+| 인계 대상 | 사용 방법과 경계 |
+|---|---|
+| B 프로젝트 분석 | `src/forge/offline-model.ts`의 `publishModelGrant`에 검증한 프로젝트·계정·이슈, 원문 버전, 최초 업무, 정책·단가·범위별 한도를 전달한다. 호출 ID별 버전 0으로 등록하고 버전 1과 null로 철회한다. 정책·동의·승인·배치 변경 시 발급자가 철회해야 한다. `executionService`와 `docket-runs`는 현재 사용자로 원문을 재조회하며 권한을 입증하지 못하면 보류한다. |
+| B Safety Center | `src/forge/execution.ts`의 `ExecutionControlStore`를 권한 검증을 마친 서버에 주입한다. 전역 셸의 `execution.control`은 Jira ADMINISTER 권한과 예상 세대를 확인한다. `confirmBilling`은 서버의 검증된 영수증 로더만 받는다. `usageSnapshot`은 원래 영역을 확인한 관리자에게 토큰·추정액·확인액을 분리해 제공한다. |
+| C 배치·철회 | `src/forge/team-channels.ts`의 `publishTeamChannels(store, scope, actor, expectedVersion, assignments)`에 팀별 재사용하지 않는 assignmentId, 배치, 사용자별 권한과 에이전트별 동의를 담은 **전체 목록**을 전달한다. 빈 배열은 전체 철회다. 변경 시 반환 버전을 저장하고 실패하면 이전 동의를 유효하다고 간주하지 않는다. |
+| B 업무·승인 및 C 자료 | `src/forge/channels.ts`의 `ChannelPorts.sources`는 방별 참조 목록·수신자별 읽기 검사·최신 여부를 제공한다. 공급자가 없는 첨부·이슈·업무는 기본 차단한다. 업무 연동 시 `WorkspaceDelegation`의 최신 동의와 최초 업무 ID를 유지한다. 승인 조회와 결정에는 B의 승인 호스트가 필요하다. |
+| 협업 실행 | `ChannelPorts.runtime`은 서버가 actor와 원본 메시지 위치를 검증한 뒤 `WorkflowRuntime`을 반환한다. 발행자는 원본 위치와 intent ID를 연결하고 소비·수집 시 같은 위치로 `MessengerWorkflow.dispatch`를 호출한다. 새 작업도 최초 예산을 공유한다. 현재 루트에 유료 실행 권한은 주입하지 않았다. |
 
-## 출시 전 확인
+### Messenger 명령
 
-실제 Forge 앱 ID, 개발 사이트 설치, MySQL 호환 SQL 동시성, 오프라인 사용자 권한, 모델 구성·실비, 승인된 Jira 쓰기는 미검증이다. 실제 권한이 없는 백그라운드 작업은 대기한다. C의 통합 화면 검수가 끝난 뒤 동일 빌드에서 07 전체 회귀를 진행한다. 현재 자동 검사 결과로 A01–A37의 실사이트 통과를 판정하지 않는다.
+- `/task`, `/assign`, `/review`는 원본 메시지에서 업무를 만든다. 예시는 `/assign mode=partial strategy=sequential @QA Check release`다. `/meeting decision mode=moderated @QA Review risks`는 팀방에서 사용한다. `/report High Release risk`는 보고 정책을 적용한다. 서버 권한이 없으면 실행 계획 또는 보류 상태까지만 저장한다. 가짜 모델의 정산·의견 수집·보고 초안까지 시험했다.
+- 원본 스레드에서 `/status`, `/stop` 또는 상세 버튼을 사용한다. 중지한 회의는 일시 정지되고 업무와 보고는 취소된다. 재전송된 일시 정지가 재개를 되돌리지 않는지 확인했다. `/help`는 사용법, `/summary`는 현재 보이는 고정 메시지와 최근 세 건을 표시한다.
+- `/schedule`은 날짜와 시간이 필요하다. 예약한 다른 슬래시 명령은 일반 텍스트로만 전달한다. 5분 트리거가 한 번에 최대 10개 예약을 확인한다. 방 원본과 예약 색인은 별도 CAS다. 색인 실패 시 화면에서 재조회하도록 알린다. 24시간이 지난 색인 항목은 제거하며 원본은 방에 남는다. 발신자 재접속 시에도 동일한 배치·정지 세대와 수신권을 확인한다.
+- `/skill`과 Save as skill은 Skills로, `/remember`는 Knowledge로 이동한다. C의 실제 저장·동의 화면 연결 전에는 대화 원문을 자동 전달하지 않는다. `/approval`은 승인함의 미설정 상태를 표시한다. 실제 목록과 승인 처리는 B 인계 후 연결한다.
+
+## 검수와 남은 합류 조건
+
+- `be51520..3f0438c`의 Forge 진입점·SQL·백그라운드 권한·실행 원장·협업·공용 UI를 소스 검토했다. 제한 댓글 제외, 권한 회수 뒤 파생 자료 숨김, 중지와 늦은 응답 경합, 중복 전달, 위조된 결과 차단을 모의 시험했다. 모델 결과는 승인이나 게시 권한을 만들지 않는다.
+- 단일 SQL 행은 인코딩 후 750,000바이트, 압축 해제 후 6,000,000바이트로 제한한다. 초과하면 변경을 보류한다. 장기 보존·분할, 실제 Forge SQL의 자기 조인 갱신과 경합은 추가 검증 대상이다.
+- B의 프로젝트 화면·릴리스 검토·My Tasks·승인함·Guardian과 C의 배치·철회·Studio 호스트를 승인된 합류 시점에 루트 리졸버 및 셸에 연결한다. 첫 읽기 전용 통합 전에는 Guardian과 실제 쓰기를 활성화하지 않는다. 모델 모듈·단가와 실제 청구 원본이 필요하다.
+- 두 환경에서 T01–T08, C 화면 검수와 T09 이후 동일 빌드로 P01–P19 및 A01–A37을 점검한다. 현재 로컬 결과로 출시 통과를 판정하지 않는다.

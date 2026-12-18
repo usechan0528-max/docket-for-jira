@@ -46,8 +46,10 @@ try {
     if (operation === "messenger.apply") {
       messages.push(payload);
       if (!rooms) return { ok: false };
+      if (payload.action.type==="workflow") return {ok:true,workflow:{taskId:"T1",status:"paused",pending:[]}};
+      if (payload.action.message.text==="/skill") return {ok:true,intent:"/skill",page:"Skills"};
       rooms.rooms[0].messages.push({
-        id: payload.requestId, text: payload.action.message.text, level: "Progress",
+        command:payload.action.message.text.startsWith("/task")?"/task":undefined, id: payload.requestId, text: payload.action.message.text, level: "Progress",
         ai: false, author: "Sender"
       });
       return { ok: true };
@@ -154,7 +156,7 @@ try {
   await heading("My Workspace");
   rooms = { scopeKey: "current", rooms: [{
     scopeKey: "current", title: "My room", id: "team", messages: [],
-    canSend: true, kind: "team", references: [], mentions: [], commands: []
+    canSend: true, kind: "team", references: [], mentions: [], commands: ["/task","/skill"]
   }] };
   await button("Open Messenger").click();
   await heading("My room");
@@ -166,6 +168,17 @@ try {
   assert.equal(messages[0].roomId, "team");
   assert.equal(messages[0].scopeKey, "current");
   assert.ok(messages[0].requestId);
+  await draft.fill("/task Check release");
+  await button("Send").click();
+  await page.getByRole("listitem").filter({hasText:"/task Check release"}).getByRole("button",{name:"View thread"}).click();
+  await button("Check status").click();
+  await page.getByText(/T1.*paused/).waitFor();
+  await draft.fill("/skill");
+  await button("Send").click();
+  await button("Validate skill").waitFor();
+  await button("Back to workspace").click();
+  await button("Open Messenger").click();
+  await heading("My room");
   rooms = null;
   await draft.fill("Hidden text");
   await button("Send").click();

@@ -1,0 +1,116 @@
+import React, { useEffect, useState } from "react";
+import type { InsightsResult } from "../../src/domain/insights/index";
+import {
+  COACHING_MODES,
+  planCoaching,
+  type CoachingGoal,
+  type CoachingMode,
+  type CoachingPlanResult
+} from "../../src/domain/coach/index";
+import { AccessError, StatusNote, type Density } from "../components/Workspace";
+import { CoachView } from "./CoachView";
+import type { TrackCBridgeClient } from "../studio/trackCClient";
+
+export interface ConnectedCoachProps {
+  readonly density: Density;
+  readonly client: TrackCBridgeClient;
+  readonly initialState?: {
+    readonly consentActive: boolean;
+    readonly insights: InsightsResult;
+    readonly coachingPlan: CoachingPlanResult;
+    readonly goals: readonly CoachingGoal[];
+  };
+}
+
+export function ConnectedCoach({ density, client, initialState }: ConnectedCoachProps) {
+  const [consentActive, setConsentActive] = useState(initialState?.consentActive ?? false);
+  const [insights, setInsights] = useState<InsightsResult>(
+    initialState?.insights ?? { status: "consent_required", consentVersion: 0, metrics: null }
+  );
+  const [coachingPlan, setCoachingPlan] = useState<CoachingPlanResult>(
+    initialState?.coachingPlan ??
+      planCoaching({ ownerAccountId: "", active: false, consentVersion: 0 }, { sampleIds: [] }, [])
+  );
+  const [goals, setGoals] = useState<readonly CoachingGoal[]>(initialState?.goals ?? []);
+  const [exported, setExported] = useState<string>("");
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(initialState ? "ready" : "loading");
+  const [notice, setNotice] = useState<string>("");
+
+  async function refresh() {
+    setStatus("loading");
+    try {
+      const data = await client.getInsightsAndCoach();
+      setConsentActive(data.consentActive);
+      setInsights(data.insights);
+      setCoachingPlan(data.coachingPlan);
+      setGoals(data.goals);
+      setStatus("ready");
+    } catch {
+      setStatus("error");
+    }
+  }
+
+  useEffect(() => {
+    if (!initialState) void refresh();
+  }, []);
+
+  if (status === "loading") return <p role="status">Loading Work Insights &amp; Coach…</p>;
+  if (status === "error") return <AccessError onRetry={() => void refresh()} />;
+
+  return (
+    <div className="coach-connected">
+      {notice && <StatusNote title="Work Coach">{notice}</StatusNote>}
+
+      {consentActive && (
+        <div className="docket-fields">
+          <label htmlFor="coach-mode-select">Coaching mode</label>
+          <select
+            id="coach-mode-select"
+            value={coachingPlan.mode}
+            onChange={async (e) => {
+              const mode = e.currentTarget.value as CoachingMode;
+              const nextPlan = await client.setCoachingMode(mode);
+              setCoachingPlan(nextPlan);
+              setNotice(`Coaching mode updated to ${mode}.`);
+            }}
+          >
+            {COACHING_MODES.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      <CoachView
+        scopeLabel="Personal · Work Insights & Coach"
+        density={density}
+        consentActive={consentActive}
+        insights={insights}
+        coachingPlan={coachingPlan}
+        goals={goals}
+        onToggleConsent={async (nextActive) => {
+          await client.setInsightsConsent(nextActive);
+          setNotice(
+            nextActive
+              ? "Consent granted. Loading personal 30-day work insights."
+              : "Consent revoked. Scheduled coaching stopped and derived insights cleared."
+          );
+          await refresh();
+        }}
+        onFeedback={async (suggestionId, decision) => {
+          await client.recordCoachFeedback(suggestionId, decision);
+          setNotice(`Recorded "${decision}" feedback (no automatic schedule, skill, permission, or memory changes).`);
+        }}
+        onExport={async (format) => {
+          const out = await client.exportCoachReport(format);
+          setExported(out);
+          setNotice(`Exported Work Coach report (${format.toUpperCase()}).`);
+        }}
+      />
+
+      {exported && <pre aria-label="Exported Work Coach report">{exported}</pre>}
+    </div>
+  );
+}

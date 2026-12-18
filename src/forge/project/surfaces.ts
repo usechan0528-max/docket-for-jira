@@ -75,6 +75,27 @@ export interface ProjectReviewServiceOptions {
   directory?: DirectoryPort;
   reviewers?: readonly AccountId[];
   dailyLimit?: number;
+  /** Durable state from an earlier invocation; reviewers and dailyLimit above are then ignored. */
+  state?: ReviewState;
+}
+
+/**
+ * Everything the service decides that must survive the invocation. Hosts split it into the
+ * shared project record (settings, policy history, decisions, reports) and the viewer's
+ * personal record (hidden requests, preview tokens, pending restore).
+ */
+export interface ReviewState {
+  decisions: Decision[];
+  reviewerRows: ReviewerActivityRow[];
+  reports: Report[];
+  counter: number;
+  versions: PolicyVersionRecord[];
+  reviewers: AccountId[];
+  settingsVersion: number;
+  dailyLimit: number | null;
+  hidden: Record<AccountId, string[]>;
+  previews: Record<string, { key: string; baseVersion: number; actor: AccountId }>;
+  pendingRestore: { key: string; from: number } | null;
 }
 
 const PAGE_SIZE = 25;
@@ -114,11 +135,46 @@ export class ProjectReviewService {
   private counter = 0;
 
   constructor(private readonly options: ProjectReviewServiceOptions) {
+    const state = options.state ? structuredClone(options.state) : undefined;
+    if (state) {
+      this.reviewers = new Set(state.reviewers);
+      this.dailyLimit = state.dailyLimit;
+      this.settingsVersion = state.settingsVersion;
+      this.counter = state.counter;
+      this.versions = state.versions;
+      this.reviewerRows.push(...state.reviewerRows);
+      this.reports.push(...state.reports);
+      for (const decision of state.decisions) {
+        this.decisionsByRequest.set(decision.requestId, [...(this.decisionsByRequest.get(decision.requestId) ?? []), decision]);
+      }
+      for (const [viewer, ids] of Object.entries(state.hidden)) this.hidden.set(viewer, new Set(ids));
+      for (const [token, preview] of Object.entries(state.previews)) this.previews.set(token, preview);
+      this.pendingRestore = state.pendingRestore;
+      options.runtime.setDailyLimit(state.dailyLimit);
+      return;
+    }
     this.reviewers = new Set(options.reviewers ?? []);
     this.dailyLimit = options.dailyLimit ?? null;
     if (options.dailyLimit !== undefined) options.runtime.setDailyLimit(options.dailyLimit);
     const policy = options.runtime.currentPolicy();
     this.versions = [{ number: 1, policy, draft: { text: "", rules: { ...(policy.rules ?? {}) } }, publishedBy: null, at: options.clock() }];
+  }
+
+  /** Snapshot for durable storage; decisions are kept in version order. */
+  exportState(): ReviewState {
+    return structuredClone({
+      decisions: [...this.decisionsByRequest.values()].flat(),
+      reviewerRows: this.reviewerRows,
+      reports: this.reports,
+      counter: this.counter,
+      versions: this.versions,
+      reviewers: [...this.reviewers],
+      settingsVersion: this.settingsVersion,
+      dailyLimit: this.dailyLimit,
+      hidden: Object.fromEntries([...this.hidden].map(([viewer, ids]) => [viewer, [...ids]])),
+      previews: Object.fromEntries(this.previews),
+      pendingRestore: this.pendingRestore
+    });
   }
 
   // ── Shared, access-filtered results ───────────────────────────────────────
@@ -376,7 +432,8 @@ export class ProjectReviewService {
     for (const issue of result.issues) {
       if (issue.changes.length > 0 && await this.options.access.canReadIssue(viewer, issue.issueId)) readable.push(issue);
     }
-    const token = `preview-${++this.counter}-${Math.random().toString(36).slice(2)}`;
+    // Unguessable and independent of shared counters: a preview changes no shared state.
+    const token = `preview-${globalThis.crypto.randomUUID()}`;
     this.previews.set(token, { key: draftKey(draft), baseVersion: base.number, actor: viewer });
     return { ok: true, previewToken: token, issues: readable };
   }
@@ -431,7 +488,7 @@ export class ProjectReviewService {
 
   async settingsView(viewer: AccountId): Promise<{
     canEdit: boolean; version: number; policyVersion: number; instructions: string;
-    mode: string; paused: boolean; excludedLabels: string[]; dailyLimit: number | null; reviewers: AccountId[] | null;
+    enabled: boolean; mode: string; paused: boolean; excludedLabels: string[]; dailyLimit: number | null; reviewers: AccountId[] | null;
     status: ReturnType<ProjectRuntime["status"]> | Pick<ReturnType<ProjectRuntime["status"]>, "state" | "reasons">
   }> {
     const admin = await this.options.access.isProjectAdmin(viewer);
@@ -440,7 +497,7 @@ export class ProjectReviewService {
     const status = this.options.runtime.status();
     return {
       canEdit: admin, version: this.settingsVersion, policyVersion: latest.number, instructions: latest.draft.text,
-      mode: settings.mode, paused: settings.paused, excludedLabels: settings.excludedLabels,
+      enabled: settings.enabled, mode: settings.mode, paused: settings.paused, excludedLabels: settings.excludedLabels,
       dailyLimit: this.dailyLimit, reviewers: admin ? [...this.reviewers] : null,
       // Project-wide counts are admin-only; other viewers see only the operating state.
       status: admin ? status : { state: status.state, reasons: status.reasons }
@@ -448,7 +505,7 @@ export class ProjectReviewService {
   }
 
   async updateSettings(viewer: AccountId, input: {
-    expectedVersion: number; mode?: "automatic" | "manual"; paused?: boolean; excludedLabels?: string[];
+    expectedVersion: number; enabled?: boolean; mode?: "automatic" | "manual"; paused?: boolean; excludedLabels?: string[];
     reviewers?: AccountId[]; dailyLimit?: number | null;
   }): Promise<{ ok: true; version: number } | Failure<"FORBIDDEN" | "VERSION_CONFLICT" | "INVALID_INPUT">> {
     if (!(await this.options.access.isProjectAdmin(viewer))) return { ok: false, code: "FORBIDDEN" };
@@ -461,7 +518,10 @@ export class ProjectReviewService {
     if (input.dailyLimit !== undefined && input.dailyLimit !== null && (!Number.isInteger(input.dailyLimit) || input.dailyLimit < 0)) {
       return { ok: false, code: "INVALID_INPUT" };
     }
+    if (input.enabled !== undefined && typeof input.enabled !== "boolean") return { ok: false, code: "INVALID_INPUT" };
     const runtime = this.options.runtime;
+    if (input.enabled === true) runtime.enable();
+    if (input.enabled === false) runtime.disable();
     if (input.mode) runtime.setMode(input.mode);
     if (input.excludedLabels) runtime.setExcludedLabels(input.excludedLabels);
     if (input.paused === true) runtime.pause();

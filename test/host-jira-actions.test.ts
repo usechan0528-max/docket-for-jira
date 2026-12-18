@@ -1,0 +1,329 @@
+import { DatabaseSync } from "node:sqlite";
+import { expect, test } from "vitest";
+import { scopeKey } from "../src/domain/safety-center";
+import { approvalsHost, type ApprovalsHostDeps } from "../src/forge/hosts/approvals";
+import { FIRST_INTEGRATION_GATES, type Caller } from "../src/forge/hosts/common";
+import { jiraActionsHost, RevisionDispatchStore, type JiraActionsHostDeps } from "../src/forge/hosts/jira-actions";
+import { workspaceFor, workspaceHost, type WorkspaceHostDeps } from "../src/forge/hosts/workspace";
+import { RevisionStore, schema } from "../src/forge/storage";
+// @ts-expect-error untyped JS fixture (no network, no real Jira)
+import { fakeJira } from "./fixtures/fake-jira.mjs";
+// @ts-expect-error untyped JS fixture (no network, no real Jira)
+import { layer, LIMITS } from "./fixtures/policy-scenario.mjs";
+// @ts-expect-error untyped JS fixture (no network, no real Jira)
+import { fakeDirectory, fakeRunControl } from "./fixtures/workspace-scenario.mjs";
+
+const INSTALL = "inst-1";
+const USER = "acct-user";
+const OTHER = "acct-other";
+const LEAD = "acct-lead";
+const PROJECT = "10001";
+const ISSUE = "20001";
+const T0 = Date.UTC(2026, 11, 17, 1, 0, 0);
+const NEEDS_LEAD = [layer("pay", "project", {}, { approvals: { post_comment: { id: "lead", mode: "single", approvers: [LEAD] } } })];
+
+const who = (accountId = USER, extra: Partial<Caller> = {}): Caller =>
+  ({ installationId: INSTALL, accountId, cloudId: "cloud-1", moduleKey: "docket-issue", ...extra });
+
+let seq = 0;
+const key = () => `idem-key-${++seq}`;
+
+function setup({ writes = true, layers = [] as unknown[] } = {}) {
+  const db = new DatabaseSync(":memory:");
+  db.exec(schema);
+  const revisions = new RevisionStore({
+    read: async (sql, args) => db.prepare(sql).get(...args) as never,
+    write: async (sql, args) => Number(db.prepare(sql).run(...args).changes)
+  });
+  const jira = fakeJira();
+  jira.addProject(PROJECT, { issueTypes: ["10100"] });
+  jira.addIssue(ISSUE, { key: "PAY-1", projectId: PROJECT, version: 1 });
+  const policy = { layers };
+  let ids = 0;
+  let allowed = true;
+  const approvals: ApprovalsHostDeps = {
+    revisions,
+    access: caller => ({ accountId: caller.accountId, current: () => allowed }),
+    ports: {
+      clock: { now: () => T0 },
+      ids: { next: () => `apr-${++ids}` },
+      targets: {
+        async currentVersion(target) {
+          if (!target.issueKey) return jira.projects.has(target.projectId) ? "project" : null;
+          const issue = [...jira.issues.values()].find((i: { key: string }) => i.key === target.issueKey);
+          return issue ? String(issue.version) : null;
+        }
+      },
+      permissions: { canViewTarget: async () => "granted", jiraPermission: async () => "granted", isEligibleApprover: async () => true },
+      policy: {
+        load: async () => ({
+          policy: { layers: policy.layers, rules: [], limits: LIMITS },
+          usage: { jiraWritesInWindow: 0, notificationsInWindow: 0, ruleRuns: {} }
+        })
+      }
+    } as ApprovalsHostDeps["ports"]
+  };
+  const resolver: JiraActionsHostDeps["resolver"] = {
+    async resolve(installationId, target) {
+      if (installationId !== INSTALL) return null;
+      if (target.type === "project") return jira.projects.has(target.projectId) ? { projectId: target.projectId } : null;
+      const issue = jira.issues.get(target.issueId);
+      return issue ? { projectId: issue.projectId, issueKey: issue.key } : null;
+    }
+  };
+  let stopped = false;
+  const controls = {
+    async get(installationId: string) {
+      return {
+        installationId, revision: stopped ? 1 : 0, stopEpoch: stopped ? 1 : 0,
+        scopes: stopped ? { [scopeKey({ kind: "installation" })]: { state: "paused" } } : {}
+      } as never;
+    }
+  };
+  const workspace: WorkspaceHostDeps = {
+    revisions, clock: { now: () => "2026-12-17T00:00:00.000Z" }, directory: fakeDirectory([]), runs: fakeRunControl(),
+    jira: () => ({ async workItems() { return { items: [], complete: true }; }, async canRead() { return true; } }),
+    requests: { async requestsFor() { return []; } }
+  };
+  const deps: JiraActionsHostDeps = {
+    gates: { ...FIRST_INTEGRATION_GATES, jiraWrites: writes }, revisions, jira: jira.gateway, resolver, controls, approvals,
+    tasks: caller => workspaceFor(workspace, caller),
+    createMeta: {
+      async fields(_who, projectId, issueTypeId) {
+        return projectId === PROJECT && issueTypeId === "10100" ? [
+          { id: "summary", name: "Summary", required: true, type: "string" },
+          { id: "description", name: "Description", required: false, type: "text" }
+        ] : null;
+      }
+    }
+  };
+  const act = (payload: unknown, caller = who()) => jiraActionsHost(deps, caller, payload);
+  return {
+    db, revisions, jira, deps, act, workspace, policy,
+    approve: (payload: unknown, caller = who()) => approvalsHost(approvals, caller, payload),
+    stop: (value: boolean) => { stopped = value; }, revokeApprovalAccess: () => { allowed = false; }
+  };
+}
+
+type Env = ReturnType<typeof setup>;
+const comment = (body = "Please attach the rollback plan.") => ({ kind: "comment", issueId: ISSUE, body });
+
+async function draft(env: Env, payload: unknown = comment(), caller = who()) {
+  const result = await env.act({ action: "draft", idempotencyKey: key(), payload }, caller);
+  expect(result, JSON.stringify(result)).toMatchObject({ ok: true });
+  return (result as { data: { actionId: string; draftVersion: number; payloadHash: string } }).data;
+}
+
+const confirm = (env: Env, d: { actionId: string; draftVersion: number; payloadHash: string }, extra: object = {}, caller = who()) =>
+  env.act({ action: "confirm", actionId: d.actionId, draftVersion: d.draftVersion, payloadHash: d.payloadHash,
+    confirmed: true, idempotencyKey: key(), ...extra }, caller);
+
+test("with the first-integration gate every write is DISABLED before any Jira call", async () => {
+  const env = setup({ writes: false });
+  const d = await draft(env);
+  const preview = await env.act({ action: "preview", actionId: d.actionId });
+  expect(preview).toMatchObject({ ok: true, data: { writesEnabled: false, canConfirm: false, stale: false } });
+  const calls = env.jira.contextCalls.length;
+  expect(await confirm(env, d)).toMatchObject({ ok: false, code: "DISABLED" });
+  expect(env.jira.contextCalls.length).toBe(calls);
+  expect(await env.act({ action: "convertConfirm", taskId: "pt-x", projectId: PROJECT, issueTypeId: "10100",
+    mapping: { summary: { from: "title" } }, expectedVersion: 1, previewHash: "h", confirmed: true, idempotencyKey: key() }))
+    .toMatchObject({ ok: false, code: "DISABLED" });
+  expect(env.jira.writes).toHaveLength(0);
+});
+
+test("a confirmed latest draft writes exactly once as the user; a repeat reports the first write", async () => {
+  const env = setup();
+  const d = await draft(env);
+  expect(await env.act({ action: "preview", actionId: d.actionId })).toMatchObject({
+    ok: true, data: { canConfirm: true, mode: "automatic", before: { comment: null }, after: { comment: comment().body } }
+  });
+  const first = await confirm(env, d);
+  expect(first, JSON.stringify(first)).toMatchObject({ ok: true, data: { status: "succeeded", replayed: false } });
+  expect(env.jira.writes).toHaveLength(1);
+  expect(env.jira.writes[0]).toMatchObject({ accountId: USER, payload: comment() });
+  expect(await confirm(env, d)).toMatchObject({ ok: true, data: { replayed: true } });
+  expect(env.jira.writes).toHaveLength(1);
+  // The sent draft cannot be edited into a second comment.
+  expect(await env.act({ action: "draft", idempotencyKey: key(), actionId: d.actionId, expectedVersion: 1,
+    payload: comment("Another body") })).toMatchObject({ ok: false, code: "DUPLICATE" });
+  expect(await env.act({ action: "get", actionId: d.actionId })).toMatchObject({ ok: true, data: { dispatch: { status: "succeeded" } } });
+});
+
+test("a concurrent double submit sends one write", async () => {
+  const env = setup();
+  const d = await draft(env);
+  const results = await Promise.all([confirm(env, d), confirm(env, d), confirm(env, d)]);
+  expect(env.jira.writes).toHaveLength(1);
+  expect(results.filter(r => r.ok && !(r.data as { replayed: boolean }).replayed)).toHaveLength(1);
+  for (const r of results) if (!r.ok) expect(["DUPLICATE", "STALE_DRAFT"]).toContain(r.code);
+});
+
+test("a stale draft version, hash or Jira source is refused with zero writes", async () => {
+  const env = setup();
+  const d = await draft(env);
+  expect(await confirm(env, d, { payloadHash: "0".repeat(64) })).toMatchObject({ ok: false, code: "STALE_DRAFT" });
+  expect(await confirm(env, d, { draftVersion: 2 })).toMatchObject({ ok: false, code: "STALE_DRAFT" });
+  expect(await confirm(env, d, { confirmed: false })).toMatchObject({ ok: false, code: "CONFIRMATION_REQUIRED" });
+  env.jira.touch(ISSUE);
+  expect(await env.act({ action: "preview", actionId: d.actionId })).toMatchObject({ ok: true, data: { stale: true, canConfirm: false } });
+  expect(await confirm(env, d)).toMatchObject({ ok: false, code: "STALE_DRAFT" });
+  expect(env.jira.writes).toHaveLength(0);
+
+  // Re-reviewing against the latest source makes a new draft version that can be sent once.
+  const refreshed = await env.act({ action: "draft", idempotencyKey: key(), actionId: d.actionId, expectedVersion: 1, payload: comment() });
+  expect(refreshed).toMatchObject({ ok: true, data: { draftVersion: 2, sourceVersion: "2" } });
+  expect(await confirm(env, d)).toMatchObject({ ok: false, code: "STALE_DRAFT" });
+  expect(await confirm(env, (refreshed as { data: typeof d }).data)).toMatchObject({ ok: true });
+  expect(env.jira.writes).toHaveLength(1);
+});
+
+test("permission revoked or the issue hidden just before the write sends nothing", async () => {
+  const env = setup();
+  const d = await draft(env);
+  env.jira.setPermission(USER, "comment", { type: "issue", issueId: ISSUE }, false);
+  expect(await confirm(env, d)).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+  env.jira.setPermission(USER, "comment", { type: "issue", issueId: ISSUE }, true);
+  env.jira.hide(USER, { type: "issue", issueId: ISSUE });
+  expect(await confirm(env, d)).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+  expect(env.jira.writes).toHaveLength(0);
+});
+
+test("Emergency Stop blocks the write; after resume the same draft sends once", async () => {
+  const env = setup();
+  const d = await draft(env);
+  env.stop(true);
+  expect(await confirm(env, d)).toMatchObject({ ok: false, code: "STOPPED" });
+  expect(env.jira.writes).toHaveLength(0);
+  env.stop(false);
+  expect(await confirm(env, d)).toMatchObject({ ok: true });
+  expect(env.jira.writes).toHaveLength(1);
+});
+
+test("another account cannot read, preview, confirm or reconcile the owner's draft", async () => {
+  const env = setup();
+  const d = await draft(env);
+  const other = who(OTHER);
+  expect(await env.act({ action: "get", actionId: d.actionId }, other)).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+  expect(await env.act({ action: "preview", actionId: d.actionId }, other)).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+  expect(await confirm(env, d, {}, other)).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+  expect(await env.act({ action: "reconcile", actionId: d.actionId, draftVersion: 1 }, other)).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+  expect(await env.act({ action: "draft", idempotencyKey: key(), actionId: d.actionId, expectedVersion: 1, payload: comment("x") }, other))
+    .toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+  expect(await jiraActionsHost(env.deps, null, { action: "get", actionId: d.actionId })).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+  expect(env.jira.writes).toHaveLength(0);
+});
+
+test("forbidden kinds and smuggled identity fields are refused", async () => {
+  const env = setup();
+  expect(await env.act({ action: "draft", idempotencyKey: key(), payload: { kind: "delete_issue", issueId: ISSUE } }))
+    .toMatchObject({ ok: false, code: "DISABLED" });
+  expect(await env.act({ action: "draft", idempotencyKey: key(), payload: { ...comment(), accountId: OTHER } }))
+    .toMatchObject({ ok: false, code: "INVALID_INPUT" });
+  expect(await env.act({ action: "draft", idempotencyKey: key(), payload: comment(), accountId: OTHER }))
+    .toMatchObject({ ok: false, code: "INVALID_INPUT" });
+  expect(await env.act({ action: "draft", idempotencyKey: key(), payload: { kind: "transition", issueId: ISSUE, transitionId: "99" } }))
+    .toMatchObject({ ok: false, code: "INVALID_INPUT" });
+});
+
+test("field changes and transitions go through the same confirmed path", async () => {
+  const env = setup();
+  for (const payload of [
+    { kind: "assignee", issueId: ISSUE, accountId: OTHER },
+    { kind: "priority", issueId: ISSUE, priorityId: "2" },
+    { kind: "due_date", issueId: ISSUE, dueDate: "2026-12-31" },
+    { kind: "transition", issueId: ISSUE, transitionId: "31" },
+    { kind: "create_issue", projectId: PROJECT, issueTypeId: "10100", fields: { summary: "New work" } }
+  ]) {
+    const d = await draft(env, payload);
+    expect(await confirm(env, d), payload.kind).toMatchObject({ ok: true });
+  }
+  expect(env.jira.writes.map((w: { payload: { kind: string } }) => w.payload.kind))
+    .toEqual(["assignee", "priority", "due_date", "transition", "create_issue"]);
+  const issue = env.jira.issues.get(ISSUE);
+  expect(issue.fields).toMatchObject({ assignee: OTHER, priority: "2", dueDate: "2026-12-31", status: "31" });
+});
+
+test("a lost response is never resent; reconcile finds the dispatch marker", async () => {
+  const env = setup();
+  const d = await draft(env);
+  env.jira.loseNextResponses(1);
+  expect(await confirm(env, d)).toMatchObject({ ok: false, code: "RESULT_UNKNOWN" });
+  expect(await confirm(env, d)).toMatchObject({ ok: false, code: "RESULT_UNKNOWN" });
+  expect(await env.act({ action: "draft", idempotencyKey: key(), actionId: d.actionId, expectedVersion: 1, payload: comment("edit") }))
+    .toMatchObject({ ok: false, code: "RESULT_UNKNOWN" });
+  expect(env.jira.writes).toHaveLength(1);
+  expect(await env.act({ action: "reconcile", actionId: d.actionId, draftVersion: 1 })).toMatchObject({ ok: true, data: { replayed: true } });
+  expect(await confirm(env, d)).toMatchObject({ ok: true, data: { replayed: true } });
+  expect(env.jira.writes).toHaveLength(1);
+});
+
+test("an approval-required action waits for the approver, then writes once and claims the approval", async () => {
+  const env = setup({ layers: NEEDS_LEAD });
+  const d = await draft(env);
+  expect(await env.act({ action: "preview", actionId: d.actionId })).toMatchObject({ ok: true, data: { approvalRequired: true } });
+  expect(await confirm(env, d)).toMatchObject({ ok: false, code: "APPROVAL_REQUIRED" });
+  expect(env.jira.writes).toHaveLength(0);
+
+  const requested = await env.act({ action: "requestApproval", actionId: d.actionId, draftVersion: d.draftVersion,
+    payloadHash: d.payloadHash, reason: "Ask for the rollback plan.", idempotencyKey: key() });
+  expect(requested, JSON.stringify(requested)).toMatchObject({ ok: true, data: { required: true } });
+  const approval = (requested as { data: { approval: { id: string; version: number; diff: { field: string }[] } } }).data.approval;
+  expect(approval.diff.map(x => x.field)).toEqual(["comment"]);
+
+  const scope = { kind: "project", projectId: PROJECT };
+  const inbox = await env.approve({ action: "list", scopes: [scope], filter: "awaiting_me" }, who(LEAD));
+  expect(inbox).toMatchObject({ ok: true, data: { total: 1 } });
+  expect(await env.approve({ action: "revise", scope, requestId: approval.id, expectedVersion: approval.version,
+    idempotencyKey: key(), after: { comment: "Swapped text" } })).toMatchObject({ ok: false, code: "INVALID_INPUT" });
+
+  let version = approval.version;
+  for (const approver of [USER, LEAD]) {
+    const decided = await env.approve({ action: "decide", scope, requestId: approval.id, decision: "approve",
+      expectedVersion: version, idempotencyKey: key() }, who(approver));
+    expect(decided, JSON.stringify(decided)).toMatchObject({ ok: true });
+    version = (decided as { data: { version: number } }).data.version;
+  }
+  expect(await confirm(env, d)).toMatchObject({ ok: true, data: { replayed: false } });
+  expect(await confirm(env, d)).toMatchObject({ ok: true, data: { replayed: true } });
+  expect(env.jira.writes).toHaveLength(1);
+  expect(await env.approve({ action: "get", scope, requestId: approval.id })).toMatchObject({ ok: true, data: { claimed: true } });
+});
+
+test("conversion creates the issue once and links both sides once; others cannot convert", async () => {
+  const env = setup();
+  const created = await workspaceHost(env.workspace, who(), {
+    action: "create", idempotencyKey: key(), input: { title: "Prepare rollback checklist", notes: "PRIVATE NOTE" }
+  });
+  expect(created).toMatchObject({ ok: true });
+  const task = (created as { data: { id: string } }).data;
+  const mapping = { summary: { from: "title" } };
+  const base = { taskId: task.id, projectId: PROJECT, issueTypeId: "10100", mapping };
+  expect(await env.act({ action: "convertPreview", ...base }, who(OTHER))).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+  const preview = await env.act({ action: "convertPreview", ...base });
+  expect(preview, JSON.stringify(preview)).toMatchObject({ ok: true, data: { fields: { summary: "Prepare rollback checklist" } } });
+  const p = (preview as { data: { taskVersion: number; previewHash: string } }).data;
+  const confirmIt = () => env.act({ action: "convertConfirm", ...base, expectedVersion: p.taskVersion, previewHash: p.previewHash,
+    confirmed: true, idempotencyKey: "convert-key-1" });
+  const first = await confirmIt();
+  expect(first, JSON.stringify(first)).toMatchObject({ ok: true, data: { linked: true } });
+  expect(await confirmIt()).toMatchObject({ ok: true, data: { replayed: true } });
+  expect(env.jira.writes).toHaveLength(1);
+  expect(JSON.stringify(env.jira.writes[0].payload)).not.toContain("PRIVATE NOTE");
+  const linked = await workspaceHost(env.workspace, who(), { action: "get", taskId: task.id });
+  expect(linked).toMatchObject({ ok: true, data: { jiraIssueId: (first as { data: { issueId: string } }).data.issueId, notes: "PRIVATE NOTE" } });
+});
+
+test("the dispatch ledger is a CAS over Track A storage and indexes dispatch IDs", async () => {
+  const env = setup();
+  const store = new RevisionDispatchStore(env.revisions, INSTALL);
+  const record = { key: "k", installationId: INSTALL, accountId: USER, actionId: "a", draftVersion: 1, kind: "comment" as const,
+    target: { type: "issue" as const, issueId: ISSUE }, payloadHash: "h", payload: comment() as never, attempt: 1,
+    dispatchId: "dsp-1", idempotencyKey: "i", status: "sending" as const, updatedAt: "t" };
+  const writes = await Promise.all([store.write("k", 0, record), store.write("k", 0, { ...record, attempt: 2 })]);
+  expect(writes.filter(Boolean)).toHaveLength(1);
+  expect(await store.write("k", 0, record)).toBe(false);
+  expect(await store.read("k")).toMatchObject({ version: 1 });
+  expect(await store.byDispatchId("dsp-1")).toMatchObject({ key: "k" });
+  expect(await new RevisionDispatchStore(env.revisions, "inst-2").read("k")).toBeNull();
+});

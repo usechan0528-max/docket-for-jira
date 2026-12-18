@@ -1,0 +1,220 @@
+import { DatabaseSync } from "node:sqlite";
+import { expect, test } from "vitest";
+import { RevisionStore, scopeKey } from "../src/forge/storage";
+import { projectHost, PROJECT_RESOURCES, type ProjectHostDeps } from "../src/forge/hosts/project";
+import { projectEventHandler, type ProjectEventDeps } from "../src/forge/hosts/project-events";
+import type { Caller } from "../src/forge/hosts/common";
+// @ts-expect-error untyped JS fixtures (no network, no real Jira or model)
+import { at, C1, C2, C3, C4, ALEX, JIN, MINA, SCRIPT, scriptedModel, fakeBudget } from "./fixtures/request-scenario.mjs";
+// @ts-expect-error untyped JS fixtures
+import { fakeProjectJira, fakeClock } from "./fixtures/project-jira.mjs";
+
+const INSTALL = "install-1";
+const PROJECT = "12";
+const PAY = "142";
+const OPS = "151";
+const Q2 = `${PAY}/C1#1`;
+const Q3 = `${PAY}/C1#2`;
+
+function world() {
+  const db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE docket_state (record_key TEXT PRIMARY KEY, version INTEGER, body TEXT)");
+  const revisions = new RevisionStore({
+    read: async (sql, args) => db.prepare(sql).get(...args) as any,
+    write: async (sql, args) => Number(db.prepare(sql).run(...args).changes)
+  });
+  const jira = fakeProjectJira(PROJECT);
+  jira.add(PAY, { category: "done", sources: [C1, C2, C3] }).add(OPS, { sources: [C4] });
+  const model = scriptedModel(SCRIPT);
+  const clock = fakeClock(at("10:00"));
+  const permissionCalls: string[] = [];
+  const admins = new Set([MINA]);
+  const revoked = new Set<string>();
+  const writes: string[] = [];
+  const reader = {
+    listIssues: (p: string, c: string | null) => jira.listIssues(p, c),
+    getIssue: (id: string) => jira.getIssue(id),
+    // Present only to prove nothing ever calls a write path.
+    addComment: () => { writes.push("comment"); }, transition: () => { writes.push("transition"); }
+  };
+  const host: ProjectHostDeps = {
+    revisions, interpreter: model, budget: fakeBudget(), clock: clock.now, jira: () => reader,
+    permissions: {
+      project: async account => { permissionCalls.push("project:" + account); return { browse: true, admin: admins.has(account) }; },
+      issue: async (account, id) => {
+        permissionCalls.push("issue:" + account + ":" + id);
+        const issue = jira.issues.get(id);
+        if (!issue || revoked.has(account + ":" + id)) return null;
+        return { projectId: issue.projectId, issueKey: id, browse: true };
+      }
+    }
+  };
+  const events: ProjectEventDeps = {
+    installationId: INSTALL, revisions, interpreter: model, budget: fakeBudget(), clock: clock.now,
+    backgroundGrant: async () => ({ jira: reader })
+  };
+  const caller = (accountId: string, issueId?: string): Caller => ({
+    installationId: INSTALL, accountId, cloudId: "cloud", projectId: PROJECT, moduleKey: "docket-project-settings",
+    ...(issueId ? { issueId } : {})
+  });
+  const call = async (accountId: string, payload: unknown, issueId?: string): Promise<any> =>
+    projectHost(host, caller(accountId, issueId), payload);
+  const reconcile = () => projectEventHandler(events, { type: "reconcile" });
+  const projectRows = () => {
+    const personal = new Set([MINA, ALEX, JIN].map(id =>
+      scopeKey({ installationId: INSTALL, area: "personal", ownerId: id }, PROJECT_RESOURCES.personal(PROJECT))));
+    return (db.prepare("SELECT record_key, version, body FROM docket_state ORDER BY record_key").all() as any[])
+      .filter(r => !personal.has(r.record_key)).map(r => `${r.record_key}@${r.version}:${r.body}`);
+  };
+  const version = async () => (await call(MINA, { action: "settings.view" })).data.version as number;
+  const start = async () => {
+    expect((await call(MINA, { action: "settings.update", expectedVersion: await version(), enabled: true, reviewers: [ALEX] })).ok).toBe(true);
+    await reconcile();
+  };
+  return { db, jira, model, clock, admins, revoked, writes, permissionCalls, host, call, reconcile, projectRows, version, start };
+}
+
+const tally = async (w: ReturnType<typeof world>, viewer = MINA) => (await w.call(viewer, { action: "completionCheck" }, PAY)).data.tally;
+
+test("rejects missing project context, missing browse permission and malformed payloads", async () => {
+  const w = world();
+  expect((await projectHost(w.host, null, { action: "settings.view" })).ok).toBe(false);
+  const noProject = { installationId: INSTALL, accountId: MINA, cloudId: "c", moduleKey: "x" };
+  expect(await projectHost(w.host, noProject, { action: "settings.view" })).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+  expect(await w.call(MINA, { action: "settings.update", expectedVersion: "1" })).toMatchObject({ code: "INVALID_INPUT" });
+  expect(await w.call(MINA, { action: "nope" })).toMatchObject({ code: "INVALID_INPUT" });
+  const blocked: ProjectHostDeps = { ...w.host, permissions: { ...w.host.permissions, project: async () => ({ browse: false, admin: true }) } };
+  expect(await projectHost(blocked, { ...noProject, projectId: PROJECT }, { action: "settings.view" }))
+    .toMatchObject({ code: "NOT_AVAILABLE" });
+  expect(w.projectRows()).toEqual([]);
+});
+
+test("T05: a non-admin settings update is rejected with no write; admin rights are re-checked every invocation", async () => {
+  const w = world();
+  const before = w.projectRows();
+  const denied = await w.call(JIN, { action: "settings.update", expectedVersion: 1, enabled: true, paused: true });
+  expect(denied).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+  expect(w.projectRows()).toEqual(before);
+
+  expect((await w.call(MINA, { action: "settings.update", expectedVersion: 1, mode: "Manual", excludedLabels: ["no-docket"], dailyLimit: 5 })).ok).toBe(true);
+  expect(await w.call(MINA, { action: "settings.update", expectedVersion: 1, dailyLimit: 6 })).toMatchObject({ code: "VERSION_CONFLICT" });
+  w.admins.delete(MINA);
+  const calls = w.permissionCalls.length;
+  expect(await w.call(MINA, { action: "settings.update", expectedVersion: 2, dailyLimit: 6 })).toMatchObject({ code: "NOT_AVAILABLE" });
+  expect(w.permissionCalls.length).toBeGreaterThan(calls);
+  const view = (await w.call(MINA, { action: "settings.view" })).data;
+  expect(view).toMatchObject({ canEdit: false, version: 2, mode: "manual", excludedLabels: ["no-docket"], dailyLimit: 5, reviewers: null });
+  expect(view.status).toEqual({ state: expect.any(String), reasons: expect.any(Array) });
+});
+
+test("settings, decisions, reports and hidden items persist across new invocations", async () => {
+  const w = world();
+  await w.start();
+  const view = (await w.call(MINA, { action: "settings.view" })).data;
+  expect(view).toMatchObject({ canEdit: true, enabled: true, paused: false, mode: "automatic", reviewers: [ALEX] });
+
+  expect((await w.call(JIN, { action: "report", requestId: Q3, reason: "I approved this verbally" })).ok).toBe(true);
+  expect(await w.call(JIN, { action: "correct", requestId: Q3, decision: "exclude", reason: "x", expectedVersion: 0 }))
+    .toMatchObject({ code: "NOT_AVAILABLE" });
+  expect((await w.call(ALEX, { action: "correct", requestId: Q3, decision: "exclude", reason: "Not a release gate", expectedVersion: 0 })).data)
+    .toEqual({ ok: true, version: 1 });
+  expect(await w.call(ALEX, { action: "correct", requestId: Q3, decision: "restore", reason: "stale", expectedVersion: 0 }))
+    .toMatchObject({ code: "VERSION_CONFLICT" });
+  // Every call is a fresh host invocation: the decision is read back from storage.
+  expect(await tally(w, JIN)).toMatchObject({ excluded: 1, total: 2 });
+  const activity = (await w.call(MINA, { action: "activity", filters: { actor: "reviewer" } })).data;
+  expect(activity.items.map((r: any) => [r.requestId, r.change])).toEqual([[Q3, "excluded"]]);
+
+  // Hide for me stays personal.
+  expect((await w.call(MINA, { action: "correct", requestId: Q3, decision: "restore", reason: "Back", expectedVersion: 1 })).ok).toBe(false);
+  await w.call(ALEX, { action: "correct", requestId: Q3, decision: "restore", reason: "Back in scope", expectedVersion: 1 });
+  const others = async (viewer: string) =>
+    (await w.call(viewer, { action: "waitingOn", tab: "others", timeZone: "Asia/Seoul" })).data.flatMap((g: any) => g.requests.map((r: any) => r.id));
+  expect(await others(MINA)).toContain(Q3);
+  expect((await w.call(MINA, { action: "hide", requestId: Q3 })).ok).toBe(true);
+  expect(await others(MINA)).not.toContain(Q3);
+  const team = (await w.call(JIN, { action: "waitingOn", tab: "team" })).data.flatMap((g: any) => g.requests.map((r: any) => r.id));
+  expect(team).toContain(Q3);
+  await w.call(MINA, { action: "unhide", requestId: Q3 });
+  expect(await others(MINA)).toContain(Q3);
+  expect(w.writes).toEqual([]);
+});
+
+test("T05: preview writes nothing; publish and restore keep version numbers and tallies consistent", async () => {
+  const w = world();
+  await w.start();
+  expect(await tally(w)).toMatchObject({ fulfilled: 2, total: 3 });
+  const draft = { text: "", rules: { requireLinkFor: ["QA"] } };
+
+  expect(await w.call(JIN, { action: "policy.preview", draft })).toMatchObject({ code: "NOT_AVAILABLE" });
+  expect(await w.call(MINA, { action: "policy.preview", draft: { text: "Approve releases without evidence.", rules: {} } }))
+    .toMatchObject({ code: "INVALID_INPUT" });
+
+  const rows = w.projectRows();
+  const calls = w.model.calls.length;
+  const preview = await w.call(MINA, { action: "policy.preview", draft });
+  expect(preview.ok).toBe(true);
+  expect(preview.data.issues.flatMap((i: any) => i.changes.map((c: any) => [c.requestId, c.from, c.to]))).toEqual([[Q2, "fulfilled", "waiting"]]);
+  expect(w.projectRows()).toEqual(rows);
+  expect(w.model.calls.length).toBe(calls);
+
+  expect(await w.call(MINA, { action: "policy.publish", draft, baseVersion: 1, previewToken: "forged" }))
+    .toMatchObject({ code: "CONFIRMATION_REQUIRED" });
+  expect(await w.call(JIN, { action: "policy.publish", draft, baseVersion: 1, previewToken: preview.data.previewToken }))
+    .toMatchObject({ code: "NOT_AVAILABLE" });
+  expect(w.projectRows()).toEqual(rows);
+  const published = await w.call(MINA, { action: "policy.publish", draft, baseVersion: 1, previewToken: preview.data.previewToken });
+  expect(published.data).toEqual({ version: 2 });
+  expect(await w.call(MINA, { action: "policy.publish", draft, baseVersion: 1, previewToken: preview.data.previewToken }))
+    .toMatchObject({ code: "VERSION_CONFLICT" });
+  await w.reconcile();
+  expect(await tally(w)).toMatchObject({ fulfilled: 1, total: 3 });
+
+  const restore = await w.call(MINA, { action: "policy.restore", version: 1 });
+  expect(restore.data.draft).toEqual({ text: "", rules: {} });
+  const again = await w.call(MINA, { action: "policy.preview", draft: restore.data.draft });
+  const back = await w.call(MINA, { action: "policy.publish", draft: restore.data.draft, baseVersion: 2, previewToken: again.data.previewToken });
+  expect(back.data).toEqual({ version: 3 });
+  await w.reconcile();
+  expect(await tally(w)).toMatchObject({ fulfilled: 2, total: 3 });
+  const history = (await w.call(MINA, { action: "policy.history" })).data;
+  expect(history.map((v: any) => [v.number, v.restoredFrom ?? null])).toEqual([[1, null], [2, null], [3, 1]]);
+  expect(w.model.calls.length).toBe(calls);
+  expect((await w.call(JIN, { action: "policy.history" })).ok).toBe(false);
+  expect(w.writes).toEqual([]);
+});
+
+test("revoked issue access hides results, activity and counts and returns NOT_AVAILABLE without counts", async () => {
+  const w = world();
+  await w.start();
+  w.revoked.add(JIN + ":" + PAY);
+  const check = await w.call(JIN, { action: "completionCheck" }, PAY);
+  expect(check).toEqual({ ok: false, code: "NOT_AVAILABLE", retryable: false, safeMessage: expect.any(String) });
+  expect(await w.call(JIN, { action: "analysis.status", issueId: PAY })).toMatchObject({ code: "NOT_AVAILABLE" });
+  expect(await w.call(JIN, { action: "analysis.analyzeNow", issueId: PAY })).toMatchObject({ code: "NOT_AVAILABLE" });
+  expect(await w.call(JIN, { action: "hide", requestId: Q3 })).toMatchObject({ code: "NOT_AVAILABLE" });
+  const me = (await w.call(JIN, { action: "waitingOn", tab: "me" })).data.flatMap((g: any) => g.requests.map((r: any) => r.issueId));
+  expect(me).not.toContain(PAY);
+  const activity = (await w.call(JIN, { action: "activity" })).data.items;
+  expect(activity.some((r: any) => r.issueId === PAY)).toBe(false);
+  expect(await w.call(JIN, { action: "report", requestId: Q3, reason: "x" })).toMatchObject({ code: "NOT_AVAILABLE" });
+  // Another viewer's access failure never deleted the shared result.
+  expect((await w.call(MINA, { action: "completionCheck" }, PAY)).data.tally.total).toBe(3);
+});
+
+test("Analyze now re-reads one issue as the caller, respects disable, and status distinguishes phases", async () => {
+  const w = world();
+  expect(await w.call(JIN, { action: "analysis.analyzeNow", issueId: PAY })).toMatchObject({ code: "DISABLED" });
+  expect((await w.call(MINA, { action: "settings.update", expectedVersion: 1, enabled: true })).ok).toBe(true);
+  const discovering = (await w.call(MINA, { action: "analysis.status" })).data;
+  expect(discovering).toMatchObject({ discovering: true, state: "initializing" });
+  const now = await w.call(JIN, { action: "analysis.analyzeNow", issueId: PAY });
+  expect(now.data).toEqual({ outcome: "committed", phase: "current" });
+  expect((await w.call(JIN, { action: "analysis.status", issueId: PAY })).data.issue).toBe("current");
+  expect((await w.call(JIN, { action: "analysis.analyzeNow", issueId: PAY })).data.outcome).toBe("unchanged");
+  const viewer = (await w.call(JIN, { action: "analysis.status" })).data;
+  expect(viewer.counts).toBeUndefined();
+  await w.reconcile();
+  expect((await w.call(MINA, { action: "analysis.status" })).data).toMatchObject({ complete: true, counts: { current: 2 } });
+  expect(w.writes).toEqual([]);
+});

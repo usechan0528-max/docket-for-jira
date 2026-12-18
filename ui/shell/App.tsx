@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { AccessError, AiBadge, DetailPanel, ItemList, StatusNote, WorkspaceShell } from "../components/Workspace";
 import type { SurfaceState } from "../../src/surface-contract";
+import { ExecutionControl } from "./ExecutionControl";
 import "./styles.css";
 
 const pages = ["Overview","Studio","Skills","Knowledge","Coach"] as const;
@@ -49,7 +50,7 @@ function IssueLookup({ onLookup }: Pick<Props, "onLookup">) {
 }
 
 export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) {
-  const [page,setPage] = useState<typeof pages[number] | null>(null);
+  const [page,setPage] = useState<typeof pages[number] | "Approval Inbox" | null>(null);
   const [showRelease, setShowRelease] = useState(false);
   const [showMessenger, setShowMessenger] = useState(false);
   const [compact, setCompact] = useState(false);
@@ -80,7 +81,9 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
         <span className="docket-scope">{personal ? "Personal" : "Project · "+projectKey}</span>
       </header>
       <React.Suspense fallback={<p role="status">Opening {page}…</p>}>
-        <StudioRoutes scope={personal ? "personal" : "shared"} density={density} page={page} />
+        {page==="Approval Inbox" ? <StatusNote title="Approval Inbox">
+          Approval access is not configured for this workspace. No decision was made.
+        </StatusNote> : <StudioRoutes scope={personal ? "personal" : "shared"} density={density} page={page} />}
       </React.Suspense>
     </div>;
   }
@@ -103,7 +106,7 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
           <span className="docket-scope">{surface === "global" ? "Personal" : "Project · " + projectKey}</span>
         </header>
         <React.Suspense fallback={<p role="status">Opening Messenger…</p>}>
-          <ConnectedMessenger />
+          <ConnectedMessenger open={setPage} />
         </React.Suspense>
       </main>
     );
@@ -125,6 +128,7 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
         {surface === "project" && canManage &&
           <button type="button" onClick={onSettings}>Agent Settings</button>}
       </header>
+      {surface==="global" && <ExecutionControl />}
       {supportsMessenger && <nav aria-label="Workspace sections" className="docket-tools">
         {pages.filter(item => item === "Studio" || surface === "global").map(item =>
           <button type="button" key={item} onClick={() => setPage(item)}>{item}</button>)}

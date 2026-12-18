@@ -6,7 +6,7 @@ import "./messenger.css";
 const levels = ["Summary", "Progress", "Detailed"] as const;
 type Level = typeof levels[number];
 type Message = {
-  id: string; text: string; author: string; ai: boolean; level: Level; parentId?: string;
+  command?: MessengerCommand; id: string; text: string; author: string; ai: boolean; level: Level; parentId?: string;
   quote?: string; pinned?: boolean; references?: string[];
 };
 type Channel = {
@@ -25,6 +25,7 @@ export type RoomView = Channel & {
 type Draft = { text: string; reference?: string; parentId?: string; quoteId?: string; scheduledAt?: string };
 export type Action =
   | { type: "send"; message: NonNullable<ReturnType<typeof composeMessage>> }
+  | { type:"workflow"; messageId:string; event:string | {type:string} }
   | { type: "pin"; messageId: string; pinned: boolean }
   | { type: "save-skill"; messageId: string }
   | { type: "forward"; messageId: string; destinationId: string; recipients: string[]; excerpt: string };
@@ -57,6 +58,7 @@ export function composeMessage(room: RoomView, draft: Draft) {
   if (!room.canSend || !text || text.length > 12000) return null;
   const command = text.split(/\s+/)[0];
   if (text.startsWith("/") && !allowedCommands(room).some(c => c === command)) return null;
+  if (command==="/schedule" && (!draft.scheduledAt || !text.slice(9).trim() || text.slice(9).trim().startsWith("/"))) return null;
   const ref = room.references.find(r => r.id === draft.reference);
   if (draft.reference && !ref) return null;
   if (draft.parentId && !room.messages.some(m => m.id === draft.parentId && !m.parentId)) return null;
@@ -191,6 +193,8 @@ function Conversation({ room, onAction }: { room: RoomView; onAction: Props["onA
               {draft.scheduledAt && <p role="status">
                 Delivery is checked when you refresh or reopen Messenger after the scheduled time.
               </p>}
+              {draft.scheduledAt && draft.text.trim().startsWith("/") && !draft.text.trim().startsWith("/schedule ") &&
+                <p>Scheduled commands are delivered as text only.</p>}
               {draft.text.trim() && !message &&
                 <p role="alert">Check the command, references and delivery time.</p>}
             </fieldset>
@@ -211,6 +215,20 @@ function Conversation({ room, onAction }: { room: RoomView; onAction: Props["onA
                   setDraft({ ...draft, parentId: current.id, quoteId: undefined })}>Reply</button>
                 <button type="button" onClick={() =>
                   setDraft({ ...draft, quoteId: current.id, parentId: undefined })}>Quote</button>
+                {current.command && ["/task","/assign","/review","/meeting","/report"].includes(current.command) && <>
+                  <button type="button" onClick={() => void act({type:"workflow",messageId:current.id,event:"status"})}>
+                    Check status
+                  </button>
+                  {(current.command==="/report" ? ["flush"] : current.command==="/meeting" ? ["resume"] :
+                    ["pause","resume","accept","rework"]).map(type=>
+                    <button key={type} type="button" onClick={() => void act({type:"workflow",messageId:current.id,event:{type}})}>
+                      {type==="flush" ? "Check report" : type[0]!.toUpperCase()+type.slice(1)}
+                    </button>)}
+                  <Confirmation title="Stop this workflow?" trigger="Stop" confirm="Stop workflow"
+                    onConfirm={() => void act({type:"workflow",messageId:current.id,event:{type:"stop"}})}>
+                    <p>Meetings will pause. Tasks and reports will be cancelled.</p>
+                  </Confirmation>
+                </>}
                 {room.canPin && <button type="button" onClick={() =>
                   void act({ type: "pin", messageId: current.id, pinned: !current.pinned })}>{current.pinned ? "Unpin" : "Pin"}</button>}
                 {commands.includes("/skill") && <button type="button" onClick={() =>
