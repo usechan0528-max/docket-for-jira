@@ -178,6 +178,46 @@ test("a stale draft version, hash or Jira source is refused with zero writes", a
   expect(env.jira.writes).toHaveLength(1);
 });
 
+test("an edit while a confirmation is between its lock and the claim is refused; the confirmed text is sent once", async () => {
+  const env = setup();
+  const d = await draft(env);
+  const policy = env.deps.approvals.ports.policy;
+  const load = policy.load.bind(policy);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  policy.load = async (...args: Parameters<typeof load>) => { await held; return load(...args); };
+  const pending = confirm(env, d);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  expect(await env.act({ action: "draft", idempotencyKey: key(), actionId: d.actionId, expectedVersion: 1,
+    payload: comment("Edited while sending") })).toMatchObject({ ok: false, code: "VERSION_CONFLICT" });
+  release();
+  expect(await pending).toMatchObject({ ok: true });
+  expect(env.jira.writes).toHaveLength(1);
+  expect(env.jira.writes[0]).toMatchObject({ payload: comment() });
+});
+
+test("a confirmation that fails before the claim releases its lock so the owner can edit", async () => {
+  const env = setup();
+  const d = await draft(env);
+  env.stop(true);
+  expect(await confirm(env, d)).toMatchObject({ ok: false, code: "STOPPED" });
+  env.stop(false);
+  expect(await env.act({ action: "draft", idempotencyKey: key(), actionId: d.actionId, expectedVersion: 1,
+    payload: comment("Edited after a blocked confirmation") })).toMatchObject({ ok: true, data: { draftVersion: 2 } });
+});
+
+test("create drafts cannot redirect project, type or reporter, and only offered create fields are accepted", async () => {
+  const env = setup();
+  const create = (fields: Record<string, string>) => env.act({ action: "draft", idempotencyKey: key(),
+    payload: { kind: "create_issue", projectId: PROJECT, issueTypeId: "10100", fields } });
+  for (const reserved of ["project", "issuetype", "reporter", "security"]) {
+    expect(await create({ summary: "x", [reserved]: "99999" })).toMatchObject({ ok: false, code: "INVALID_INPUT" });
+  }
+  expect(await create({ summary: "x", customfield_10001: "secret" })).toMatchObject({ ok: false, code: "INVALID_INPUT" });
+  expect(await create({ summary: "x", description: "Details" })).toMatchObject({ ok: true });
+  expect(env.jira.writes).toHaveLength(0);
+});
+
 test("permission revoked or the issue hidden just before the write sends nothing", async () => {
   const env = setup();
   const d = await draft(env);
@@ -264,6 +304,10 @@ test("an approval-required action waits for the approver, then writes once and c
   expect(await env.act({ action: "preview", actionId: d.actionId })).toMatchObject({ ok: true, data: { approvalRequired: true } });
   expect(await confirm(env, d)).toMatchObject({ ok: false, code: "APPROVAL_REQUIRED" });
   expect(env.jira.writes).toHaveLength(0);
+  // A private task the caller does not own cannot be linked to a project-visible approval.
+  expect(await env.act({ action: "requestApproval", actionId: d.actionId, draftVersion: d.draftVersion,
+    payloadHash: d.payloadHash, reason: "x", idempotencyKey: key(), taskId: "pt-someone-else" }))
+    .toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
 
   const requested = await env.act({ action: "requestApproval", actionId: d.actionId, draftVersion: d.draftVersion,
     payloadHash: d.payloadHash, reason: "Ask for the rollback plan.", idempotencyKey: key() });

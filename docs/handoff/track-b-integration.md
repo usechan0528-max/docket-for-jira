@@ -1,5 +1,7 @@
 # Track B 통합 어댑터 인계
 
+> 2차 연결(호스트 계층, 첫 통합 모의 판정, Track A 변경 요청, Track C 피드)은 [track-b-round-2.md](track-b-round-2.md)를 본다.
+
 ## 연결한 것 (`src/domain/integration/`)
 
 | 포트 (소비 측) | 어댑터 | 구현 기반 |

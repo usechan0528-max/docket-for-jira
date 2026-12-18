@@ -45,7 +45,7 @@
       ],
       "track": "B",
       "summary": "src/forge/project/surfaces.ts ProjectReviewService: Waiting On, Completion Check, Agent Activity, reports vs versioned reviewer decisions, instruction preview/publish/restore, copy-only follow-up drafts, Agent Settings. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
-      "blocked_reason": "Domain/resolver layer and mock tests are done; React/ADS screens need the Track A UI shell, and decisions/reports/drafts need RevisionStore persistence."
+      "blocked_reason": "Host layer in src/forge/hosts (docs/handoff/track-b-round-2.md); verified only with fake Jira, model, budget and SQLite stores (npm run check). Settings, decisions, reports, hides, policy history, tracking and cache persist in RevisionStore; Jira events and hourly reconcile share one path. Awaiting Track A registration in index.ts/manifest.yml, Forge adapters and UI screens, then real-site verification."
     },
     {
       "step": 3,
@@ -63,7 +63,7 @@
       ],
       "track": "B",
       "summary": "src/domain/release-team: personal team settings, idempotent PM->QA->PM review, code-decided readiness, 4-call cap, report freshness and access re-checks. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
-      "blocked_reason": "Domain/resolver layer and mock tests are done; messenger/room UI and Forge adapters (evidence, storage, budget, run engine, offline user impersonation) are Track A."
+      "blocked_reason": "Host layer in src/forge/hosts (docs/handoff/track-b-round-2.md); verified only with fake Jira, model, budget and SQLite stores (npm run check). releaseReviewHost/releaseReviewWorker run issue-scoped PM -> QA -> PM with queued, metered workers; parked without a background grant. Awaiting Track A registration in index.ts/manifest.yml, Forge adapters and UI screens, then real-site verification. Offline asUser access is unverified."
     },
     {
       "step": 4,
@@ -87,7 +87,7 @@
         "P19"
       ],
       "track": "B",
-      "blocked_reason": "First integration requires a real Jira Cloud site and Forge deployment (T01-T08) after Track A adapters and UI merge; not run."
+      "blocked_reason": "Read-only build composed in test/first-integration.test.ts with FIRST_INTEGRATION_GATES (Guardian off, Jira writes off); M01-M10/T01-T08 pass only in mock. T01, M10 and every real-site run need a Jira Cloud site and Forge deployment after Track A merges the hosts; not run, not recorded as passed."
     },
     {
       "step": 5,
@@ -100,7 +100,7 @@
       ],
       "track": "B",
       "summary": "src/domain/guardian: five modes, calls only for ambiguous incidents, per-version dedupe, isolation on repeated failure, budget fallback to human review. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
-      "blocked_reason": "Domain/resolver layer and mock tests are done; Track A budget release, Guardian model prompt/schema and Safety Engine submit are needed (docs/handoff/track-b-guardian-safety.md)."
+      "blocked_reason": "Host layer in src/forge/hosts (docs/handoff/track-b-round-2.md); verified only with fake Jira, model, budget and SQLite stores (npm run check). guardianHost/guardianSubmit force effective mode Off until the first integration passes; zero Guardian model or budget calls. Guardian comparison waits for 02/4 on a real site and Track A budget/reviewer ports."
     },
     {
       "step": 6,
@@ -114,7 +114,7 @@
       ],
       "track": "B",
       "summary": "src/domain/safety-center: personal/admin controls, Emergency Stop and resume without replay, incidents, usage 70/90/100%. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
-      "blocked_reason": "Domain/resolver layer and mock tests are done; Safety Center and Usage & Budget screens need the Track A UI shell; budget ledger fields are Track A."
+      "blocked_reason": "Host layer in src/forge/hosts (docs/handoff/track-b-round-2.md); verified only with fake Jira, model, budget and SQLite stores (npm run check). safetyHost: personal/admin stop and resume without replay, incidents, usage with unknown values kept unknown. Awaiting Track A registration in index.ts/manifest.yml, Forge adapters and UI screens, then real-site verification."
     }
   ]
 }

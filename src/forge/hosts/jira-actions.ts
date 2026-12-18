@@ -122,9 +122,14 @@ export interface StoredDraft {
   createHash: string;
   /** Draft version a confirmation started for; edits are refused while it may have reached Jira. */
   inFlight: number | null;
+  /** When the confirmation lock was taken; a lock with no dispatch record expires after LOCK_LEASE_MS. */
+  lockedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
+
+/** A confirmation that never reached the single dispatch claim cannot hold the draft longer than this. */
+export const LOCK_LEASE_MS = 5 * 60_000;
 
 const personal = (caller: Caller): Scope => ({ installationId: caller.installationId, area: "personal", ownerId: caller.accountId });
 const draftResource = (actionId: string) => "jira-action:" + actionId;
@@ -294,7 +299,9 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
         if (c.draftVersion !== d.draftVersion || c.payloadHash !== d.payloadHash) return fail("STALE_DRAFT");
         if (c.confirmed !== true) return fail("CONFIRMATION_REQUIRED");
         // Lock the draft version before dispatch so an edit cannot start a second write for the same change.
-        if (d.inFlight !== d.draftVersion && !await writeDraft(deps.revisions, caller, d.rev, { ...d, inFlight: d.draftVersion })) {
+        const lockedAt = new Date(deps.approvals.ports.clock.now()).toISOString();
+        if (d.inFlight !== d.draftVersion &&
+            !await writeDraft(deps.revisions, caller, d.rev, { ...d, inFlight: d.draftVersion, lockedAt })) {
           const raced = await readDraft(deps.revisions, caller, c.actionId);
           // A concurrent confirmation of the same draft locked it first; the executor's claim decides.
           if (raced?.draftVersion !== d.draftVersion || raced.payloadHash !== d.payloadHash || raced.inFlight !== d.draftVersion) {
@@ -307,6 +314,7 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
           caller: ctx, draft: toActionDraft(d),
           confirmation: { confirmed: true, payloadHash: c.payloadHash, draftVersion: c.draftVersion, idempotencyKey: c.idempotencyKey }
         }, ports);
+        if (!result.ok) await releaseLock(deps, caller, d);
         return result.ok ? ok(result.data) : fail(actionCode(result.code));
       }
       case "reconcile": {
@@ -323,6 +331,12 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
         if (c.draftVersion !== d.draftVersion || c.payloadHash !== d.payloadHash) return fail("STALE_DRAFT");
         const resolved = await deps.resolver.resolve(caller.installationId, targetOf(d.payload));
         if (!resolved) return fail("NOT_AVAILABLE");
+        // Only the caller's own private task may be linked to a project-visible approval.
+        if (c.taskId) {
+          const task = await deps.tasks(caller).getTask({ installationId: caller.installationId, accountId: caller.accountId },
+            { requestId: "jira-action-approval-link", taskId: c.taskId });
+          if (!task.ok || task.data.ownerId !== caller.accountId) return fail("NOT_AVAILABLE");
+        }
         const { before, after } = await changeOf(d.payload, caller, deps.fields);
         const api = approvalHandlers(approvalPortsFor(deps.approvals, caller, { kind: "project", projectId: resolved.projectId }));
         const created = await api.create({ installationId: caller.installationId, accountId: caller.accountId }, {
@@ -344,6 +358,21 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
   });
 }
 
+function lockHeld(deps: JiraActionsHostDeps, d: StoredDraft): boolean {
+  const at = d.lockedAt ? Date.parse(d.lockedAt) : NaN;
+  // Locks from before lockedAt existed have no lease and stay held (fail closed).
+  return !Number.isFinite(at) || deps.approvals.ports.clock.now() - at < LOCK_LEASE_MS;
+}
+
+/** After a confirmation failed before the dispatch claim, let the owner edit again. */
+async function releaseLock(deps: JiraActionsHostDeps, caller: Caller, d: StoredDraft): Promise<void> {
+  if (await dispatchOf(deps, caller, d.actionId, d.draftVersion)) return;
+  const latest = await readDraft(deps.revisions, caller, d.actionId);
+  if (!latest || latest.inFlight !== d.draftVersion || latest.draftVersion !== d.draftVersion) return;
+  const { lockedAt: _lockedAt, ...rest } = latest;
+  await writeDraft(deps.revisions, caller, latest.rev, { ...rest, inFlight: null });
+}
+
 async function saveDraft(deps: JiraActionsHostDeps, caller: Caller,
   c: Extract<JiraActionCommand, { action: "draft" }>): Promise<HostResult<unknown>> {
   const checked = checkPayload(c.payload);
@@ -363,6 +392,9 @@ async function saveDraft(deps: JiraActionsHostDeps, caller: Caller,
       const sent = await dispatchOf(deps, caller, existing.actionId, existing.inFlight);
       if (sent?.status === "succeeded") return fail("DUPLICATE");
       if (sent && sent.status !== "failed" && sent.status !== "blocked") return fail("RESULT_UNKNOWN");
+      // A confirmation is between its lock and the dispatch claim: the executor still holds the
+      // locked version, so an edit now could send the old text and later the new one.
+      if (!sent && lockHeld(deps, existing)) return fail("VERSION_CONFLICT");
     }
   } else {
     if (c.expectedVersion !== undefined) return fail("INVALID_INPUT");
@@ -375,7 +407,13 @@ async function saveDraft(deps: JiraActionsHostDeps, caller: Caller,
   if (!client) return fail("NOT_AVAILABLE");
   const latest = await client.readTarget(target);
   if (!latest) return fail("NOT_AVAILABLE");
-  if (payload.kind === "create_issue" && !latest.issueTypes?.includes(payload.issueTypeId)) return fail("INVALID_INPUT");
+  if (payload.kind === "create_issue") {
+    if (!latest.issueTypes?.includes(payload.issueTypeId)) return fail("INVALID_INPUT");
+    // Only fields Jira offers this user on the create screen for this project and type.
+    const meta = await deps.createMeta.fields(userContext(caller), payload.projectId, payload.issueTypeId);
+    const offered = new Set((meta ?? []).map(f => f.id));
+    if (!meta || Object.keys(payload.fields).some(id => !offered.has(id))) return fail("INVALID_INPUT");
+  }
   if (payload.kind === "transition" && !latest.transitions?.includes(payload.transitionId)) return fail("INVALID_INPUT");
   const sourceVersion = payload.kind === "create_issue" ? null : latest.version;
   const now = new Date(deps.approvals.ports.clock.now()).toISOString();

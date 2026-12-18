@@ -15,7 +15,7 @@
       ],
       "track": "B",
       "summary": "src/domain/workspace: owner-only private tasks, checklists, recurrence, time, per-task AI access with consent and revocation. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
-      "blocked_reason": "Domain/resolver layer and mock tests are done; screens need the Track A UI shell; RevisionStore adapter and TeamDirectory joinedAt are Track A/C."
+      "blocked_reason": "Host layer in src/forge/hosts (docs/handoff/track-b-round-2.md); verified only with fake Jira, model, budget and SQLite stores (npm run check). workspaceHost: owner-only tasks, checklists, recurrence, manual time, timer, reminders. Awaiting Track A registration in index.ts/manifest.yml, Forge adapters and UI screens, then real-site verification."
     },
     {
       "step": 1,
@@ -28,7 +28,7 @@
       ],
       "track": "B",
       "summary": "src/domain/workspace: My Work merge, List/Board/Calendar/Timeline, Quick Add, priority weights, conflicts, Today vs My Day, AI candidates. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
-      "blocked_reason": "Domain/resolver layer and mock tests are done; My Work screens need the Track A UI shell."
+      "blocked_reason": "Host layer in src/forge/hosts (docs/handoff/track-b-round-2.md); verified only with fake Jira, model, budget and SQLite stores (npm run check). workspaceHost myTasks views, Smart Lists, last view, Quick Add, My Day. Awaiting Track A registration in index.ts/manifest.yml, Forge adapters and UI screens, then real-site verification."
     },
     {
       "step": 2,
@@ -54,7 +54,7 @@
       ],
       "track": "B",
       "summary": "src/domain/approvals: single/all/any/sequential approvals, change hash, revise/expire/replace, bulk approve, decision-time re-checks, claim-once verification. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
-      "blocked_reason": "Domain/resolver layer and mock tests are done; inbox/chat card/task panel UI and Forge resolver adapters are pending Track A."
+      "blocked_reason": "Host layer in src/forge/hosts (docs/handoff/track-b-round-2.md); verified only with fake Jira, model, budget and SQLite stores (npm run check). approvalsHost: list/detail with diff, decide, revise (not for draft-bound approvals), cancel, bulk approve. Awaiting Track A registration in index.ts/manifest.yml, Forge adapters and UI screens, then real-site verification."
     },
     {
       "step": 4,
@@ -69,7 +69,7 @@
       ],
       "track": "B",
       "summary": "src/domain/actions: user-context Jira writes behind hash, confirmation, policy, approval, target version, permission and stop gates; unknown results reconciled by dispatch marker, never resent. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
-      "blocked_reason": "Real Jira writes via Forge asUser, issue/comment properties and JQL property search are unverified; confirmation UI is pending Track A."
+      "blocked_reason": "Host layer in src/forge/hosts (docs/handoff/track-b-round-2.md); verified only with fake Jira, model, budget and SQLite stores (npm run check). jiraActionsHost: draft/preview/confirm/reconcile with latest permission, confirmation, draft hash/version, edit lock and single claim; writes DISABLED by FIRST_INTEGRATION_GATES. Real asUser writes, entity properties and JQL property search unverified."
     },
     {
       "step": 5,
@@ -83,7 +83,7 @@
       ],
       "track": "B",
       "summary": "src/domain/conversion: private task -> Jira preview, confirm with version/hash checks, marker-based recovery, two-sided link. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
-      "blocked_reason": "Real Jira create and the conversion screen are unverified; needs Track A Forge adapters and UI shell."
+      "blocked_reason": "Host layer in src/forge/hosts (docs/handoff/track-b-round-2.md); verified only with fake Jira, model, budget and SQLite stores (npm run check). convertPreview/convertConfirm/convertReconcile link both sides once; gated like jira-actions. Real Jira create and conversion screen unverified."
     }
   ]
 }

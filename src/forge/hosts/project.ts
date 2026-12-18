@@ -461,7 +461,13 @@ async function act(deps: ProjectHostDeps, caller: Caller, input: Parsed, runtime
       const id = caller.issueId ?? input.issueId;
       if (!id) return fail("INVALID_INPUT");
       const result = await service.completionCheck(viewer, id);
-      return result.ok ? ok({ ...result, phase: runtime.phase(id) }) : failed(result.code);
+      if (result.ok) return ok({ ...result, phase: runtime.phase(id) });
+      // A readable issue whose result is not current (paused, queued, held or failed) shows only
+      // its phase: no requests, counts or citations from the superseded result.
+      const phase = runtime.phase(id);
+      if (phase !== null && phase !== "current" && await access.canReadIssue(viewer, id))
+        return ok({ ok: true, tally: null, sections: null, phase });
+      return failed(result.code);
     }
     case "activity":
       return ok(await service.activity(viewer, { ...(input.filters ?? {}), cursor: input.cursor ?? null }));
