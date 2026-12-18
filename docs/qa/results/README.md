@@ -33,7 +33,7 @@ QA 명세 0d77387 기준으로 각 워크트리에서 `npm run test:integration`
 
 QA 브랜치의 변경은 명세 링크, 결과, 합성 재현 스크립트로 한정했다. npm run check 통과 (Node 310, Vitest 438, pytest 70). 결과 Excel의 180개 판정을 다시 읽어 원자료와 대조했다. 모의 권한 회수와 중복 게시 방지 검사는 실계정 권한 차이와 외부 모델 검증을 대신하지 않는다.
 
-시험 마감 시 A에서 작성 중인 미커밋 test/project-model.test.ts도 별도 실행했다. src/forge/project-model 모듈 부재로 테스트 수집이 실패했다. 위 표는 커밋 기준이며 이 신규 파일은 180건 외 추가 검사다. 구현 완료 후 다시 실행해야 한다.
+시험 마감 시 A에서 작성 중인 미커밋 test/project-model.test.ts도 별도 실행했다. 최초에는 모듈 부재로 수집이 실패했고 src/forge/project-model.ts 추가 후 재실행에서 5건 모두 통과했다. 위 표는 커밋 기준이며 이 신규 파일은 180건 외 추가 검사다. 모의 SDK 검사로 현 배포본의 차단 판정은 유지한다.
 
 ## 실패 10건
 
