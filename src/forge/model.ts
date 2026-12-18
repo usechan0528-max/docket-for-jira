@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { quoteCost, type Meter } from "../domain/budget.js";
 
+// Only a trusted grant can supply the price and scope. A default is not a grant.
+export const DEFAULT_APP_MODEL = "gpt-6.2-sol";
+export const grantedModel = z.string().trim().min(1).max(255).default(DEFAULT_APP_MODEL);
+
 const policy = z.object({
   model: z.string().trim().min(1),
   mode: z.enum(["Fast", "Standard", "Reasoning", "Summary"]),
@@ -22,11 +26,12 @@ export async function activeModels(): Promise<string[]> {
   }
 }
 
-/** Policies are supplied in administrator preference order. No implicit tier escalation. */
+/** Auto pins the authorized default if present. Explicit profiles retain administrator order. */
 export function selectModel(mode: ModelMode, policies: readonly ModelPolicy[],
   available: readonly string[], costLimit: number): ModelSelection | null {
   if (!Number.isSafeInteger(costLimit) || costLimit < 0) return null;
-  for (const candidate of policies) {
+  const preferred = mode === "Auto" ? policies.filter(p => typeof p?.model === "string" && p.model.trim() === DEFAULT_APP_MODEL) : [];
+  for (const candidate of preferred.length ? preferred : policies) {
     const parsed = policy.safeParse(candidate);
     if (!parsed.success) continue;
     const p = parsed.data;

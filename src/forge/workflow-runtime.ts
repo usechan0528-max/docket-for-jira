@@ -1,6 +1,6 @@
 import {createHash} from "node:crypto";
 import {z} from "zod";
-import {activeModels,modelAuthority,selectModel} from "./model";
+import {activeModels,grantedModel,modelAuthority,selectModel} from "./model";
 import type {RuntimeProvider} from "./command-router";
 import type {BudgetLimit} from "../domain/budget";
 
@@ -9,7 +9,7 @@ const positive=z.number().int().positive();
 const policy=z.strictObject({
   installationId:id,accountId:id,teamId:id,area:z.enum(["personal","project"]),
   projectId:id.optional(),roomId:id,targets:z.array(id).min(1).max(32),expiresAt:positive,
-  model:id,inputRate:z.number().int().nonnegative(),outputRate:z.number().int().nonnegative(),
+  model:grantedModel,inputRate:z.number().int().nonnegative(),outputRate:z.number().int().nonnegative(),
   maxInputTokens:positive,maxOutputTokens:positive,dailyCost:positive,dailyCalls:positive,
   rootCost:positive,rootCalls:positive,allowDraft:z.boolean()
 });

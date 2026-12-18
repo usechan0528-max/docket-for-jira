@@ -66,3 +66,18 @@ test("release prompts reject tool outputs and retain usage on invalid JSON",asyn
   await expect(reviewCompletion(selected,"pm",{},record)).rejects.toThrow();
   expect(record).toHaveBeenCalledTimes(1);
 });
+
+test("an omitted app model requires active GPT-6.2-Sol and never silently switches providers",async()=>{
+  enable({model:undefined});
+  const runtime=await workflowRuntime(actor,location,scope);
+  expect(runtime).not.toBeNull();
+  sdk.list.mockResolvedValueOnce({models:[{model:"approved",status:"active"}]});
+  expect(await runtime!.authority(job,facts)).toBeNull();
+  sdk.list.mockResolvedValueOnce({models:[{model:"gpt-6.2-sol",status:"active"}]});
+  expect(await runtime!.authority(job,facts)).not.toBeNull();
+  expect(sdk.chat).not.toHaveBeenCalled();
+  for(const model of ["",null,"  "]) {
+    enable({model});
+    expect(await workflowRuntime(actor,location,scope)).toBeNull();
+  }
+});

@@ -38,3 +38,16 @@ test("only a scoped review grant with current evidence and policy can activate t
   expect(await resolve()).toBeNull();
   expect(mock.chat).not.toHaveBeenCalled();
 });
+
+test("an omitted review model selects GPT-6.2-Sol for both roles only when available",async()=>{
+  vi.stubEnv("DOCKET_REVIEW_GRANT",JSON.stringify({...policy,model:undefined}));
+  mock.check.mockResolvedValue(true);
+  mock.settings.mockResolvedValue({value:{generation:3,enabled:true,paused:false,policy:{version:"1"},excludedLabels:[]}});
+  mock.getIssue.mockResolvedValue({kind:"facts",facts:{...task,complete:true,sources:[],sourceVersion:1},labels:[]});
+  mock.list.mockResolvedValueOnce({models:[{model:"approved",status:"active"}]});
+  expect(await approvedReview({} as never,task)).toBeNull();
+  mock.list.mockResolvedValueOnce({models:[{model:"gpt-6.2-sol",status:"active"}]});
+  const grant=await approvedReview({} as never,task);
+  expect(grant?.model).toMatchObject({qaModelVersion:"gpt-6.2-sol",pmModelVersion:"gpt-6.2-sol"});
+  expect(mock.chat).not.toHaveBeenCalled();
+});

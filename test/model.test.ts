@@ -140,3 +140,12 @@ test("offline execution binds one exact server job and drops a reply revoked dur
   expect(JSON.stringify(ledger)).not.toContain("Pending");
   expect(evidence).toHaveBeenCalledWith({installationId:"site",accountId:"owner",projectId:"1",issueId:"2"});
 });
+
+test("Auto prefers an authorized Sol policy without changing an explicit mode or bypassing budget",()=>{
+  const sol={...standard,model:"gpt-6.2-sol"};
+  const enabled=[...available,sol.model];
+  expect(selectModel("Auto",[fast,sol],enabled,5000)?.model).toBe(sol.model);
+  expect(selectModel("Auto",[fast,sol],available,5000)).toBeNull();
+  expect(selectModel("Auto",[fast,sol],enabled,2500)).toBeNull();
+  expect(selectModel("Fast",[fast,sol],enabled,5000)?.model).toBe(fast.model);
+});
