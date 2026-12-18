@@ -16,7 +16,7 @@
     "check": "node scripts/forge-pins.mjs --check && npm run lint && npm run build && npm test && npm run harness:test",
     "setup:skills": "python scripts/setup_skills.py",
     "postinstall": "node scripts/forge-pins.mjs",
-    "test:integration": "npm run test:track-a && node test/round2-ui-browser.mjs",
+    "test:integration": "npm run test:track-a && node test/round2-ui-browser.mjs && node test/round3-ui-verification.mjs",
     "test:track-a": "npm run check && node test/surface-browser.mjs && node test/messenger-browser.mjs && node test/track-c-ui-browser.mjs",
     "test:surfaces": "npm run build && node test/surface-browser.mjs"
   },

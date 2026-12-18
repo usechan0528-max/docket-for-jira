@@ -114,3 +114,31 @@ test("a revoked fingerprint cannot return a stale overview or coach report",asyn
   await expect(host.exportCoachReport(actor,scope,"markdown")).rejects.toThrow();
   expect(await host.workspaceData.getCachedInsights(scope)).toBeNull();
 });
+
+test("live evidence is namespaced, includes approvals and fails closed on revocation", async()=>{
+  let valid=true;
+  const overview={
+    waitingOn:[{requestId:"W",issueKey:"issue:10",route:"/waiting"}],
+    approvals:[{approvalId:"A",issueKey:"approval:1",route:"/approvals"}],
+    risks:[{riskId:"R",issueKey:"issue:99",severity:"high"}]
+  };
+  const host=new TrackCPersistentHost(createSqliteRevisions(),{ports:{
+    taskSnapshot:async()=>({tasks:[],samples:[],fingerprint:"task"}),
+    evidenceSnapshot:async()=>({complete:valid,fingerprint:"fp",resourceIds:["issue:10","approval:1"],overview})
+  }});
+  const {scope,actor}=(await host.resolveCaller(minaCtx,"personal"))!;
+  if(scope.scopeType!=="personal") throw Error("Expected personal scope");
+  expect((await host.getInsightsAndCoach(actor,scope)).evidenceSummary).toBeUndefined();
+  await host.workspaceData.setConsent(scope,true);
+  const view=await host.getLiveOverview(actor,scope);
+  expect(view.widgets.find(w=>w.id==="waiting_on")?.count).toBe(1);
+  expect(view.widgets.find(w=>w.id==="approval_inbox")?.count).toBe(1);
+  expect(JSON.stringify(view)).not.toContain("issue:99");
+  expect((await host.getInsightsAndCoach(actor,scope)).evidenceSummary).toEqual({waiting:1,approvals:1,risks:0});
+  valid=false;
+  expect((await host.getInsightsAndCoach(actor,scope)).evidenceSummary).toBeNull();
+  const revoked=await host.getLiveOverview(actor,scope);
+  expect(JSON.stringify(revoked)).not.toContain("issue:10");
+  for(const id of ["waiting_on","approval_inbox","top_risks","work_status"])
+    expect(revoked.widgets.find(w=>w.id===id)).toMatchObject({unavailable:true,items:[]});
+});

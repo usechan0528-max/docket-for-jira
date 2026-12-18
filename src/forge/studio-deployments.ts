@@ -1229,7 +1229,8 @@ export class StudioDeploymentStore {
    */
   async reconcileChannelDirectory(
     actor: StudioDeploymentActor,
-    scope: LibraryScope
+    scope: LibraryScope,
+    canBrowse?: (projectId:string)=>Promise<boolean>
   ): Promise<ChannelRecoveryStatus> {
     const channelScope = assertScopeAccess(actor, scope, true);
     const prevState = await this.readState(channelScope);
@@ -1251,6 +1252,10 @@ export class StudioDeploymentStore {
       };
     }
 
+    const projects = new Set(authoritativeAssignments.flatMap(item=>item.deployment.connectedProjectIds));
+    for (const project of projects) {
+      if (!canBrowse || !await canBrowse(project)) throw Error("NOT_AVAILABLE");
+    }
     const nextChannelDirectoryVersion = await publishTeamChannels(
       this.revisions,
       channelScope,

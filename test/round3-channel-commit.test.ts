@@ -103,3 +103,67 @@ test("a legacy directory orphaned before the first Studio insert stays inaccessi
   expect(await deploy()).toMatchObject({ok:true});
   expect((await rooms())?.rooms.length).toBeGreaterThan(0);
 });
+
+test("explicit recovery advances the abandoned SQL version exactly once and never restores a revoked deployment",async()=>{
+  const {call,deploy,db,interrupt,rooms}=await fixture();
+  const first=await deploy();
+  if(!first.ok) throw Error();
+  const {deploymentId,deploymentVersion}=first.data as any;
+  expect(await call("studio.revoke",{deploymentId,expectedVersion:deploymentVersion})).toMatchObject({ok:true});
+  interrupt();
+  expect(await deploy()).toMatchObject({ok:false});
+  db.exec("DROP TRIGGER outage");
+  expect(await call("studio.channels.status")).toMatchObject({ok:true,data:{inSync:false,actualChannelDirectoryVersion:3}});
+  for(let i=0;i<2;i++) expect(await call("studio.channels.reconcile")).toMatchObject({
+    ok:true,data:{inSync:true,actualChannelDirectoryVersion:4,expectedChannelDirectoryVersion:4}
+  });
+  expect((await rooms())?.rooms).toEqual([]);
+});
+
+test("only project admins can set explicit participant grants for the current deployment",async()=>{
+  const {revisions}=setup();
+  const admin=(allow:boolean)=>request.mockResolvedValue({ok:true,json:async()=>({permissions:{
+    BROWSE_PROJECTS:{havePermission:true},ADMINISTER_PROJECTS:{havePermission:allow}}})});
+  admin(true);
+  const call=(name:string,fields={})=>studioCall(revisions,ctx,"shared",{name,payload:{requestId:"r",...fields}});
+  await studioCall(revisions,ctx,"shared",save);
+  await call("studio.publish",{definitionId:"team-1",expectedVersion:1,idempotencyKey:"p"});
+  const deployed=await call("studio.deploy",{teamDefinitionId:"team-1",projectIds:["10"]});
+  if(!deployed.ok) throw Error("deploy failed");
+  const {deploymentId,deploymentVersion}=deployed.data as any;
+  const args={deploymentId,expectedVersion:deploymentVersion,humans:[{id:"owner",name:"Owner",canSend:true,canPin:false}]};
+  const list=()=>call("studio.participants.list",{deploymentId,expectedVersion:deploymentVersion});
+  expect(await list()).toMatchObject({ok:true,data:[{id:"owner"}]});
+  admin(false);
+  expect(await list()).toMatchObject({ok:false});
+  expect(await call("studio.participants",args)).toMatchObject({ok:false});
+  admin(true);
+  expect(await call("studio.participants",args)).toMatchObject({ok:true});
+  expect(await call("studio.participants",args)).toMatchObject({ok:false});
+});
+
+test("citation checks ignore client authority and return no quotes for revoked documents",async()=>{
+  const {call}=await fixture();
+  const doc=await call("knowledge.connect",{title:"Q",content:"test quote",sourceType:"txt",referenceMode:"Live"});
+  if(!doc.ok) throw Error("document failed");
+  const {sourceId}=doc.data as any;
+  const citations=[{sourceId,citedRevision:"previous"}];
+  expect(await call("knowledge.verifyCitations",{citations})).toMatchObject({ok:true,data:{staleCount:1}});
+  await call("knowledge.disconnect",{sourceId,revoke:true});
+  expect(await call("knowledge.verifyCitations",{citations})).toMatchObject({ok:true,data:{items:[{quote:null}]}});
+  expect(await call("knowledge.verifyCitations",{citations,hasSourceAccess:true})).toMatchObject({ok:false});
+});
+
+test("channel recovery cannot republish a personal deployment after linked project access is lost",async()=>{
+  const {deploy,call,interrupt,db,rooms}=await fixture();
+  const allow=(granted:boolean)=>request.mockResolvedValue({ok:true,json:async()=>({
+    permissions:{BROWSE_PROJECTS:{havePermission:granted}}})});
+  allow(true);
+  expect(await deploy(["10"])).toMatchObject({ok:true});
+  interrupt();
+  expect(await deploy(["10"])).toMatchObject({ok:false});
+  db.exec("DROP TRIGGER outage");
+  allow(false);
+  expect(await call("studio.channels.reconcile")).toMatchObject({ok:false});
+  expect(await rooms()).toBeNull();
+});

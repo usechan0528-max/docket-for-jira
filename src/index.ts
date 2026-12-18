@@ -42,7 +42,7 @@ function entryPoint(moduleKey: string) {
     parseIdentity(context) ? resolveSurface({ ...context, moduleKey }, payload, jira)
       : { status: "unavailable" }
   );
-  const routes=moduleKey==="docket-global"?["workspace.call","approval.call"]:
+  const routes=moduleKey==="docket-global"?["workspace.call","approval.call","jira.actions"]:
     moduleKey==="docket-project"?["project.call","approval.call","release.review"]:["project.call"];
   for (const name of routes) {
     resolver.define(name,({context,payload})=>interactive(revisions,moduleKey,context,name,payload));

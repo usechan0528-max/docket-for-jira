@@ -23,7 +23,8 @@ export async function directoryCommitted(store: RevisionStore, scope: Scope,
  * the source row, then fence the source commit by that projection's SQL version.
  * A retry replaces an abandoned projection without ever reusing its version.
  */
-export function studioChannelStore(store: RevisionStore, recheck: () => Promise<boolean>): RevisionStore {
+export function studioChannelStore(store: RevisionStore, recheck: () => Promise<boolean>,
+  mode: "normal" | "reconcile" = "normal"): RevisionStore {
   let pending: {key:string; version:number} | undefined;
   const adapter: RevisionStore = Object.create(store);
   adapter.transition = async function<T,R>(scope: Scope, resource: string, initial: T,
@@ -60,9 +61,11 @@ export function studioChannelStore(store: RevisionStore, recheck: () => Promise<
     const version = await store.transition(scope, directory, initial, old => {
       const actual = (old as Directory).version;
       if (!Number.isSafeInteger(actual) || actual < committed) return conflict();
-      // Studio validates the logical predecessor; SQL always advances physically.
-      const proposal = reduce({...old, version:committed});
-      if (proposal.result !== committed + 1) return conflict();
+      // Recovery must match the observed physical revision. Normal retries match
+      // the last committed logical version and replace an abandoned projection.
+      const predecessor = mode === "reconcile" ? actual : committed;
+      const proposal = reduce({...old, version:predecessor});
+      if (proposal.result !== predecessor + 1) return conflict();
       return {state:{...proposal.state, version:actual + 1},result:actual + 1};
     }, {resource:deployments,version:source.version});
     pending = {key, version};

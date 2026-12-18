@@ -11,7 +11,7 @@ vi.mock("@forge/api",()=>({
     if(id) fake.users.push(id);
     return {requestJira:async (path:string)=>({ok:fake.read,status:fake.read?200:403,json:async()=>
       path.includes("mypermissions")?{permissions:{BROWSE_PROJECTS:{havePermission:fake.read},
-        ADMINISTER_PROJECTS:{havePermission:fake.admin}}}:{id:"45",key:"PAY-42",fields:{project:{id:"22"}}}})};
+        ADMINISTER_PROJECTS:{havePermission:fake.admin}}}:{id:"45",key:"PAY-42",fields:{project:{id:"22"},updated:"2026-12-19T00:00:00Z"}}})};
   }},
   route:(parts:TemplateStringsArray,...values:unknown[])=>String.raw(parts,...values)
 }));
@@ -104,4 +104,45 @@ test("deployed teams, personal task grants and both overview routes share the sa
   await overview(1);
   await task({action:"setAccess",expectedVersion:sharedTask.version,input:{taskId:created.id,mode:"none"}});
   await overview(0);
+});
+
+test("the live Jira action route permits private previews only and checks access again",async()=>{
+  const {call}=fixture();
+  const act=(input:unknown)=>call("global","jira.actions",input);
+  const input={action:"draft",idempotencyKey:"draft-test",payload:{kind:"comment",issueId:"45",body:"Please review."}};
+  expect(await call("issue","jira.actions",input)).toMatchObject({ok:false});
+  const draft=await act(input);
+  expect(draft).toMatchObject({ok:true});
+  if(!draft.ok) throw Error("draft failed");
+  const {actionId}=draft.data as {actionId:string};
+  expect(await act({action:"preview",actionId})).toMatchObject({ok:true,data:{writesEnabled:false,canConfirm:false}});
+  for(const action of ["confirm","convertConfirm","requestApproval","reconcile","get"])
+    expect(await act({action,actionId})).toMatchObject({ok:false,code:"DISABLED"});
+  fake.read=false;
+  expect(await act({action:"preview",actionId})).toMatchObject({ok:false});
+});
+
+test("the policy loader binds the current Jira window to the installation, actor and project",async()=>{
+  const {store}=fixture();
+  const {liveApprovals}=await import("../src/forge/action-policy");
+  const {RevisionWriteVolume,JIRA_WRITE_WINDOW_MS}=await import("../src/forge/hosts/jira-actions");
+  const caller={installationId:"site",accountId:"me",cloudId:"local",moduleKey:"docket-global"};
+  const {load}=liveApprovals(store,caller).ports.policy;
+  const actor={kind:"user" as const,userId:"me"};
+  await new RevisionWriteVolume(store).reserve({installationId:"site",projectId:"22",dispatchId:"one",
+    max:2,at:Date.now(),windowMs:JIRA_WRITE_WINDOW_MS});
+  expect(await load("site",{projectId:"22"},actor)).toMatchObject({usage:{jiraWritesInWindow:1},policy:{limits:{maxJiraWritesPerWindow:0}}});
+  try {
+    vi.stubEnv("DOCKET_JIRA_WRITE_LIMIT",JSON.stringify({installationId:"site",projectId:"22",maxJiraWritesPerWindow:3}));
+    const limited=await load("site",{projectId:"22"},actor);
+    expect(limited.policy.limits.maxJiraWritesPerWindow).toBe(3);
+    expect(limited.policy.layers[0]?.modes.post_comment).toBe("disabled");
+    expect((await load("site",{projectId:"23"},actor)).policy.limits.maxJiraWritesPerWindow).toBe(0);
+    vi.stubEnv("DOCKET_JIRA_WRITE_LIMIT","invalid");
+    expect((await load("site",{projectId:"22"},actor)).policy.limits.maxJiraWritesPerWindow).toBe(0);
+  } finally {vi.unstubAllEnvs();}
+  await expect(load("other",{projectId:"22"},actor)).rejects.toThrow();
+  await expect(load("site",{projectId:"22"},{...actor,userId:"other"})).rejects.toThrow();
+  fake.read=false;
+  await expect(load("site",{projectId:"22"},actor)).rejects.toThrow();
 });

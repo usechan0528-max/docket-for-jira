@@ -1,5 +1,7 @@
 import {computeInsights} from "../domain/insights/index.js";
 import {planCoaching, type CoachExportFormat} from "../domain/coach/index.js";
+import type {EvidenceFeedPage} from "./hosts/evidence-feed";
+type EvidenceSnapshot=Pick<EvidenceFeedPage,"complete"|"fingerprint"|"resourceIds"|"overview">;
 import type {StudioTaskSnapshot} from "./studio-feed.js";
 import { parseIdentity } from "../domain/access.js";
 import type { ApprovalStore as ApprovalStorePort } from "../domain/approvals/types.js";
@@ -48,6 +50,7 @@ export interface PersistedDefinitionCollection {
 }
 
 export interface TrackCHostPorts {
+  readonly evidenceSnapshot?:(actor:StudioDeploymentActor)=>Promise<EvidenceSnapshot | null>;
   readonly taskSnapshot?:(actor:StudioDeploymentActor)=>Promise<StudioTaskSnapshot>;
   readonly isProjectMember?: (accountId: string, projectId: string) => Promise<boolean>;
   readonly isProjectAdmin?: (accountId: string, projectId: string) => Promise<boolean>;
@@ -313,10 +316,29 @@ export class TrackCPersistentHost {
     return {scope,baseline,check,data:{consentActive:consent.active,insights,coachingPlan,goals}};
   }
 
+  // No stored or cross-request evidence. Rebuild the authorized subset for every read.
+  private async evidence(actor:StudioDeploymentActor) {
+    const page=await this.ports.evidenceSnapshot?.(actor).catch(()=>null);
+    if(!page?.complete) return null;
+    const grants=new Set(page.resourceIds);
+    const allowed=(item:{issueKey:string})=>grants.has(item.issueKey);
+    return {
+      waitingOn:page.overview.waitingOn.filter(allowed),
+      approvals:page.overview.approvals.filter(allowed),
+      risks:page.overview.risks.filter(allowed),
+      grants
+    };
+  }
+
   async getInsightsAndCoach(actor:StudioDeploymentActor,scope:LibraryScope) {
     const {check,data}=await this.liveCoach(actor,scope);
+    const enabled=data.consentActive && !!this.ports.evidenceSnapshot;
+    const evidence=enabled ? await this.evidence(actor) : null;
     await check();
-    return data;
+    // Jira context never becomes a task sample, a coaching goal or an export.
+    return {...data,evidenceSummary:!enabled ? undefined : evidence ? {
+      waiting:evidence.waitingOn.length,approvals:evidence.approvals.length,risks:evidence.risks.length
+    } : null};
   }
 
   async exportCoachReport(actor:StudioDeploymentActor,scope:LibraryScope,format:CoachExportFormat) {
@@ -367,8 +389,11 @@ export class TrackCPersistentHost {
     }
 
     const snapshot=await this.ports.taskSnapshot?.(actor);
+    const evidence=await this.evidence(actor);
     const permitted=new Set(snapshot?.tasks.map(t=>t.id));
-    const hasAccess=(id:string)=>this.ports.hasResourceAccess
+    const hasAccess=(id:string)=>this.ports.evidenceSnapshot
+      ? permitted.has(id) || !!evidence?.grants.has(id)
+      : this.ports.hasResourceAccess
       ? this.ports.hasResourceAccess(actor.accountId,id)===true : permitted.has(id);
     const [tasks, deployments] = await Promise.all([
       snapshot ? snapshot.tasks : this.ports.loadPersonalTasks ? this.ports.loadPersonalTasks(actor.accountId) : Promise.resolve([]),
@@ -379,13 +404,19 @@ export class TrackCPersistentHost {
       scope,
       { accountId: actor.accountId, hasResourceAccess: hasAccess },
       {
+        waitingOn:evidence?.waitingOn, approvals:evidence?.approvals, risks:evidence?.risks,
         personalTasks: tasks,
         teamDeployments: deployments.map((r) => r.deployment),
-        approvalStore: this.ports.hasResourceAccess ? this.ports.approvalStore : undefined,
-        reviewService: this.ports.hasResourceAccess ? this.ports.reviewService : undefined
+        approvalStore: !this.ports.evidenceSnapshot && this.ports.hasResourceAccess ? this.ports.approvalStore : undefined,
+        reviewService: !this.ports.evidenceSnapshot && this.ports.hasResourceAccess ? this.ports.reviewService : undefined
       }
     );
     await this.checkSnapshot(actor,snapshot);
+    if(this.ports.evidenceSnapshot && !evidence) {
+      const hidden=new Set(["waiting_on","approval_inbox","top_risks","work_status"]);
+      return {...view,widgets:view.widgets.map(w=>hidden.has(w.id)
+        ? {...w,items:[],count:0,unavailable:true} : w)};
+    }
     return view;
   }
 

@@ -79,6 +79,7 @@ export interface OverviewDataInput {
 }
 
 export interface OverviewWidget {
+  readonly unavailable?: boolean;
   readonly id: string;
   readonly title: string;
   readonly count: number;

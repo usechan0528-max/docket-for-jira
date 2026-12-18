@@ -41,6 +41,19 @@ export function ConnectedStudio({
   initialDeployments
 }: ConnectedStudioProps) {
   const [definitions, setDefinitions] = useState<readonly StoredDefinition[]>(initialDefinitions ?? []);
+  const [repair, setRepair] = useState(false);
+  async function checkChannels(reconcile=false) {
+    setRepair(false);
+    setStatus("busy");
+    try {
+      const result = reconcile ? await client.reconcileChannelDirectory!(scope) :
+        await client.getChannelRecoveryStatus!(scope);
+      setRepair(!result.inSync);
+      setNotice(result.inSync ? "Channels match saved deployments." :
+        "Channels differ from saved deployments. Recovery republishes the last saved permissions. Retry any interrupted revocation first.");
+    } catch { setNotice("Channel status unavailable. Check your access and refresh."); }
+    finally { setStatus("ready"); }
+  }
   const [deployments, setDeployments] = useState<readonly TeamDeployment[]>(initialDeployments ?? []);
   const [selectedId, setSelectedId] = useState<string>(initialDefinitions?.[0]?.definitionId ?? "");
   const [preview, setPreview] = useState<PlaygroundPreviewResult | null>(null);
@@ -186,6 +199,14 @@ export function ConnectedStudio({
 
       <section className="studio-panel" aria-label="Active team deployments and leadership">
         <h3>Deployed Teams &amp; Leadership ({deployments.length})</h3>
+        {client.getChannelRecoveryStatus && (
+          <div className="docket-fields">
+            <button type="button" disabled={status==="busy"} onClick={()=>void checkChannels()}>Check channels</button>
+            {repair && client.reconcileChannelDirectory && (
+              <button type="button" disabled={status==="busy"} onClick={()=>void checkChannels(true)}>Restore saved channels</button>
+            )}
+          </div>
+        )}
         {deployments.length === 0 ? (
           <StatusNote title="No teams deployed">
             Publish a team definition and deploy it to publish scoped Messenger channels.
@@ -200,6 +221,8 @@ export function ConnectedStudio({
                     {dep.status} · {dep.aiMemberCount}/15 AI · {dep.leaderMode} ({dep.leaderPreset})
                   </span>
                 </div>
+                {scope==="shared" && dep.status==="Active" && client.listParticipants && client.updateParticipants &&
+                  <ParticipantEditor key={dep.deploymentVersion} client={client} dep={dep} refresh={refresh}/>}
                 <p className="studio-muted">
                   Projects: {dep.connectedProjectIds.length ? dep.connectedProjectIds.join(", ") : "None (personal)"}
                 </p>
@@ -286,4 +309,48 @@ export function ConnectedStudio({
       </section>
     </div>
   );
+}
+
+function ParticipantEditor({client,dep,refresh}:{
+  client:TrackCBridgeClient;dep:TeamDeployment;refresh:()=>Promise<void>
+}) {
+  type Human=Awaited<ReturnType<NonNullable<TrackCBridgeClient["listParticipants"]>>>[number];
+  const [people,setPeople]=useState<readonly Human[]>();
+  const [busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState("");
+  async function manage(save:boolean) {
+    setBusy(true);
+    setNotice("");
+    try {
+      if(save && people) {
+        await client.updateParticipants!("shared",dep.deploymentId,dep.deploymentVersion,people);
+        setPeople(undefined);
+        await refresh();
+      } else setPeople(await client.listParticipants!("shared",dep.deploymentId,dep.deploymentVersion));
+    } catch {
+      setPeople(undefined);
+      setNotice("Check project admin access and refresh the deployment.");
+    } finally { setBusy(false); }
+  }
+  return <div className="docket-fields">
+    {notice && <span role="alert">{notice}</span>}
+    {!people ? <button type="button" disabled={busy} onClick={()=>void manage(false)}>Manage participants</button> :
+      <fieldset disabled={busy}>
+        <legend>Channel access for {dep.name}</legend>
+        {people.map((person,i)=>{
+          const change=(patch:Partial<Human>)=>setPeople(rows=>rows?.map((row,j)=>i===j?{...row,...patch}:row));
+          return <div key={i} className="docket-fields">
+            <label>Account ID<input value={person.id} onChange={e=>change({id:e.currentTarget.value})}/></label>
+            <label>Display name<input value={person.name} onChange={e=>change({name:e.currentTarget.value})}/></label>
+            <label><input type="checkbox" checked={person.canSend} onChange={e=>change({canSend:e.currentTarget.checked})}/>Send</label>
+            <label><input type="checkbox" checked={person.canPin} onChange={e=>change({canPin:e.currentTarget.checked})}/>Pin</label>
+            <button type="button" onClick={()=>setPeople(people.filter((_,j)=>i!==j))}>Remove</button>
+          </div>;
+        })}
+        <button type="button" onClick={()=>setPeople([...people,{id:"",name:"",canSend:false,canPin:false}])}>Add participant</button>
+        <button type="button" disabled={!people.length || people.some(p=>!p.id.trim() || !p.name.trim())}
+          onClick={()=>void manage(true)}>Save participants</button>
+        <button type="button" onClick={()=>setPeople(undefined)}>Cancel</button>
+      </fieldset>}
+  </div>;
 }

@@ -26,6 +26,8 @@ export function ConnectedKnowledgeMemory({
   const [proposals, setProposals] = useState<readonly MemoryProposal[]>(initialProposals ?? []);
   const [memories, setMemories] = useState<readonly LongTermMemoryEntry[]>(initialMemories ?? []);
   const [conflicts, setConflicts] = useState<readonly KnowledgeConflict[]>([]);
+  const retrieval = React.useRef(0);
+  const [stale, setStale] = useState<readonly string[]>([]);
   const [searchResults, setSearchResults] = useState<readonly RetrievedChunk[]>([]);
   const [runWithoutMemory, setRunWithoutMemory] = useState(false);
   const [title, setTitle] = useState("Release Gate Notes");
@@ -120,19 +122,44 @@ export function ConnectedKnowledgeMemory({
           <button
             type="button"
             onClick={async () => {
-              const res = await client.searchKnowledge(
-                scope,
-                queryText.split(/\s+/).filter(Boolean)
-              );
-              setSearchResults(res.chunks);
-              setConflicts(res.conflicts);
-              setNotice(`Found ${res.chunks.length} accessible chunk(s).`);
+              const token=++retrieval.current;
+              setConflicts([]);
+              setSearchResults([]);
+              setStale([]);
+              try {
+                const res = await client.searchKnowledge(scope,queryText.split(/\s+/).filter(Boolean));
+                if(token!==retrieval.current) return;
+                setSearchResults(res.chunks);
+                setConflicts(res.conflicts);
+                setNotice(`Found ${res.chunks.length} accessible chunk(s).`);
+              } catch { if(token===retrieval.current) setNotice("Search unavailable."); }
             }}
           >
             Search
           </button>
         </div>
 
+        {scope==="personal" && client.verifyCitations && searchResults.length>0 && (
+          <button type="button" onClick={async()=>{
+            const token=++retrieval.current;
+            setSearchResults([]);
+            setConflicts([]);
+            setStale([]);
+            try {
+              const {items}=await client.verifyCitations!("personal",searchResults.map(chunk=>({
+                sourceId:chunk.sourceId,citedRevision:chunk.revision
+              })));
+              if(token!==retrieval.current) return;
+              const checked=searchResults.map((chunk,i)=>{
+                const item=items[i];
+                return item?.sourceId===chunk.sourceId && item.citedRevision===chunk.revision ? item.status : "denied";
+              });
+              setSearchResults(searchResults.filter((_,i)=>checked[i]==="valid" || checked[i]==="stale"));
+              setStale(searchResults.filter((_,i)=>checked[i]==="stale").map(chunk=>chunk.chunkId));
+              setNotice("Citations checked. Inaccessible results have been removed.");
+            } catch { if(token===retrieval.current) setNotice("Could not verify citations. Search again."); }
+          }}>Verify citations</button>
+        )}
         {searchResults.length > 0 && (
           <ItemList label="Retrieved evidence chunks">
             {searchResults.map((chunk) => (
@@ -140,7 +167,8 @@ export function ConnectedKnowledgeMemory({
                 <strong>
                   {chunk.sourceTitle} ({chunk.revision})
                 </strong>
-                <p>{chunk.quote}</p>
+                {stale.includes(chunk.chunkId) ?
+                  <span className="docket-scope">Stale citation. Search again.</span> : <p>{chunk.quote}</p>}
                 {chunk.containsDirectivePattern && (
                   <span className="docket-scope">Untrusted directive quarantined as quote</span>
                 )}
@@ -214,9 +242,14 @@ export function ConnectedKnowledgeMemory({
           setNotice("Memory permanently purged.");
         }}
         onDisconnectSource={async (sourceId) => {
+          ++retrieval.current;
+          setConflicts([]);
+          setSearchResults([]);
           await client.disconnectKnowledge(scope, sourceId, true);
           setSources((prev) => prev.filter((s) => s.sourceId !== sourceId));
-          setSearchResults((prev) => prev.filter((c) => c.sourceId !== sourceId));
+          ++retrieval.current;
+          setConflicts([]);
+          setSearchResults([]);
           setNotice("Source disconnected and revoked from retrieval.");
         }}
       />
