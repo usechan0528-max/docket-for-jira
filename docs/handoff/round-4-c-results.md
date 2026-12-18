@@ -92,3 +92,13 @@
 | 테스트 존재 | ✅ | 신규 3개 Vitest 파일(7개 시나리오) + 실빌드 Chromium 4개 진입점 검증 스크립트 추가 |
 | CRITICAL 규칙 | ✅ | 비활성 배치 변경 차단, 중단된 철회 우선 감지, 개인↔공용 격리, 50개 초과/부분 실패 `Unavailable` 표시, 거부·동의 철회 시 파생 데이터 즉시 삭제, 비밀키/`ANTHROPIC_API_KEY` 값/`eval`/`dangerouslySetInnerHTML`/로고 외 Deep Teal 0건 스캔 통과 |
 | 빌드 가능 | ✅ | `npm run check`, `npm run test:integration`, `node test/round4-ui-verification.mjs` 전원 통과 |
+
+## 2026-12-19 4차 QA 수정
+
+기준 커밋 437d5c2, 직전 6a060ce. 이번 C 수정은 사용자 승인 범위에서 로컬 검증했다. `npm run check` 통과 (Node 307, Vitest 453, pytest 70). 자동화와 브라우저 종합 결과는 QA 브랜치에서 관리한다.
+
+- 6a060ce에 C-002 예약 보고·검색 권한 회수, C-017 명시적 대체 보고 경로, C-036 기간·근거·갱신 시각 표시를 반영했다.
+- C-024·047은 합성 12종의 원문·위치·버전과 재조회 권한을 확인했다. 직접 입력으로 원격 출처나 승인을 만들 수 없다. PDF·DOCX·Excel은 위치를 포함한 추출 JSON이 필요하며 바이너리 직접 업로드는 지원하지 않는다. 실사이트 Confluence 읽기 권한이 현재 매니페스트에 없어 실연동 검증을 보류했다.
+- C-028은 버전 일치와 프로젝트 권한 확인 후 문구를 바꾼다. 삭제 시 원문과 연결 제안을 지우고 편집 시각·버전만 남긴다.
+- C-046은 직접 작성, 자연어 설명, 사용자 제공 완료 단계 및 반복 패턴 예시로 초안을 구성한다. 실제 외부 실행 없이 변수 4개를 치환하고 예상 출력·필요 권한을 표시한다. 초안에는 실행 권한이 부여되지 않는다.
+- 근거는 test/round4-qa-studio.test.ts, test/studio-host.test.ts, test/round4-report-insights.test.ts, test/studio-feed.test.ts에 남겼다. 배포, 실제 모델 호출, 병합, 푸시는 하지 않았다.

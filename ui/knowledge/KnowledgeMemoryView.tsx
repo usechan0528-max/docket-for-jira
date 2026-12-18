@@ -22,6 +22,7 @@ export interface KnowledgeMemoryViewProps {
   readonly onToggleRunWithoutMemory: () => void;
   readonly onApproveProposal: (proposalId: string, memoryScope: "project_only" | "agent_common") => void;
   readonly onRejectProposal: (proposalId: string) => void;
+  readonly onEditMemory?: (memory:LongTermMemoryEntry,text:string)=>void;
   readonly onDisableMemory: (memoryId: string) => void;
   readonly onDeleteMemory: (memoryId: string) => void;
   readonly onDisconnectSource: (sourceId: string) => void;
@@ -38,6 +39,7 @@ export function KnowledgeMemoryView({
   onToggleRunWithoutMemory,
   onApproveProposal,
   onRejectProposal,
+  onEditMemory,
   onDisableMemory,
   onDeleteMemory,
   onDisconnectSource
@@ -148,13 +150,19 @@ export function KnowledgeMemoryView({
                 {memories.map((mem) => (
                   <li key={mem.memoryId} className="km-row">
                     <div className="km-header">
-                      <strong>{mem.text ?? "(Deleted)"}</strong>
+                      <strong>{mem.text ?? (mem.status==="Disabled"?"Disabled memory":"(Deleted)")}</strong>
                       <span className="docket-scope">
                         {mem.memoryScope} · {mem.status}
                       </span>
                     </div>
+                    {mem.history?.map(change=><small key={change.version}>Edited · v{change.version} · {new Date(change.atMs).toLocaleString()}</small>)}
+                    {onEditMemory && mem.status==="Active" && <form key={mem.version} className="km-actions"
+                      onSubmit={e=>{e.preventDefault();onEditMemory(mem,String(new FormData(e.currentTarget).get("text")).trim());}}>
+                      <input name="text" aria-label="Edit memory" defaultValue={mem.text ?? ""} required />
+                      <button type="submit">Save edit</button>
+                    </form>}
                     <div className="km-actions">
-                      <button type="button" onClick={() => onDisableMemory(mem.memoryId)}>
+                      <button disabled={mem.status!=="Active"} type="button" onClick={() => onDisableMemory(mem.memoryId)}>
                         Disable
                       </button>
                       <Confirmation

@@ -16,6 +16,8 @@ export interface SkillsViewProps {
   readonly editorMode?: "Simple" | "Advanced";
   readonly skills: readonly BaseSkillSpec[];
   readonly validationError?: string | null;
+  readonly builderFields?:React.ReactNode;
+  readonly onPreviewDraft?:(payload:{name:string;kind:"Instruction"|"Action"|"Workflow"})=>void;
   readonly onSaveDraft: (payload: { name: string; kind: "Instruction" | "Action" | "Workflow" }) => void;
   readonly onExportJson: () => void;
   readonly onExportMarkdown: () => void;
@@ -28,6 +30,8 @@ export function SkillsView({
   editorMode: initialMode = "Simple",
   skills,
   validationError = null,
+  builderFields,
+  onPreviewDraft,
   onSaveDraft,
   onExportJson,
   onExportMarkdown
@@ -136,6 +140,7 @@ export function SkillsView({
                 </select>
               </div>
 
+              {builderFields}
               {mode === "Advanced" && (
                 <div aria-label="Allowed step blocks">
                   <p className="skills-muted">
@@ -156,6 +161,9 @@ export function SkillsView({
               </StatusNote>
 
               <div className="skills-actions">
+                {onPreviewDraft && <button type="button" onClick={()=>onPreviewDraft({name:skillName,kind:skillKind})}>
+                  Preview draft
+                </button>}
                 <button className="docket-primary" type="submit">
                   Save draft
                 </button>

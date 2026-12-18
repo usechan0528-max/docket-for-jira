@@ -1,3 +1,5 @@
+import {buildDraft,previewInputs,renderDraft} from "./studio-skill-preview";
+import {connectSource,readableDocuments,type ReadReference} from "./studio-references";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { COACHING_MODES } from "../domain/coach";
@@ -15,7 +17,7 @@ const empty=z.strictObject({});
 function deny():never { throw Error("NOT_AVAILABLE"); }
 
 export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope,actor:StudioDeploymentActor,
-  name:string,fields:Record<string,unknown>,browse:(id:string)=>Promise<boolean>) {
+  name:string,fields:Record<string,unknown>,browse:(id:string)=>Promise<boolean>,readReference?:ReadReference) {
   const {deployments,skills,knowledgeMemory:km,workspaceData:work}=host;
   switch(name) {
     case "studio.requests.search": {
@@ -85,9 +87,11 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
         widgetOrder:z.array(id).max(40).optional(),hiddenWidgetIds:z.array(id).max(40).optional()}).parse(fields));
     case "skills.list": empty.parse(fields); return skills.listSkills(scope);
     case "skills.create": {
-      const skill=z.strictObject({name:id,kind:z.enum(["Workflow","Instruction","Action"]),
-        steps:z.array(z.strictObject({id,type:z.enum(["Retrieve","Analyze","Output"]),label:content})).min(1).max(20)}).parse(fields);
-      return skills.createSkill(scope,{...skill,inputs:[],outputs:[]});
+      return skills.createSkill(scope,buildDraft(fields));
+    }
+    case "skills.previewDraft": {
+      const a=z.strictObject({draft:z.unknown(),inputs:previewInputs}).parse(fields);
+      return renderDraft({...buildDraft(a.draft),skillId:"preview"},a.inputs);
     }
     case "skills.publish": {
       const a=z.strictObject({skillId:id,expectedVersion}).parse(fields);
@@ -102,16 +106,27 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
       return skills.importSkill(scope,a.format,a.content);
     }
     case "skills.preview": {
-      const {skillId}=z.strictObject({skillId:id,inputs:empty}).parse(fields);
-      const result=await skills.runSkillGuarded(scope,{skillId,rootTaskId:randomUUID(),maxStepCost:0,actualStepCost:0,
+      const {skillId,inputs}=z.strictObject({skillId:id,inputs:previewInputs}).parse(fields);
+      const skill=(await skills.listSkills(scope)).find(s=>s.skillId===skillId);
+      if(!skill || actor.accountId!==scope.ownerAccountId) deny();
+      if(skill.status==="Draft") return renderDraft(skill,inputs);
+      const result=await skills.runSkillGuarded(scope,{skillId,inputs,rootTaskId:randomUUID(),maxStepCost:0,actualStepCost:0,
         // Only effect-free preview steps are automatic. No external tool or approval is issued.
         authorized:actor.accountId===scope.ownerAccountId,approvalValid:true,checkStepPermission:step=>
           ["Retrieve","Analyze","Output"].includes(step.type) && !step.actionType ? "Automatic":"Disabled"});
-      return {status:result.status,rootTaskId:result.rootTaskId,executedStepIds:result.executedStepIds};
+      return {...(result.status==="completed" ? renderDraft(skill,inputs):{}),
+        status:result.status,rootTaskId:result.rootTaskId,executedStepIds:result.executedStepIds};
     }
     case "knowledge.list":
+    case "knowledge.open":
     case "knowledge.search": {
-      const docs=(await km.listSources(scope)).filter(s=>s.sourceId.startsWith("doc-") && s.syncStatus!=="revoked");
+      const docs=await readableDocuments(host,scope,readReference);
+      if(name==="knowledge.open"){
+        const a=z.strictObject({sourceId:id,chunkId:z.string().max(512),citedRevision:id}).parse(fields);
+        if(!docs.some(d=>d.sourceId===a.sourceId&&d.revision===a.citedRevision)) deny();
+        const {chunks}=await km.searchKnowledge(scope,{hasSourceAccess:source=>source===a.sourceId});
+        return chunks.find(c=>c.chunkId===a.chunkId && c.revision===a.citedRevision) ?? deny();
+      }
       if(name==="knowledge.list") { empty.parse(fields); return docs; }
       const {keywords}=z.strictObject({keywords:z.array(id).max(30)}).parse(fields);
       return km.searchKnowledge(scope,{keywords,hasSourceAccess:source=>docs.some(d=>d.sourceId===source)});
@@ -120,14 +135,12 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
       const {citations}=z.strictObject({citations:z.array(z.strictObject({
         sourceId:id,citedRevision:id
       })).max(100)}).parse(fields);
-      const docs=new Set((await km.listSources(scope)).filter(s=>s.sourceId.startsWith("doc-") &&
-        s.syncStatus!=="revoked").map(s=>s.sourceId));
+      const docs=new Set((await readableDocuments(host,scope,readReference)).map(s=>s.sourceId));
       const result=await km.verifyCitations(scope,citations,{hasSourceAccess:source=>docs.has(source)});
       return {...result,items:result.items.map(item=>({...item,quote:null}))};
     }
     case "knowledge.connect":
-      return host.connectKnowledgeText(scope,z.strictObject({title:id,content,
-        sourceType:z.enum(["markdown","txt","csv","user_authored"]),referenceMode:z.enum(["Live","Pinned"])}).parse(fields));
+      return connectSource(host,scope,fields,readReference);
     case "knowledge.disconnect": {
       const a=z.strictObject({sourceId:id,revoke:z.boolean()}).parse(fields);
       if(!a.sourceId.startsWith("doc-")) deny();
@@ -139,6 +152,7 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
       const {projectId}=z.strictObject({projectId:project.optional()}).parse(fields);
       if(projectId && !await browse(projectId)) deny();
       return {proposals:await km.listPendingProposals(scope),
+        disabled:await km.disabledMemoryMetadata(scope,"agent-pm",projectId),
         memories:await km.queryLongTermMemory(scope,{agentId:"agent-pm",projectId})};
     }
     case "memory.propose":
@@ -150,6 +164,12 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
       if(!a.memoryScope || (a.memoryScope==="project_only" && (!a.projectId || !await browse(a.projectId)))) deny();
       return km.decideMemory(scope,a.proposalId,{decision:"approve",memoryScope:a.memoryScope,
         projectId:a.memoryScope==="project_only"?a.projectId:undefined});
+    }
+    case "memory.edit": {
+      const a=z.strictObject({memoryId:id,text:content,expectedVersion}).parse(fields);
+      const entry=await km.getMemoryAuditRecord(scope,a.memoryId);
+      if(entry.projectId && !await browse(entry.projectId)) deny();
+      return km.editMemory(scope,a.memoryId,a.expectedVersion,a.text);
     }
     case "memory.disable":
     case "memory.delete": {
