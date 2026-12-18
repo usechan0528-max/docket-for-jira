@@ -7,7 +7,7 @@
       "step": 0,
       "name": "ui-verification",
       "status": "pending",
-      "offline_summary": "Round 2 automated UI/UX verification expanded: four-entry-point & T09 usability evaluator (src/domain/verification/usabilityProtocol.ts), interactive connected UI tests (test/round2-connected-ui.test.tsx), and Playwright Chrome verification of TrackCWorkspace across 1200/960/768/480/320px, Light/Dark, Compact/Comfortable, keyboard Escape focus return, accessible chart table, and Korean verbatim quote preservation (test/round2-ui-browser.mjs). StudioRoutes and both overview scopes are connected in round-2-integration. Live Jira site verification remains pending. T09 skipped for Codegeist 2026 by decision on 2026-12-19. No participant results collected or required for release.",
+      "offline_summary": "Round 3 local Chrome verification of the real production ui/dist build passed across all four entry points (test/round3-ui-verification.mjs + test/surface-browser.mjs): Light/Dark, Compact/Comfortable, 1200/960/768/480/320px zero overflow, keyboard dialog Escape focus return, long bilingual Korean/English verbatim quote, empty/error states, and accessible Coach chart table. T09 excluded for Codegeist 2026 (7f23e6c; 0 fabricated results). Live Jira site verification remains pending the two-site read-only gate.",
       "requirements": [
         "P01",
         "P02",
@@ -67,7 +67,7 @@
       "step": 3,
       "name": "submission",
       "status": "pending",
-      "offline_summary": "Pre-submission checker (src/domain/verification/submission.ts + test/submission.test.ts) passes local freeze checks (4 Forge modules, 0 secrets, 0 demo buttons) and handoff recorded in docs/handoff/track-c-handoff.md. Awaiting Track A full-regression, Track B Rovo decision, 2nd-env live verification, doc English pass, and explicit user approval.",
+      "offline_summary": "Round 3 English submission kit drafts prepared in docs/submission/ (DEVPOST_SUBMISSION.md, SYNTHETIC_DEMO_SCRIPT.md, VIDEO_STORYBOARD.md, RELEASE_CHECKLIST.md) and verified by test/round3-submission-kit.test.ts + test/submission.test.ts (4 Forge modules, 0 secrets, 0 demo buttons, T09 excluded, external submit gated). Awaiting Track A live regression, Track B Rovo decision, two-site live verification, final Markdown English pass, live <5m video recording, and explicit owner approval.",
       "requirements": [
         "P02",
         "P14"
