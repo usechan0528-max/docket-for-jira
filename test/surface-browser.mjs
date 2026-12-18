@@ -92,6 +92,7 @@ try {
           const {action}=args.payload;
           if(action==="settings.view") return {ok:true,data:{enabled:false,paused:false,version:1,mode:"manual",canEdit:true}};
           if(action==="waitingOn") return {ok:true,data:[{requests:[{id:"Q1",kind:"approval",deliverable:"Review package",responderIds:["QA"],state:"waiting",replyLinked:true}]}]};
+          if(action==="analysis.analyzeNow") return {ok:false,code:"DISABLED"};
           if(action==="completionCheck") return {ok:true,data:{label:"0/1 fulfilled",jiraStatus:{name:"Done"},sections:{waiting:[]}}};
           return {ok:false};
         }
@@ -210,6 +211,8 @@ try {
   await heading("Completion Check");
   await page.getByText("0/1 fulfilled",{exact:true}).waitFor();
   assert.equal(await page.getByRole("region").innerText(), fallback);
+  await button("Analyze now").click();
+  await page.getByText("Project analysis is off.",{exact:true}).waitFor({timeout:3000});
   moduleKey = "docket-settings";
   await open();
   await page.getByRole("alert").waitFor();

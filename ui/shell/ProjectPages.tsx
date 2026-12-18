@@ -16,7 +16,10 @@ export async function hostCall(route:string,payload:Record<string,unknown>) {
   const {invoke}=await import("@forge/bridge");
   const raw=await invoke<unknown>(route,payload);
   const value=raw && typeof raw==="object" && "body" in raw?raw.body:raw;
-  const result=z.object({ok:z.boolean(),data:z.unknown(),code:z.string().optional()}).parse(value);
+  const result=z.discriminatedUnion("ok",[
+    z.object({ok:z.literal(true),data:z.unknown()}),
+    z.object({ok:z.literal(false),code:z.string().optional()})
+  ]).parse(value);
   if(!result.ok) throw Error(result.code ?? "NOT_AVAILABLE");
   return result.data;
 }
