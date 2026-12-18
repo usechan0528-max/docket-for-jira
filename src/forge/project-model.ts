@@ -122,7 +122,21 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
     await store.transition(scope,"ledger",initialLedger(),state=>{
       gate.now=Date.now();
       if(!current() || state.jobs.some(j=>j.callId===callId)) return reject();
-      const queued=advanceRun(expireRunning(state,gate.now),{type:"enqueue",job},gate);
+      // Older project jobs recorded the principal only on the matching budget reservation.
+      // Backfill closed calls atomically, never reset their history or adopt ambiguous work.
+      const calls=state.safety.calls.map(call=>{
+        if(call.root!==root || call.userId!==undefined) return call;
+        const paid=state.budget.calls.find(c=>c.id===call.id);
+        const owners=paid?.scopes.filter(s=>s.startsWith("user:"));
+        const prior=state.jobs.find(j=>j.callId===call.id);
+        if(call.action!==job.action || call.kind!=="model" || prior?.rootTaskId!==root ||
+           prior.teamId!==teamId || !["completed","failed"].includes(prior.phase) ||
+           paid?.status!=="settled" || !paid.scopes.includes("root:"+root) ||
+           owners?.length!==1 || owners[0]!=="user:"+accountId) return reject();
+        return {...call,userId:accountId};
+      });
+      const bound={...state,safety:{...state.safety,calls}};
+      const queued=advanceRun(expireRunning(bound,gate.now),{type:"enqueue",job},gate);
       return {state:advanceRun(queued,{type:"start",callId},gate),result:true};
     });
     let meter:Meter|undefined,answer:Interpretation|undefined,sent=false;

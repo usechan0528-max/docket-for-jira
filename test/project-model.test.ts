@@ -134,3 +134,17 @@ test("progress depends on validated evidence, not revision churn or a constant s
   expect(state?.safety.calls[0]?.userId).toBe("private-user");
   expect(JSON.stringify(state)).not.toContain(text);
 });
+test.each([true,false])("legacy project admission requires the same settled budget owner (%s)",async matches=>{
+  const {run,store,scope,ledger}=fixture();
+  await run();
+  await store.transition<Ledger,void>(scope,"ledger",initialLedger(),state=>{
+    delete state.safety.calls[0]!.userId;
+    if(!matches) state.budget.calls[0]!.scopes.push("user:other");
+    return {state,result:undefined};
+  });
+  await run({...facts,sources:facts.sources.map(s=>({...s,revision:"changed"}))});
+  expect(sdk.chat).toHaveBeenCalledTimes(matches?2:1);
+  const state=await ledger();
+  expect(state?.safety.calls[0]?.userId).toBe(matches?"private-user":undefined);
+  expect(state?.budget.calls[0]?.actualCost).toBe(2200);
+});
