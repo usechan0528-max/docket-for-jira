@@ -7,7 +7,7 @@
       "step": 0,
       "name": "ui-verification",
       "status": "pending",
-      "offline_summary": "636fe09: Tested four entry points on two Jira sites with one account and five local viewport widths with a fake Bridge. Full live UI acceptance remains gated by M01-M10 and T01-T08.",
+      "offline_summary": "Round 4 local Chromium verification of production ui/dist passed across all 4 Jira surfaces (test/round4-ui-verification.mjs + npm run test:integration): 1200/960/768/480/320px zero overflow, Light/Dark, Compact/Comfortable, Korean/English long input & quote, keyboard Escape focus return, accessible Coach chart table, and loading/empty/unavailable/stale/channel-drift/denied states. Prior 2-site single-account smoke checks on QA KAN & Dev DD recorded in round-3-integration.md. Full live UI acceptance remains gated by M01-M10 and T01-T08; T09 remains excluded.",
       "requirements": [
         "P01",
         "P02",
@@ -67,7 +67,7 @@
       "step": 3,
       "name": "submission",
       "status": "pending",
-      "offline_summary": "Round 3 English submission kit drafts prepared in docs/submission/ (DEVPOST_SUBMISSION.md, SYNTHETIC_DEMO_SCRIPT.md, VIDEO_STORYBOARD.md, RELEASE_CHECKLIST.md) and verified by test/round3-submission-kit.test.ts + test/submission.test.ts (4 Forge modules, 0 secrets, 0 demo buttons, T09 excluded, external submit gated). Awaiting Track A live regression, Track B Rovo decision, two-site live verification, final Markdown English pass, live <5m video recording, and explicit owner approval.",
+      "offline_summary": "Round 4 English submission kit synchronized against actual manifest.yml App ID/modules and direct Anthropic Claude policy (docs/submission/DEVPOST_SUBMISSION.md, SYNTHETIC_DEMO_SCRIPT.md, VIDEO_STORYBOARD.md, RELEASE_CHECKLIST.md) and verified by test/round4-submission-check.test.ts + test/round3-submission-kit.test.ts + test/submission.test.ts. Live install link, video, full two-site regression, Rovo decision, and explicit user approval remain pending; T09 remains excluded.",
       "requirements": [
         "P02",
         "P14"
