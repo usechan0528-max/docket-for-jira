@@ -41,7 +41,9 @@ export interface ReleaseTeam {
 
 export type StageStatus = "pending" | "running" | "done" | "failed" | "blocked";
 export type StageFailure =
-  | "source_incomplete" | "not_available" | "budget_held" | "model_error" | "invalid_output" | "call_limit";
+  | "source_incomplete" | "not_available" | "budget_held" | "model_error" | "invalid_output" | "call_limit"
+  /** The worker running the stage stopped before recording a result (lease expired). */
+  | "interrupted";
 
 export interface StageState {
   status: StageStatus;

@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, test } from "vitest";
 import type { BudgetLimit, BudgetState } from "../src/domain/budget";
-import { SOURCE_CHANGED_LABEL, saveReleaseTeam } from "../src/domain/release-team";
+import { DEFAULT_LIMITS, SOURCE_CHANGED_LABEL, saveReleaseTeam, stageLeaseMs } from "../src/domain/release-team";
 import type {
   CallerContext, JiraReader, PmInput, ReleaseTeamDeps, RoomView, ReportView, TaskView
 } from "../src/domain/release-team";
@@ -208,7 +208,8 @@ function setup(options: Parameters<typeof fakeModel>[0] & { installationCalls?: 
   const work = (job: unknown) => releaseReviewWorker(workerDeps, job);
   return {
     jira, models, queue, ledger, host, saveTeam, start, status, room, work, store,
-    setGrant: (value: boolean) => { grant = value; }
+    setGrant: (value: boolean) => { grant = value; },
+    skip: (ms: number) => { tick += ms; }
   };
 }
 
@@ -355,6 +356,46 @@ describe("release review host", () => {
     const stored = await s.store({ installationId: INSTALL, accountId: MINA }).getTask(INSTALL, task.taskId);
     expect(stored!.modelCalls).toBe(3);
     expect(stored!.modelCalls).toBeLessThanOrEqual(4);
+  });
+
+  test("a stage left running by a dead worker is recovered after its lease as a retryable interruption", async () => {
+    const s = setup();
+    await s.saveTeam();
+    const task = data(await s.start()).task!;
+    const store = s.store({ installationId: INSTALL, accountId: MINA });
+    // A worker claimed QA and died before writing a result.
+    const before = (await store.getTask(INSTALL, task.taskId))!;
+    expect(await store.putTask({ ...before, version: before.version + 1, updatedAt: new Date(Date.parse(before.updatedAt) + 1).toISOString(),
+      delegationPath: ["pm", "qa"], stages: { qa: { status: "running", attempts: 1 }, pm: { status: "pending", attempts: 0 } } },
+    before.version)).toBe(true);
+
+    // Within the lease another delivery leaves the running stage alone.
+    await s.work(s.queue.jobs[0]!);
+    expect((await store.getTask(INSTALL, task.taskId))!.stages.qa.status).toBe("running");
+    expect(s.models.qa).toHaveLength(0);
+
+    // After the lease the stage is closed as interrupted; nothing is called again on its own.
+    s.skip(stageLeaseMs(DEFAULT_LIMITS) + 1000);
+    await s.work(s.queue.jobs[0]!);
+    const view = data(await s.status(task.taskId));
+    expect(view.phase).toBe("partial");
+    expect(view.task.stages.qa).toMatchObject({ status: "failed", failure: "interrupted", retryable: true });
+    expect(view.task.actions).toEqual(["retry_qa"]);
+    expect(s.models.qa).toHaveLength(0);
+    // The lost call may have been made: it counts toward the cap.
+    expect((await store.getTask(INSTALL, task.taskId))!.modelCalls).toBe(1);
+    // A late duplicate delivery does nothing more.
+    await s.work(s.queue.jobs[0]!);
+    expect(data(await s.status(task.taskId)).task.version).toBe(view.task.version);
+
+    const retried = data(await s.host<TaskView>(MINA, { action: "review.retry", taskId: task.taskId,
+      expectedVersion: view.task.version, idempotencyKey: "retry-key-lease" }));
+    expect(retried.state).toBe("working");
+    await s.work(s.queue.jobs.at(-1)!);
+    expect(data(await s.status(task.taskId)).phase).toBe("done");
+    expect(s.models.qa).toHaveLength(1);
+    expect(s.models.pm).toHaveLength(1);
+    expect((await store.getTask(INSTALL, task.taskId))!.modelCalls).toBe(3);
   });
 
   test("another account cannot read the team, room, task or report (T02)", async () => {
