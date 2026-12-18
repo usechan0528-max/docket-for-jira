@@ -88,5 +88,6 @@ export const FAILURE_TEXT: Record<StageFailure, string> = {
   budget_held: "a usage limit was reached",
   model_error: "the model did not respond",
   invalid_output: "the result did not pass validation",
-  call_limit: "this review reached its call limit"
+  call_limit: "this review reached its call limit",
+  interrupted: "the step stopped before it finished"
 };

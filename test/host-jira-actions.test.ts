@@ -3,7 +3,9 @@ import { expect, test } from "vitest";
 import { scopeKey } from "../src/domain/safety-center";
 import { approvalsHost, type ApprovalsHostDeps } from "../src/forge/hosts/approvals";
 import { FIRST_INTEGRATION_GATES, type Caller } from "../src/forge/hosts/common";
-import { jiraActionsHost, RevisionDispatchStore, type JiraActionsHostDeps } from "../src/forge/hosts/jira-actions";
+import {
+  JIRA_WRITE_WINDOW_MS, jiraActionsHost, RevisionDispatchStore, RevisionWriteVolume, type JiraActionsHostDeps
+} from "../src/forge/hosts/jira-actions";
 import { workspaceFor, workspaceHost, type WorkspaceHostDeps } from "../src/forge/hosts/workspace";
 import { RevisionStore, schema } from "../src/forge/storage";
 // @ts-expect-error untyped JS fixture (no network, no real Jira)
@@ -38,14 +40,15 @@ function setup({ writes = true, layers = [] as unknown[] } = {}) {
   const jira = fakeJira();
   jira.addProject(PROJECT, { issueTypes: ["10100"] });
   jira.addIssue(ISSUE, { key: "PAY-1", projectId: PROJECT, version: 1 });
-  const policy = { layers };
+  const policy = { layers, limits: { ...LIMITS } };
   let ids = 0;
   let allowed = true;
+  let now = T0;
   const approvals: ApprovalsHostDeps = {
     revisions,
     access: caller => ({ accountId: caller.accountId, current: () => allowed }),
     ports: {
-      clock: { now: () => T0 },
+      clock: { now: () => now },
       ids: { next: () => `apr-${++ids}` },
       targets: {
         async currentVersion(target) {
@@ -57,7 +60,7 @@ function setup({ writes = true, layers = [] as unknown[] } = {}) {
       permissions: { canViewTarget: async () => "granted", jiraPermission: async () => "granted", isEligibleApprover: async () => true },
       policy: {
         load: async () => ({
-          policy: { layers: policy.layers, rules: [], limits: LIMITS },
+          policy: { layers: policy.layers, rules: [], limits: policy.limits },
           usage: { jiraWritesInWindow: 0, notificationsInWindow: 0, ruleRuns: {} }
         })
       }
@@ -101,7 +104,8 @@ function setup({ writes = true, layers = [] as unknown[] } = {}) {
   return {
     db, revisions, jira, deps, act, workspace, policy,
     approve: (payload: unknown, caller = who()) => approvalsHost(approvals, caller, payload),
-    stop: (value: boolean) => { stopped = value; }, revokeApprovalAccess: () => { allowed = false; }
+    stop: (value: boolean) => { stopped = value; }, revokeApprovalAccess: () => { allowed = false; },
+    advance: (ms: number) => { now += ms; }
   };
 }
 
@@ -356,6 +360,95 @@ test("conversion creates the issue once and links both sides once; others cannot
   expect(JSON.stringify(env.jira.writes[0].payload)).not.toContain("PRIVATE NOTE");
   const linked = await workspaceHost(env.workspace, who(), { action: "get", taskId: task.id });
   expect(linked).toMatchObject({ ok: true, data: { jiraIssueId: (first as { data: { issueId: string } }).data.issueId, notes: "PRIVATE NOTE" } });
+});
+
+test("the per-window Jira change limit is reserved atomically right before the write (P16.3)", async () => {
+  const env = setup();
+  env.policy.limits.maxJiraWritesPerWindow = 2;
+  // Separate issues of one project, so one comment does not make the others stale.
+  for (const id of ["20003", "20004"]) env.jira.addIssue(id, { key: `PAY-${id}`, projectId: PROJECT, version: 1 });
+  const drafts = [await draft(env, comment("one")), await draft(env, { kind: "comment", issueId: "20003", body: "two" }),
+    await draft(env, { kind: "comment", issueId: "20004", body: "three" })];
+  const results = await Promise.all(drafts.map(d => confirm(env, d)));
+  expect(env.jira.writes).toHaveLength(2);
+  expect(results.filter(r => r.ok)).toHaveLength(2);
+  const held = results.findIndex(r => !r.ok);
+  expect(results[held]).toMatchObject({ ok: false, code: "BUDGET_HELD" });
+
+  // A replay of a sent change reports it without using the limit again.
+  const sent = drafts[results.findIndex(r => r.ok)];
+  expect(await confirm(env, sent)).toMatchObject({ ok: true, data: { replayed: true } });
+  expect(await env.act({ action: "preview", actionId: drafts[held].actionId }))
+    .toMatchObject({ ok: true, data: { limitReached: true, canConfirm: false } });
+  // The held draft keeps its text and stays editable; nothing was sent for it.
+  expect(await env.act({ action: "get", actionId: drafts[held].actionId }))
+    .toMatchObject({ ok: true, data: { dispatch: { status: "blocked" } } });
+
+  // After the window passes the same reviewed draft is sent once.
+  env.advance(JIRA_WRITE_WINDOW_MS + 1);
+  expect(await env.act({ action: "preview", actionId: drafts[held].actionId }))
+    .toMatchObject({ ok: true, data: { limitReached: false, canConfirm: true } });
+  expect(await confirm(env, drafts[held])).toMatchObject({ ok: true, data: { replayed: false } });
+  expect(env.jira.writes).toHaveLength(3);
+});
+
+test("the change limit counts per project and a stopped area reserves nothing", async () => {
+  const env = setup();
+  env.policy.limits.maxJiraWritesPerWindow = 1;
+  env.jira.addProject("10002", { issueTypes: ["10100"] });
+  env.jira.addIssue("20002", { key: "OPS-1", projectId: "10002", version: 1 });
+  const d1 = await draft(env);
+  env.stop(true);
+  expect(await confirm(env, d1)).toMatchObject({ ok: false, code: "STOPPED" });
+  env.stop(false);
+  expect(await confirm(env, d1)).toMatchObject({ ok: true });
+  const other = await draft(env, { kind: "comment", issueId: "20002", body: "Other project" });
+  expect(await confirm(env, other)).toMatchObject({ ok: true });
+  expect(await confirm(env, await draft(env, comment("again")))).toMatchObject({ ok: false, code: "BUDGET_HELD" });
+  expect(env.jira.writes).toHaveLength(2);
+});
+
+test("a change-window ledger failure blocks the dispatch without locking the draft", async () => {
+  const env = setup();
+  env.deps.volume = {
+    reserve: async () => { throw Error("db down"); },
+    count: async () => 0
+  };
+  const d = await draft(env);
+  expect(await confirm(env, d)).toMatchObject({ ok: false, code: "BUDGET_HELD" });
+  expect(env.jira.writes).toHaveLength(0);
+  expect(await env.act({ action: "get", actionId: d.actionId })).toMatchObject({ ok: true, data: { dispatch: { status: "blocked" } } });
+  // The owner can still edit, and a working ledger sends the new version once.
+  delete env.deps.volume;
+  const edited = await env.act({ action: "draft", idempotencyKey: key(), actionId: d.actionId, expectedVersion: 1,
+    payload: comment("Edited after a ledger failure") });
+  expect(edited).toMatchObject({ ok: true, data: { draftVersion: 2 } });
+  expect(await confirm(env, (edited as { data: typeof d }).data)).toMatchObject({ ok: true });
+  expect(env.jira.writes).toHaveLength(1);
+});
+
+test("a reservation dated in the future does not erase live entries", async () => {
+  const env = setup();
+  const ledger = new RevisionWriteVolume(env.revisions);
+  const base = { installationId: INSTALL, projectId: PROJECT, max: 5, windowMs: 1000 };
+  expect(await ledger.reserve({ ...base, dispatchId: "a", at: T0 })).toBe(true);
+  expect(await ledger.reserve({ ...base, dispatchId: "skewed", at: T0 + 10_000 })).toBe(true);
+  expect(await ledger.count(INSTALL, PROJECT, T0 + 1, 1000)).toBe(2);
+});
+
+test("the write-volume ledger is a CAS window over Track A storage", async () => {
+  const env = setup();
+  const ledger = new RevisionWriteVolume(env.revisions);
+  const at = T0;
+  const reserve = (dispatchId: string, when = at) =>
+    ledger.reserve({ installationId: INSTALL, projectId: PROJECT, dispatchId, at: when, max: 2, windowMs: 1000 });
+  const raced = await Promise.all([reserve("a"), reserve("b"), reserve("c")]);
+  expect(raced.filter(Boolean)).toHaveLength(2);
+  expect(await reserve(raced[0] ? "a" : "b")).toBe(true);
+  expect(await ledger.count(INSTALL, PROJECT, at, 1000)).toBe(2);
+  expect(await ledger.count("inst-2", PROJECT, at, 1000)).toBe(0);
+  expect(await reserve("d", at + 1001)).toBe(true);
+  expect(await ledger.count(INSTALL, PROJECT, at + 1001, 1000)).toBe(1);
 });
 
 test("the dispatch ledger is a CAS over Track A storage and indexes dispatch IDs", async () => {

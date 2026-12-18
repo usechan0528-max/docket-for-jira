@@ -63,7 +63,7 @@
       ],
       "track": "B",
       "summary": "src/domain/release-team: personal team settings, idempotent PM->QA->PM review, code-decided readiness, 4-call cap, report freshness and access re-checks. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
-      "blocked_reason": "Host layer in src/forge/hosts (docs/handoff/track-b-round-2.md); verified only with fake Jira, model, budget and SQLite stores (npm run check). releaseReviewHost/releaseReviewWorker run issue-scoped PM -> QA -> PM with queued, metered workers; parked without a background grant. Awaiting Track A registration in index.ts/manifest.yml, Forge adapters and UI screens, then real-site verification. Offline asUser access is unverified."
+      "blocked_reason": "Host layer in src/forge/hosts (docs/handoff/track-b-round-2.md); verified only with fake Jira, model, budget and SQLite stores (npm run check). releaseReviewHost/releaseReviewWorker run issue-scoped PM -> QA -> PM with queued, metered workers; parked without a background grant. Awaiting Track A registration in index.ts/manifest.yml, Forge adapters and UI screens, then real-site verification. Offline asUser access is unverified. Round 3 (docs/handoff/round-3-b-results.md): a stage left running by a dead worker closes as retryable 'interrupted' after its lease (mock only)."
     },
     {
       "step": 4,
