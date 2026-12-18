@@ -7,7 +7,7 @@
       "step": 0,
       "name": "skills",
       "status": "pending",
-      "offline_summary": "Round 2 persistent Skill Library & Builder complete in src/forge/studio-skills.ts (StudioSkillStore on RevisionStore, 57 base skills, Simple/Advanced editor validation, Save-as-skill extraction, 30d/3-repeat suggestions, JSON/SKILL.md inactive draft import/export) + connected UI in ui/skills/ConnectedSkills.tsx. Awaiting Track A StudioRoutes.tsx & studio-host.ts wiring.",
+      "offline_summary": "Round 3 verified: Skill Library & Builder mounted in StudioRoutes.tsx with 57 base skills, JSON/SKILL.md inactive draft exchange, and unified Track A installation ledger wiring (test/round3-skills-km-insights.test.ts). Awaiting live Forge execution verification.",
       "requirements": [
         "P03",
         "P05",
@@ -21,7 +21,7 @@
       "step": 1,
       "name": "skill-runtime",
       "status": "pending",
-      "offline_summary": "Round 2 persistent Skill runtime complete in StudioSkillStore.runSkillGuarded (20-mount cap, share/subscribe/revoke vs clone, Track A advanceRun + SafetyState + BudgetState enforcement, zero duplicate engine) verified via test/round2-skills-km.test.ts. Awaiting live Forge queue execution test.",
+      "offline_summary": "Round 3 verified against Track A unified installation ledger: RunService emergencyStop/resume epochs halt and restore StudioSkillStore.runSkillGuarded, budget exhaustion holds cleanly, denied authority fails closed, and duplicate runIds are blocked (test/round3-skills-km-insights.test.ts). Awaiting live Forge Async Events verification.",
       "requirements": [
         "P03",
         "P05",
@@ -37,7 +37,7 @@
       "step": 2,
       "name": "knowledge",
       "status": "pending",
-      "offline_summary": "Round 2 persistent Knowledge store complete in src/forge/studio-knowledge-memory.ts (RevisionStore, Jira issue evidence ingestion excluding restricted comments, safe Markdown/TXT/CSV/Confluence parsers, prompt-injection neutralization, conflict surfacing, Pinned revocation purge + Track B DerivedLedger/WorkspaceStore invalidation) + connected UI in ui/knowledge/ConnectedKnowledgeMemory.tsx. Awaiting Forge binary PDF/DOCX/Excel parser & live Jira API test.",
+      "offline_summary": "Round 3 complete in StudioKnowledgeMemoryStore: added verifyCitations (stale revision detection, revoked/denied quote scrubbing) and listAccessibleSources (fail-closed ACL), verified restricted comment exclusion, Pinned revocation purge, and Track B WorkspaceStore DerivedLedger invalidation (test/round3-skills-km-insights.test.ts). Awaiting Forge binary PDF/DOCX/Excel parser & live Jira API verification.",
       "requirements": [
         "P05",
         "P10",
@@ -49,7 +49,7 @@
       "step": 3,
       "name": "memory",
       "status": "pending",
-      "offline_summary": "Round 2 persistent 3-tier Memory store complete in src/forge/studio-knowledge-memory.ts (RevisionStore, 30d/3-repeat/1-per-day/30d-cooldown proposals, explicit approval, agent_common identifier rejection, personal-shared transfer block, permanent delete purge, withoutMemory re-run) + connected UI in ui/knowledge/ConnectedKnowledgeMemory.tsx. Awaiting Track A studio-host.ts mount and live verification.",
+      "offline_summary": "Round 3 verified: explicit opt-in approval, agent_common identifier stripping, personal/shared cross-boundary transfer block, permanent delete purge, and withoutMemory rerun verified in test/round3-skills-km-insights.test.ts. Awaiting live Forge site verification.",
       "requirements": [
         "P05",
         "P10",
@@ -63,7 +63,7 @@
       "step": 4,
       "name": "work-insights",
       "status": "pending",
-      "offline_summary": "Round 2 persistent Work Insights store complete in src/forge/studio-workspace-data.ts (personalTasksToWorkSamples adapter over Track B PersonalTask[] + timeEntries union dedup + AI-blocked exclusion, persisted consent/revocation cache clearing, 30d comparison, accessible table fallback, zero rankings) + connected UI in ui/coach/ConnectedCoach.tsx. Awaiting Track A/B live Forge site feed check.",
+      "offline_summary": "Round 3 verified end-to-end with Track B personalTaskFeed (studioFeedPorts): opt-in gating, private note exclusion, immediate count/metric removal on task revocation or deletion, accessible chart table verified in Playwright Chrome (test/round3-skills-km-insights.test.ts, test/round3-ui-verification.mjs). Awaiting live Jira site check.",
       "requirements": [
         "P05",
         "P12",
@@ -76,7 +76,7 @@
       "step": 5,
       "name": "work-coach",
       "status": "pending",
-      "offline_summary": "Round 2 persistent Work Coach store complete in src/forge/studio-workspace-data.ts (5 modes, Balanced <=3/wk, quiet hours, zero auto-mutations, Markdown/CSV/PDF export, personal DM-only delivery via Track A messenger adapter, revocation stop) + connected UI in ui/coach/ConnectedCoach.tsx. Awaiting Track A studio-host.ts mount and live Messenger check.",
+      "offline_summary": "Round 3 verified end-to-end with Track B personalTaskFeed: Balanced <=3/wk, zero auto-mutations, consent revocation cache clearing & export denial, and denied-access error alert hiding stale UI in Chrome (test/round3-skills-km-insights.test.ts, test/round3-ui-verification.mjs). Awaiting live Messenger & Forge site check.",
       "requirements": [
         "P05",
         "P08",
@@ -89,7 +89,7 @@
       "step": 6,
       "name": "workspace-overview",
       "status": "pending",
-      "offline_summary": "Round 2 live Personal & Project Overview complete in src/forge/studio-workspace-data.ts (persisted per-account widget order/visibility/density, live Track B PersonalTask + ApprovalStore + ProjectReviewService feeds, strict personal/project isolation, revocation filtering) + connected UI in ui/overview/ConnectedOverview.tsx. Awaiting Track A App.tsx/StudioRoutes.tsx route swap.",
+      "offline_summary": "Round 3 verified across both Personal (Track B personalTaskFeed) and Project Shared (Track B ProjectReviewService) scopes: inaccessible issues/risks/reports, private notes, and deleted tasks are immediately stripped from summaries and counts (test/round3-skills-km-insights.test.ts, test/round3-ui-verification.mjs). Awaiting live Jira site check.",
       "requirements": [
         "P01",
         "P02",

@@ -64,13 +64,24 @@ export function evaluateT09Usability(trials: readonly T09TrialRecord[]): T09Eval
   };
 }
 
+export const T09_CODEGEIST_2026_EXCLUSION = Object.freeze({
+  status: "excluded" as const,
+  fabricatedParticipantCount: 0,
+  decisionRef: "7f23e6c",
+  reason: "Five-user T09 study is explicitly excluded for Codegeist 2026; do not fabricate participant results."
+});
+
 export interface EntryPointChecklistItem {
   readonly entryPoint: ForgeEntryPoint;
   readonly title: string;
   readonly lightThemeVerified: boolean;
   readonly darkThemeVerified: boolean;
+  readonly compactComfortableVerified?: boolean;
   readonly viewportsVerified: readonly (1200 | 960 | 768 | 480 | 320)[];
   readonly keyboardFocusVerified: boolean;
+  readonly longBilingualTextVerified?: boolean;
+  readonly emptyAndErrorStatesVerified?: boolean;
+  readonly accessibleChartTablesVerified?: boolean;
   readonly revocationClearedVerified: boolean;
   readonly englishUiWithOriginalQuotes: boolean;
 }
@@ -108,6 +119,18 @@ export function auditFourEntryPoints(
     }
     if (!item.englishUiWithOriginalQuotes) {
       failures.push(`${item.entryPoint}: English UI / original quote check failed`);
+    }
+    if (item.compactComfortableVerified === false) {
+      failures.push(`${item.entryPoint}: compact/comfortable density check failed`);
+    }
+    if (item.longBilingualTextVerified === false) {
+      failures.push(`${item.entryPoint}: long bilingual text wrapping/preservation check failed`);
+    }
+    if (item.emptyAndErrorStatesVerified === false) {
+      failures.push(`${item.entryPoint}: empty/error states check failed`);
+    }
+    if (item.accessibleChartTablesVerified === false) {
+      failures.push(`${item.entryPoint}: accessible chart table fallback check failed`);
     }
     if (item.entryPoint === "jira:issuePanel") {
       if (!item.viewportsVerified.includes(320)) {
