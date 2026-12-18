@@ -7,7 +7,7 @@
       "step": 0,
       "name": "ui-verification",
       "status": "pending",
-      "offline_summary": "Round 3 local Chrome verification of the real production ui/dist build passed across all four entry points (test/round3-ui-verification.mjs + test/surface-browser.mjs): Light/Dark, Compact/Comfortable, 1200/960/768/480/320px zero overflow, keyboard dialog Escape focus return, long bilingual Korean/English verbatim quote, empty/error states, and accessible Coach chart table. T09 excluded for Codegeist 2026 (7f23e6c; 0 fabricated results). Live Jira site verification remains pending the two-site read-only gate.",
+      "offline_summary": "636fe09: Tested four entry points on two Jira sites with one account and five local viewport widths with a fake Bridge. Full live UI acceptance remains gated by M01-M10 and T01-T08.",
       "requirements": [
         "P01",
         "P02",
@@ -25,7 +25,7 @@
     {
       "step": 1,
       "name": "full-regression",
-      "offline_summary": "Run npm run test:integration for local regression. Live M01-M10 and T01-T08, live UI review and the same-build P01-P19 and A01-A37 sign-off remain pending.",
+      "offline_summary": "636fe09: 813 automated checks and five Chrome suites passed. Both development sites passed single-account smoke checks. Same-build sign-off awaits the full read-only gate, authorized write testing and UI review.",
       "status": "pending",
       "requirements": [
         "P01",

@@ -16,7 +16,7 @@
       ],
       "track": "A",
       "offline_summary": "cc593bd: Tested command routing, scheduled index repair, fresh recipient and issue visibility, and partial channel publication failures.",
-      "blocked_reason": "Two development installations verified. Multi-user revocation, integrated channel reconciliation and approval execution remain pending."
+      "blocked_reason": "Channel status verified on two development sites. Multi-user revocation, live failure recovery and approval execution remain pending."
     },
     {
       "step": 1,

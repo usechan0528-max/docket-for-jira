@@ -87,7 +87,7 @@
         "P19"
       ],
       "track": "B",
-      "blocked_reason": "Read-only build composed in test/first-integration.test.ts with FIRST_INTEGRATION_GATES (Guardian off, Jira writes off); M01-M10/T01-T08 pass only in mock. T01, M10 and every real-site run need a Jira Cloud site and Forge deployment after Track A merges the hosts; not run, not recorded as passed."
+      "blocked_reason": "Two Jira sites verified on development 2.3.0 with one account. Full M01-M10/T01-T08 still require role isolation, restricted comments, live review grants and event recovery. See docs/handoff/round-3-integration.md."
     },
     {
       "step": 5,

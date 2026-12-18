@@ -8,7 +8,7 @@
     },
     {
       "dir": "02-review",
-      "status": "pending"
+      "status": "blocked"
     },
     {
       "dir": "03-studio",
@@ -16,7 +16,7 @@
     },
     {
       "dir": "04-workspace",
-      "status": "pending"
+      "status": "blocked"
     },
     {
       "dir": "05-collaboration",
