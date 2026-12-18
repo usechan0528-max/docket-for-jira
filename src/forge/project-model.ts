@@ -112,7 +112,7 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
       return reject();
     }
     const teamId="project:"+projectId;
-    const gate:Gate={area:{kind:"project",installationId,projectId},inputVersion:version,
+    const gate:Gate={userId:accountId,area:{kind:"project",installationId,projectId},inputVersion:version,
       authorized:true,approvalValid:true,now:Date.now(),maxCost:selected.maxCost,
       limits:["installation","project:"+projectId,"team:"+teamId,"user:"+accountId,"agent:reviewer","root:"+root]
         .map(scope=>({scope,period:scope==="root:"+root?"lifetime":"day",calls:p.calls,cost:p.cost}))};
@@ -142,10 +142,17 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
     } finally {
       const usage=meter as Meter|undefined;
       const cost=usage?quoteCost(usage.inputTokens,usage.outputTokens,p.inputRate,p.outputRate):sent?null:0;
+      // Compare substantive evidence, ignoring revision churn and generated labels.
+      const progress=answer ? digest(JSON.stringify([
+        answer.candidates.map(c=>JSON.stringify([c.sourceId,c.unit,c.quote,c.kind,c.assignment,
+          [...c.responderIds].sort(),c.role,c.dueDate,c.target?.subject,c.target?.version])).sort(),
+        answer.claims.map(c=>JSON.stringify([c.sourceId,c.request.sourceId,c.request.unit,c.quote,
+          c.relation,c.outcome,c.targetVersion,c.scheduledDate])).sort()
+      ])) : undefined;
       const completed=await store.transition(scope,"ledger",initialLedger(),state=>{
         const allowed=!!answer && current();
         const next=advanceRun(state,{type:"finish",callId,cost,meter:usage,result:allowed?{
-          conclusion:"Interpretation validated",uncertainty:"Subject to project policy",
+          conclusion:"Interpretation validated "+progress,uncertainty:"Subject to project policy",
           nextAction:"Evaluate evidence",sourceIds:[issueId]}:null},{...gate,now:Date.now(),authorized:allowed});
         return {state:next,result:next.jobs.some(j=>j.callId===callId && j.phase==="completed")};
       });

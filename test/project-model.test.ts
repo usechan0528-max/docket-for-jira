@@ -122,3 +122,15 @@ test("single-source extraction forbids same-document response links",async()=>{
   await fixture().run();
   expect(sdk.chat.mock.calls[0]?.[0].messages[0].content).toContain("For a single source return claims: []");
 });
+test("progress depends on validated evidence, not revision churn or a constant success label",async()=>{
+  const {run,result,ledger}=fixture();
+  const revise=(revision:string)=>run({...facts,sources:facts.sources.map(source=>({...source,revision}))});
+  await revise("1");
+  await revise("2");
+  expect((await revise("3"))?.assessment.status).toBe("held");
+  result.candidates[0]!.kind="approval";
+  expect((await revise("4"))?.assessment.status).toBe("current");
+  const state=await ledger();
+  expect(state?.safety.calls[0]?.userId).toBe("private-user");
+  expect(JSON.stringify(state)).not.toContain(text);
+});
