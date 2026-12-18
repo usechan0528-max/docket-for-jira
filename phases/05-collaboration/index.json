@@ -15,7 +15,7 @@
         "P07"
       ],
       "track": "A",
-      "offline_summary": "cc593bd: Tested command routing, scheduled index repair, fresh recipient and issue visibility, and partial channel publication failures.",
+      "offline_summary": "cc593bd: Tested command routing, scheduled index repair, fresh recipient and issue visibility, and partial channel publication failures. d8d81ad: Guarded channel recovery advice and incomplete evidence verified locally.",
       "blocked_reason": "Channel status verified on two development sites. Multi-user revocation, live failure recovery and approval execution remain pending."
     },
     {
@@ -34,7 +34,7 @@
         "P19"
       ],
       "track": "A",
-      "offline_summary": "cc593bd: Tested scoped grants, task binding, failed dispatch recovery, owner-only proposals, metering and signed settlement.",
+      "offline_summary": "cc593bd: Tested scoped grants, task binding, failed dispatch recovery, owner-only proposals, metering and signed settlement. d8d81ad: Recipient revocation during model lookup blocks dispatch in SQLite tests.",
       "blocked_reason": "Live delegation requires approved grants, prices and billing evidence."
     },
     {
@@ -50,7 +50,7 @@
         "P17"
       ],
       "track": "A",
-      "offline_summary": "cc593bd: Tested meeting modes, participant consent, independent opinions and guarded draft collection with fake providers.",
+      "offline_summary": "cc593bd: Tested meeting modes, participant consent, independent opinions and guarded draft collection with fake providers. d8d81ad: Fake meeting tickets rechecked with duplicate delivery and stop tests.",
       "blocked_reason": "Live meetings require integrated participants, policy, model and approval providers."
     },
     {
@@ -65,7 +65,7 @@
         "P17"
       ],
       "track": "A",
-      "offline_summary": "cc593bd: Tested severity routing, holds, cancellation and private draft collection without publication.",
+      "offline_summary": "cc593bd: Tested severity routing, holds, cancellation and private draft collection without publication. d8d81ad: Fake draft tickets and scheduled recipient checks passed without live publication.",
       "blocked_reason": "Live recipient checks, billing and approved delivery remain pending."
     }
   ]
