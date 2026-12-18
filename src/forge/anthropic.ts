@@ -17,9 +17,15 @@ async function request(model:string,body?:string):Promise<unknown>{
       method:body?"POST":"GET",body,redirect:"error",signal:controller.signal,
       headers:{"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"}
     });
-    if(!response.ok) return unavailable();
+    if(!response.ok) {
+      console.warn("Docket provider HTTP",body?"messages":"models",response.status);
+      return unavailable();
+    }
     return await response.json();
-  } catch {return unavailable();}
+  } catch {
+    if(controller.signal.aborted) console.warn("Docket provider timeout");
+    return unavailable();
+  }
   finally {clearTimeout(timer);}
 }
 
@@ -45,11 +51,16 @@ const envelope=z.object({
 export async function chat(input:{model:string;messages:{role:string;content:string}[];max_completion_tokens:number}){
   const [system,user]=input.messages;
   if(input.messages.length!==2 || system?.role!=="system" || user?.role!=="user") return unavailable();
-  const body=JSON.stringify({model:input.model,system:system.content,messages:[user],max_tokens:input.max_completion_tokens});
+  const opus=input.model==="claude-opus-5-5";
+  const body=JSON.stringify({model:input.model,system:system.content,messages:[user],max_tokens:input.max_completion_tokens,
+    ...(opus?{output_config:{effort:"low"}}:{})});
   const result=envelope.safeParse(await request(input.model,body));
   if(!result.success || result.data.model!==input.model) return unavailable();
   const {usage,stop_reason,content}=result.data;
-  const blocks=z.array(z.object({type:z.literal("text"),text:z.string()})).nonempty().safeParse(content);
+  // Adaptive thinking is always enabled on Opus 5.5. Never forward reasoning or signatures.
+  const visible=opus && Array.isArray(content)
+    ? content.filter(part=>part?.type!=="thinking" && part?.type!=="redacted_thinking") : content;
+  const blocks=z.array(z.object({type:z.literal("text"),text:z.string()})).nonempty().safeParse(visible);
   return {usage,choices:stop_reason==="end_turn" && blocks.success
     ? [{finish_reason:stop_reason,message:{role:"assistant",content:blocks.data}}] : []};
 }

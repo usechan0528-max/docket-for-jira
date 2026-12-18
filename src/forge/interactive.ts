@@ -71,7 +71,7 @@ export async function automaticGrant(store:RevisionStore,installationId:string,p
   }
   try { await check(); } catch { return null; }
   const source=projectEvidence(scope,undefined,user,reader(user));
-  return {jira:{
+  return {accountId,jira:{
     async listIssues(id:string,cursor:string|null) {
       await check();const page=await source.listIssues(id,cursor);await check();return page;
     },
@@ -159,7 +159,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
         command={action,issueId:issue.id};
       } else if(caller.issueId) command={action,issueId:caller.issueId};
     }
-    return projectHost({...rulesOnly,revisions:store,permissions:forgePermissions(accountId),
+    return projectHost({...rulesOnly,useProjectModel:true,revisions:store,permissions:forgePermissions(accountId),
       jira:()=>projectEvidence({installationId,projectId})},caller,command);
   });
 }

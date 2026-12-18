@@ -146,7 +146,10 @@ export async function reviewCompletion(selection:ModelSelection,role:"qa"|"pm",i
   const fail=():never=>{throw Error("REVIEW_UNAVAILABLE");};
   if(!selected || !selected.maxCost || selected.maxCost!==selection.maxCost) return fail();
   const instruction=role==="qa" ? [
-    "Extract requests as JSON {candidates,claims}, both arrays. Quote exact substrings.",
+    "Extract requests as JSON {candidates,claims}, both arrays. Quote exact substrings. No markdown.",
+    "Separate independently requested deliverables. Use only explicit mentions from the request as responders.",
+    "Without a mentioned responder use assignment unknown and responderIds []. A promise is not approval.",
+    "Only link claims to requests from earlier sources. Never invent a date, identity or a separate source.",
     "Each candidate has sourceId (source id), revision, unit (zero-based integer per source), quote,",
     "kind (approval, delivery, answer, action, promise or review), assignment (single, any, all, role or unknown),",
     "responderIds (array of account IDs) and deliverable (short English label).",
