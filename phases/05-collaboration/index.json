@@ -16,7 +16,7 @@
       ],
       "track": "A",
       "offline_summary": "3f0438c: All 13 commands routed. Tested Chrome navigation, server reference grants, scheduled ticks, duplicate delivery and stop fencing.",
-      "blocked_reason": "Awaiting B approval and C live deployment, consent and source providers, plus Forge installation."
+      "blocked_reason": "Deployment channels and read-only approval lists are connected locally. Forge installation, linked-source grants and approval execution remain pending."
     },
     {
       "step": 1,
@@ -35,7 +35,7 @@
       ],
       "track": "A",
       "offline_summary": "3f0438c: Tested thread-bound tasks, controls, queue claims, metering and collection under fake authority.",
-      "blocked_reason": "Awaiting B My Tasks integration, C deployment sync and authorized model runtime."
+      "blocked_reason": "Task access and deployment grants are connected locally. Live delegation, authorized model execution and billing verification remain pending."
     },
     {
       "step": 2,

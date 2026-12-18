@@ -7,7 +7,7 @@
       "step": 0,
       "name": "ui-verification",
       "status": "pending",
-      "offline_summary": "Round 2 automated UI/UX verification expanded: four-entry-point & T09 usability evaluator (src/domain/verification/usabilityProtocol.ts), interactive connected UI tests (test/round2-connected-ui.test.tsx), and Playwright Chrome verification of TrackCWorkspace across 1200/960/768/480/320px, Light/Dark, Compact/Comfortable, keyboard Escape focus return, accessible chart table, and Korean verbatim quote preservation (test/round2-ui-browser.mjs). Awaiting Track A StudioRoutes.tsx integration and live Jira site verification. T09 skipped for Codegeist 2026 by decision on 2026-12-19. No participant results collected or required for release.",
+      "offline_summary": "Round 2 automated UI/UX verification expanded: four-entry-point & T09 usability evaluator (src/domain/verification/usabilityProtocol.ts), interactive connected UI tests (test/round2-connected-ui.test.tsx), and Playwright Chrome verification of TrackCWorkspace across 1200/960/768/480/320px, Light/Dark, Compact/Comfortable, keyboard Escape focus return, accessible chart table, and Korean verbatim quote preservation (test/round2-ui-browser.mjs). StudioRoutes and both overview scopes are connected in round-2-integration. Live Jira site verification remains pending. T09 skipped for Codegeist 2026 by decision on 2026-12-19. No participant results collected or required for release.",
       "requirements": [
         "P01",
         "P02",
@@ -25,6 +25,7 @@
     {
       "step": 1,
       "name": "full-regression",
+      "offline_summary": "Run npm run test:integration for local regression. Live M01-M10 and T01-T08, live UI review and the same-build P01-P19 and A01-A37 sign-off remain pending.",
       "status": "pending",
       "requirements": [
         "P01",
