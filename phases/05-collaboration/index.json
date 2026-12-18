@@ -6,7 +6,7 @@
     {
       "step": 0,
       "name": "messenger",
-      "status": "pending",
+      "status": "blocked",
       "requirements": [
         "P01",
         "P02",
@@ -15,12 +15,13 @@
         "P07"
       ],
       "track": "A",
-      "offline_summary": "Messenger UI and scoped SQL bridge tested with deployment and personal release-team adapters. Awaiting authoritative live deployment sync, reference grants and unattended delivery."
+      "offline_summary": "3f0438c: All 13 commands routed. Tested Chrome navigation, server reference grants, scheduled ticks, duplicate delivery and stop fencing.",
+      "blocked_reason": "Awaiting B approval and C live deployment, consent and source providers, plus Forge installation."
     },
     {
       "step": 1,
       "name": "delegation",
-      "status": "pending",
+      "status": "blocked",
       "requirements": [
         "P04",
         "P05",
@@ -33,12 +34,13 @@
         "P19"
       ],
       "track": "A",
-      "offline_summary": "Delegation, claim fencing, run dispatch and personal task consent tested. Awaiting authenticated My Tasks and chat actions plus metered execution authority."
+      "offline_summary": "3f0438c: Tested thread-bound tasks, controls, queue claims, metering and collection under fake authority.",
+      "blocked_reason": "Awaiting B My Tasks integration, C deployment sync and authorized model runtime."
     },
     {
       "step": 2,
       "name": "meetings",
-      "status": "pending",
+      "status": "blocked",
       "requirements": [
         "P04",
         "P05",
@@ -48,12 +50,13 @@
         "P17"
       ],
       "track": "A",
-      "offline_summary": "Nine agendas, intervention, two-round minutes and proposal-to-inbox integration tested. Awaiting meeting UI and live approval ports."
+      "offline_summary": "3f0438c: Tested agenda types, meeting modes, guarded interventions and independent opinions with fake models.",
+      "blocked_reason": "Awaiting integrated participants, policy, model and approval providers."
     },
     {
       "step": 3,
       "name": "proactive-reports",
-      "status": "pending",
+      "status": "blocked",
       "requirements": [
         "P04",
         "P05",
@@ -62,7 +65,8 @@
         "P17"
       ],
       "track": "A",
-      "offline_summary": "Priority routing, fallback, deduplication, quiet hours and draft-only dispatch tested. Awaiting live recipient and policy providers and approved delivery."
+      "offline_summary": "3f0438c: Tested severity routing, hold, cancellation and metered draft collection. No external publication.",
+      "blocked_reason": "Awaiting live recipient and policy providers, billing and approved delivery."
     }
   ]
 }

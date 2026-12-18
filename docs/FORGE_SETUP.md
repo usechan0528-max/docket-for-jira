@@ -17,9 +17,11 @@ npm run forge -- install -e development -p Jira -s example.atlassian.net
 
 ## 스토리지와 실행 점검
 
-- 현재 매니페스트에는 `read:jira-work`와 `storage:app`이 있다. Jira 쓰기 권한은 요청하지 않는다. 시간별 `migration-hourly`가 `docket_state` 테이블을 생성한 뒤 저장을 확인한다. 재실행 시 기존 데이터가 유지되어야 한다.
+- 현재 매니페스트에는 `read:jira-work`와 `storage:app`이 있다. 백그라운드 사용자 조회를 위해 [Forge 권한 명세](https://developer.atlassian.com/platform/forge/manifest-reference/permissions/)에 따라 read:jira-work에만 allowImpersonation을 설정했다. Jira 쓰기 권한은 요청하지 않는다. 시간별 `migration-hourly`가 `docket_state` 테이블을 생성한 뒤 저장을 확인한다. 재실행 시 기존 데이터가 유지되어야 한다.
 - 프로젝트의 Private release team에서 개인 팀을 만든다. 재접속 및 다른 사용자로 조회했을 때 소유자만 대화를 볼 수 있어야 한다. 전역 Studio에서 개인 정의를 저장·게시한 뒤 다른 사용자 및 프로젝트 목록과 분리되는지 확인한다.
 - `docket-runs`에 같은 호출을 두 번 전달해 중복 실행이 없는지 확인한다. 현재 소비자는 오프라인 권한을 제공받지 못하면 `waiting-input`으로 보류한다. 재개 시에는 권한·승인·입력 버전·정지 세대와 예산을 다시 확인한다.
+
+- [5분 예약 트리거](https://developer.atlassian.com/platform/forge/manifest-reference/modules/scheduled-trigger/) `scheduled-messages`에서 발신자 재접속 없이 예약 전달을 확인한다. 중복 트리거, 수신 권한 회수, 배치 철회, 정지 후 재개에서 오래된 메시지가 전달되지 않아야 한다. 오프라인 사용자 조회가 거절되면 앱 권한으로 대체하지 않는다.
 
 ## 모델 호출 전 점검
 
