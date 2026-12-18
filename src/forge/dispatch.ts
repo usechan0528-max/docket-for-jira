@@ -57,11 +57,11 @@ export class CollaborationDispatcher {
           fresh.now < job.deadline && fresh.permitted(job.target,job.sourceRefs) &&
           fresh.permitted(fresh.actor,job.sourceRefs) && permission.current();
       };
-      return {...permission,current,execute:async()=>{
+      return {...permission,current,execute:async(signal,record)=>{
         // The task may have been paused or reassigned while its budget was being reserved.
         await this.collaboration.claimedPlan(job.callId);
         if (!current()) throw Error("NOT_AVAILABLE");
-        return permission.execute();
+        return permission.execute(signal,record);
       }};
     },()=>bound().now);
   }

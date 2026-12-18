@@ -28,6 +28,9 @@ modules:
     - key: docket-sql
       engine: mysql
   scheduledTrigger:
+    - key: scheduled-messages
+      function: deliver-messages
+      interval: fiveMinute
     - key: migration-hourly
       function: migrate-storage
       interval: hour
@@ -36,6 +39,8 @@ modules:
       queue: docket-runs
       function: process-run
   function:
+    - key: deliver-messages
+      handler: delivery.tick
     - key: process-run
       handler: consumer.consume
     - key: migrate-storage
@@ -53,8 +58,9 @@ resources:
     path: ui/dist
 permissions:
   scopes:
-    - read:jira-work
-    - storage:app
+    read:jira-work:
+      allowImpersonation: true
+    storage:app: {}
 app:
   id: ari:cloud:ecosystem::app/00000000-0000-4000-8000-000000000000
   runtime:

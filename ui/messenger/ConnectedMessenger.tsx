@@ -5,22 +5,25 @@ import { StatusNote } from "../components/Workspace";
 import { Messenger, type Action, type RoomView } from "./Messenger";
 
 type Snapshot = { scopeKey: string; rooms: RoomView[] };
-type Result = { ok: boolean; intent?: string };
+type Destination = "Skills" | "Knowledge" | "Approval Inbox";
+type Result = { ok:boolean; intent?:string; page?:Destination; refreshRequired?:boolean; unconfirmed?:boolean;
+  workflow?:{taskId:string;status:string;pending:string[]} };
 
 // Forge can return a direct response or a resolver envelope.
 function body<T>(value: T | { body: T }): T {
   return value && typeof value === "object" && "body" in value ? value.body : value as T;
 }
 
-export default function ConnectedMessenger() {
+export default function ConnectedMessenger({open}:{open:(page:Destination)=>void}) {
   const client = useQueryClient();
   const [snapshot, setSnapshot] = useState<Snapshot | null>();
   const [selected, setSelected] = useState("");
+  const [summary,setSummary]=useState(false);
   const [notice, setNotice] = useState("");
   const [failed, setFailed] = useState(false);
   const ticket = useRef(0);
 
-  const reload = useCallback(async (roomId = "", notice = "") => {
+  const reload = useCallback(async (roomId = "", notice = "", expectedScope="", summary=false) => {
     const current = ++ticket.current;
     setFailed(false);
     setSnapshot(undefined);
@@ -36,7 +39,10 @@ export default function ConnectedMessenger() {
       }
       setSnapshot(value);
       setSelected(roomId);
-      setNotice(notice);
+      if (value.scopeKey===expectedScope && value.rooms.some(room=>room.id===roomId)) {
+        setNotice(notice);
+        setSummary(summary);
+      } else setSummary(false);
     } catch {
       if (current !== ticket.current) return;
       client.clear();
@@ -57,10 +63,17 @@ export default function ConnectedMessenger() {
       }));
       if (current !== ticket.current) return;
       if (result?.ok !== true) throw Error("NOT_AVAILABLE");
-      const feedback = result.intent === "/help"
-        ? "Choose a mention to address a teammate. Open a thread to reply, quote or forward. The command menu lists available actions."
-        : result.intent ? "Request recorded. No action has been executed." : "";
-      await reload(roomId, feedback);
+      if (result.page && ["Skills","Knowledge","Approval Inbox"].includes(result.page)) {
+        open(result.page);
+        return;
+      }
+      const flow=result.workflow;
+      const feedback = flow ? "Task "+flow.taskId+" · "+flow.status+" · "+flow.pending.length+" pending steps"
+        : result.intent==="/help" ? "Mention an agent or group. Reply to a task with /status or /stop. For /schedule, set the delivery date and time. Available commands appear in the menu."
+        : result.refreshRequired ? "Message stored. Refresh this room after the delivery time to check delivery."
+        : result.intent==="/schedule" ? "Message scheduled. Access will be checked again at delivery."
+        : result.unconfirmed ? "Message saved. Workflow not confirmed. Check its status before trying again." : "";
+      await reload(roomId,feedback,scopeKey,result.intent==="/summary");
     } catch {
       if (current !== ticket.current) return;
       client.clear();
@@ -91,6 +104,12 @@ export default function ConnectedMessenger() {
     <>
       <button type="button" onClick={() => void reload(active?.id)}>Refresh conversations</button>
       {notice && <p role="status">{notice}</p>}
+      {summary && active && <section aria-label="Conversation summary">
+        <h3>Pinned messages and recent updates</h3>
+        {!active.messages.length && <p>No messages yet.</p>}
+        {active.messages.filter((m,i,all)=>m.pinned || i>=all.length-3).map(m=>
+          <p key={m.id}><strong>{m.author}</strong> {m.text.slice(0,240)}</p>)}
+      </section>}
       <Messenger scopeKey={snapshot.scopeKey} rooms={snapshot.rooms} room={active}
         onRoom={roomId => void reload(roomId)} onAction={apply} />
     </>

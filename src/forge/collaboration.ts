@@ -15,6 +15,7 @@ export interface CollaborationGrant extends DelegationPolicy, MeetingPolicy, Rep
   approvalVersion: number;
   accessVersion: number;
   stopEpoch: number;
+  guard?: {resource:string;version:number;executionVersion?:number};
 }
 
 type Workflow =
@@ -27,6 +28,7 @@ type Command = {idempotencyKey:string; expectedVersion:number} & (
   | {type:'delegate-event'; event:DelegationEvent; intentId?:string}
   | {type:'meeting'; meeting:MeetingRequest}
   | {type:'meeting-event'; event:Intervention; intentId?:string}
+  | {type:'cancel-report'}
   | {type:'report'; event:ReportEvent|null}
 );
 interface Intent {id:string; plan:CollaborationPlan; claimed:boolean}
@@ -114,6 +116,9 @@ function advance(previous: RecordState|null, command: Command, grant: Collaborat
     const step=advanceMeeting(current.value,ev,grant);
     return next({type:'meeting',value:step.state},step.plans,retained);
   }
+  if (current?.type==='report' && current.status==='cancelled') throw Error('INVALID_TRANSITION');
+  if (command.type==='cancel-report' && current?.type==='report')
+    return next({type:'report',value:{...current.value,pending:[]},status:'cancelled'},[]);
   if (command.type === 'report' && (!current || current.type==='report') &&
       (command.event ? command.event.taskId===grant.taskId : !!current)) {
     const step=routeReport(current?.value ?? initialReports(),command.event,grant);
@@ -161,7 +166,7 @@ export class CollaborationService {
       const state={version,workflow,intents,binding,receipts:[...(old?.receipts??[]),{key,signature}]};
       recheck(state,grant);
       return {state,result:state};
-    });
+    },initial.guard);
     recheck(record,this.refresh());
     return receipt(record);
   }
@@ -179,7 +184,7 @@ export class CollaborationService {
         throw Error('HELD');
       const state={...old,intents:old.intents.map(i=>i===item?{...i,claimed:true}:i)};
       return {state,result:state};
-    });
+    },grant.guard);
     recheck(record,this.refresh());
     return record.intents.find(i=>i.id===id)!.plan;
   }

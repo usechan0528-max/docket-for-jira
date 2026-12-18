@@ -1,0 +1,208 @@
+import { channelGeneration } from "./channel-controls";
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { meetingTypes } from "../domain/meetings.js";
+import type { Ledger } from "../domain/runs.js";
+import type { ReportPolicy } from "../domain/reports.js";
+import { resource, type RoomProvider, type Stored } from "./chat.js";
+import { CollaborationService, type CollaborationGrant } from "./collaboration.js";
+import { CollaborationDispatcher } from "./dispatch.js";
+import type { Authority } from "./worker.js";
+import type { RevisionStore } from "./storage.js";
+
+const id = z.string().trim().min(1).max(255);
+const location = z.strictObject({roomId:id,scopeKey:id,messageId:id});
+const change = z.union([
+  z.strictObject({type:z.enum(["pause","resume","accept","rework","flush","stop"])}),
+  z.strictObject({type:z.literal("agenda"),agenda:z.string().trim().min(1).max(12000)}),
+  z.strictObject({type:z.enum(["retry","add-member"]),member:id}),
+  z.strictObject({type:z.literal("reassign"),from:id,to:id})
+]);
+const delegateOptions=z.strictObject({
+  mode:z.enum(["assist","partial","full","monitor"]).optional(),
+  strategy:z.enum(["auto","sequential","parallel","review","discussion","reactive"]).optional()
+});
+const meetingOptions=z.strictObject({mode:z.enum(["independent","structured","moderated"]).optional()});
+
+function options(text:string) {
+  const values:Record<string,string>={};
+  for (const match of text.matchAll(/(?:^|\s)(mode|strategy)=(\S*)/g)) {
+    const name=match[1]!;
+    if (Object.hasOwn(values,name)) deny();
+    values[name]=match[2]!;
+  }
+  return values;
+}
+
+type Actor = Parameters<RoomProvider>[0];
+type Location = z.infer<typeof location>;
+type Receipt = Awaited<ReturnType<CollaborationService["transition"]>>;
+const hash = (v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
+function deny(): never { throw Error("NOT_AVAILABLE"); }
+
+/** Trusted server dependencies only. The default creates reviewable plans without
+ * any model, tool, posting or notification authority. */
+export interface WorkflowRuntime {
+  publish:(callId:string)=>Promise<void>;
+  authority:Authority;
+  current:()=>boolean;
+  budgetAvailable:()=>boolean;
+  reports?: Pick<ReportPolicy,"allowDraft"|"quiet"|"offsetMinutes"|"urgentOverride"|
+    "escalateAfterMs"|"reminderMs"|"snoozeUntil">;
+}
+
+export class MessengerWorkflow {
+  constructor(private readonly store:RevisionStore, private readonly provider:RoomProvider,
+              private readonly clock:()=>number=Date.now, private readonly runtime?:WorkflowRuntime) {}
+
+  private async open(actor:Actor,input:Location,create=false) {
+    const parsed=location.safeParse(input);
+    if (!parsed.success) deny();
+    const {roomId,messageId,scopeKey}=parsed.data;
+    const channel=await this.provider(actor,roomId);
+    const {installationId,accountId}=actor;
+    if (!channel?.current() || !channel.canSend || channel.scopeKey!==scopeKey ||
+        channel.scope.installationId!==installationId || channel.room.installationId!==installationId ||
+        channel.room.id!==roomId || (channel.scope.area==="personal" && channel.scope.ownerId!==accountId) ||
+        !channel.room.members.some(m=>m.kind==="human" && m.id===accountId)) deny();
+    const {room,scope}=channel;
+    const stored=await this.store.read<Stored>(scope,resource(channel));
+    const message=stored?.value.messages.find(m=>m.id===messageId);
+    if (!message || message.sender!==accountId || message.sendAt!==undefined ||
+        !message.command || !channel.allowedCommands.includes(message.command) ||
+        !["/task","/assign","/review","/meeting","/report"].includes(message.command) ||
+        (message.command==="/meeting" && room.kind==="dm")) deny();
+    const text=message.text.slice(message.command.length).trim();
+    if (!text) deny();
+    const agents=room.members.filter(m=>m.kind==="agent").map(m=>m.id);
+    if (!agents.length || message.targets.some(target=>!agents.includes(target))) deny();
+    const readable=(target:string)=>channel.current() && channel.canSend &&
+      (target===accountId || agents.includes(target)) && message.audience.includes(target) &&
+      message.dependencies.every(r=>channel.canRead(target,r)===true);
+    if (!readable(accountId) || !message.targets.every(readable)) deny();
+
+    const taskId=hash([installationId,accountId,room.teamId,roomId,messageId]);
+    const source="message:"+taskId;
+    const execution=await this.store.read<Ledger>({installationId,area:"execution"},"ledger");
+    const ledger=execution?.value;
+    if (channel.guard?.executionVersion!==undefined && channel.guard.executionVersion!==(execution?.version ?? 0)) deny();
+    const guard=channel.guard && {...channel.guard,executionVersion:execution?.version ?? 0};
+    const generation=channelGeneration(ledger,channel,taskId);
+    if (!generation) deny();
+    const stopEpoch=ledger?.safety.stopEpoch ?? 0;
+    const key="messenger-workflow:"+taskId;
+    const binding=hash([scopeKey,generation,message.text,message.targets,message.dependencies]);
+    type Binding={binding:string;deadline:number};
+    const existing=await this.store.read<Binding>(scope,key);
+    if (!existing && !create) deny();
+    // Bind the deadline and generation once, even across simultaneous starts.
+    const origin=existing?.value ?? await this.store.transition<Binding|null,Binding>(scope,key,null,old=>{
+      if (!readable(accountId)) deny();
+      const state=old ?? {binding,deadline:this.clock()+86400000};
+      return {state,result:state};
+    },guard);
+    if (origin.binding!==binding) deny();
+    const validRef=(ref:string)=>ref===source || !!ledger?.jobs.some(job=>
+      job.taskId===taskId && job.rootTaskId===taskId && job.teamId===room.teamId &&
+      job.stopEpoch===stopEpoch && job.phase==="completed" && job.result && ref==="run:"+job.callId);
+    const context={taskId,rootTaskId:taskId,teamId:room.teamId,deadline:origin.deadline};
+    const refresh=():CollaborationGrant=>({
+      ...this.runtime?.reports,...context,scope,guard,owner:accountId,actor:accountId,
+      stopEpoch,approvalVersion:1,accessVersion:guard?.version ?? 1,now:this.clock(),
+      approvalValid:readable(accountId),enabled:channel.current() && (this.runtime?.current() ?? true),
+      permitted:(target,refs)=>readable(target) && refs.length>0 && refs.every(validRef),
+      shareable:ref=>room.kind!=="dm" && validRef(ref),
+      allowDraft:this.runtime?.reports?.allowDraft===true,
+      budgetAvailable:this.runtime?.budgetAvailable()===true,
+      offsetMinutes:this.runtime?.reports?.offsetMinutes ?? 0,leader:room.leaderId,
+      channel:accountId,fallback:accountId
+    });
+    const service=new CollaborationService(this.store,refresh);
+    const finish=async ({version,status,pending}:Receipt)=>{
+      const latest=await this.provider(actor,roomId);
+      const current=(await this.store.read<Ledger>({installationId,area:"execution"},"ledger"))?.value;
+      if (!latest?.current() || latest.scopeKey!==scopeKey || !latest.canSend ||
+          !message.dependencies.every(r=>latest.canRead(accountId,r)) ||
+          channelGeneration(current,latest,taskId)!==generation || !readable(accountId)) deny();
+      return {taskId,version,status,pending};
+    };
+    return {service,refresh,finish,room,agents,message,text,context:{...context,path:[],sourceRefs:[source]}};
+  }
+
+  async apply(actor:Actor,input:Location) {
+    const {service,finish,room,agents,message,text,context}=await this.open(actor,input,true);
+    const base={expectedVersion:0,idempotencyKey:"start:"+context.taskId};
+    const reportTo=actor.accountId;
+    const first=text.split(/\s/,1)[0];
+    const selected=message.targets;
+    if (message.command==="/meeting") {
+      const settings=meetingOptions.safeParse(options(text));
+      if (!settings.success) deny();
+      const type=meetingTypes.find(t=>t===first) ?? "general";
+      return finish(await service.transition({...base,type:"meeting",meeting:{...context,agenda:text,type,mode:settings.data.mode,
+        reportTo,facilitator:reportTo,automatic:!selected.length,members:selected.length?selected:agents.slice(0,3)}}));
+    }
+    if (message.command==="/report") {
+      const severity=(["Critical","High","Normal","Low","Info"] as const).find(s=>s===first) ?? "Normal";
+      return finish(await service.transition({...base,type:"report",event:{...context,
+        severity,version:1,incidentId:context.taskId}}));
+    }
+    const settings=delegateOptions.safeParse(options(text));
+    if (!settings.success) deny();
+    const members=selected.length?selected:room.leaderId?[room.leaderId]:agents.length===1?agents:deny();
+    return finish(await service.transition({...base,type:"delegate",members,task:{...context,
+      mode:settings.data.mode ?? (message.command==="/assign"?"full":"assist"),
+      strategy:settings.data.strategy ?? (message.command==="/review" && members.length===2?"review":"auto"),
+      requester:reportTo,reportTo,goal:text,completion:"Return findings for owner review.",
+      origin:"messenger",recurrence:"once"}}));
+  }
+
+  async status(actor:Actor,input:Location) {
+    const {service,finish}=await this.open(actor,input);
+    return finish(await service.snapshot() ?? deny());
+  }
+
+  stop(actor:Actor,input:Location) { return this.advance(actor,input,{type:"stop"}); }
+
+  async advance(actor:Actor,input:Location,action:unknown,requestId?:string) {
+    const parsed=change.safeParse(action);
+    if (!parsed.success) deny();
+    const event=parsed.data;
+    const {service,finish}=await this.open(actor,input);
+    const {workflow,version,status}=await service.snapshot() ?? deny();
+    const base={expectedVersion:version,idempotencyKey:requestId ? hash([actor.accountId,requestId]) : hash([version,event])};
+    if (workflow.type==="delegate") {
+      if (event.type==="stop") return finish(await service.transition({...base,type:"delegate-event",event:{type:"cancel"}}));
+      if (event.type==="accept" || event.type==="rework" || event.type==="pause" || event.type==="resume")
+        return finish(await service.transition({...base,type:"delegate-event",event:{type:event.type}}));
+      if (event.type==="retry") return finish(await service.transition({...base,type:"delegate-event",event:{type:"retry",member:event.member}}));
+      if (event.type==="reassign") return finish(await service.transition({...base,type:"delegate-event",event}));
+    } else if (workflow.type==="meeting") {
+      if (event.type==="stop" || event.type==="pause" || event.type==="resume")
+        return finish(await service.transition({...base,type:"meeting-event",event:{type:event.type==="resume"?"resume":"pause"}}));
+      if (event.type==="agenda") return finish(await service.transition({...base,type:"meeting-event",event}));
+      if (event.type==="add-member") return finish(await service.transition({...base,type:"meeting-event",event:{type:"add-member",member:event.member}}));
+    } else if (status!=="cancelled") {
+      if (event.type==="stop") return finish(await service.transition({...base,type:"cancel-report"}));
+      if (event.type==="flush") return finish(await service.transition({...base,type:"report",event:null}));
+    }
+    return deny();
+  }
+
+  /** Reopen before every queue step so the current room, safety epoch and settled results are checked. */
+  async dispatch(actor:Actor,input:Location,operation:"enqueue"|"consume"|"collect",intentId:string) {
+    if (!this.runtime) deny();
+    const {refresh}=await this.open(actor,input);
+    const runtime=this.runtime;
+    const worker=new CollaborationDispatcher(this.store,refresh,runtime.publish,async job=>{
+      const fresh=await this.open(actor,input);
+      const grant=fresh.refresh();
+      if (!grant.permitted(job.target,job.sourceRefs) || grant.stopEpoch!==job.stopEpoch) return null;
+      return runtime.authority(job);
+    });
+    if (operation==="enqueue") return worker.enqueue(intentId);
+    if (operation==="consume") return worker.consume(intentId);
+    if (operation==="collect") return worker.collect(intentId);
+    return deny();
+  }
+}

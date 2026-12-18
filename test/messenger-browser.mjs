@@ -54,6 +54,7 @@ try {
   await field("Mention").selectOption("@QA");
   await field("Attach reference").selectOption("a1");
   await field("Schedule delivery").fill("2099-01-01T12:30");
+  await page.getByText("Scheduled commands are delivered as text only.").waitFor();
   await button("Schedule").click();
   await button("Send").waitFor();
   assert.deepEqual(actions[0], ["account-1", "team", {

@@ -14,7 +14,8 @@ export interface RoomGrant {
   scope: Exclude<Scope, { area: "execution" }>;
   room: Omit<Room, "messages">;
   scopeKey: string;
-  guard?: {resource:string;version:number};
+  guard?: {resource:string;version:number;executionVersion?:number};
+  deliveryEpoch?: string;
   title: string;
   canSend: boolean;
   canPin: boolean;
@@ -26,11 +27,11 @@ export interface RoomGrant {
 }
 
 export type RoomProvider = (actor: Actor, roomId: string) => Promise<RoomGrant | null>;
-export type Stored = { messages: Room["messages"]; requests: string[] };
+export type Stored = { messages: Room["messages"]; requests: string[]; schedules?: Record<string,{epoch:string;scopeKey:string}> };
 type Result = { ok: true; intent?: MessengerCommand } | { ok: false; code: "NOT_AVAILABLE" };
 const denied = { ok: false, code: "NOT_AVAILABLE" } as const;
 const id = z.string().min(1).max(255);
-const request = z.strictObject({
+export const chatRequest = z.strictObject({
   roomId: id, scopeKey: id, requestId: id,
   action: z.discriminatedUnion("type", [
     z.strictObject({ type: z.literal("send"), message: z.unknown() }),
@@ -88,10 +89,10 @@ export class ChatStore {
       const messages = visible.map(m => {
         const sender = room.members.find(user => user.id === m.sender);
         return {
-          id: m.id, text: m.text, pinned: m.pinned, parentId: m.threadId,
+          id: m.id, text: m.text, command: m.sender === actor.accountId ? m.command : undefined, pinned: m.pinned, parentId: m.threadId,
           quote: m.quoteId ? excerpts.get(m.quoteId) : undefined,
           author: sender?.name ?? "Former member", ai: sender?.kind === "agent",
-          level: m.threadId ? "Detailed" as const : "Progress" as const,
+          level: m.pinned ? "Summary" as const : m.threadId ? "Detailed" as const : "Progress" as const,
           references: m.refs.flatMap(ref => references.filter(r => r.id === ref.id && r.kind === ref.kind).map(r => r.label))
         };
       });
@@ -121,6 +122,9 @@ export class ChatStore {
           let count = 0;
           for (const item of state.messages) {
             if (item.sender !== actor.accountId || !item.sendAt || item.sendAt > now) continue;
+            const binding = state.schedules?.[item.id];
+            if (grant.deliveryEpoch !== undefined && (binding?.epoch !== grant.deliveryEpoch ||
+                binding.scopeKey !== grant.scopeKey)) continue;
             const next = deliverScheduled(room, context(actor, grant, item.id, now), item.id);
             if (next !== room) count++;
             room = next;
@@ -136,7 +140,7 @@ export class ChatStore {
   }
 
   async apply(actor: Actor, input: unknown): Promise<Result> {
-    const parsed = request.safeParse(input);
+    const parsed = chatRequest.safeParse(input);
     if (!parsed.success) return denied;
     const { roomId, scopeKey, requestId, action } = parsed.data;
     try {
@@ -153,10 +157,14 @@ export class ChatStore {
           const room = { ...target.room, messages: state.messages };
           let next = room;
           let intent: MessengerCommand | undefined;
+          let schedules = state.schedules;
           switch (action.type) {
             case "send": {
               next = sendMessage(room, ctx, action.message);
               const sent = next.messages.at(-1);
+              if (sent?.sendAt && target.deliveryEpoch !== undefined) {
+                schedules = { ...schedules, [key]: { epoch: target.deliveryEpoch, scopeKey } };
+              }
               if (sent && !sent.sendAt) intent = sent.command;
               break;
             }
@@ -180,7 +188,7 @@ export class ChatStore {
           }
           if (next === room && action.type !== "save-skill") throw Error("NOT_AVAILABLE");
           return {
-            state: { messages: next.messages, requests: [...state.requests, key] },
+            state: { schedules, messages: next.messages, requests: [...state.requests, key] },
             result: intent ? { ok: true, intent } : { ok: true }
           };
         },target.guard);

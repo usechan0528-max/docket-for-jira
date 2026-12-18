@@ -1,8 +1,10 @@
 import api, { route } from "@forge/api";
+import { executionControl } from "./forge/execution";
 import Resolver from "@forge/resolver";
 import { studioCall } from "./forge/studio-host";
 import { releaseRoom } from "./forge/release-bridge";
 import { releaseJira } from "./forge/release-jira";
+import { backgroundProjectAccess } from "./forge/jira-evidence";
 import { channelSnapshot } from "./forge/channels";
 import { revisions } from "./forge/database";
 import { parseIdentity } from "./domain/access";
@@ -37,6 +39,16 @@ function entryPoint(moduleKey: string) {
     parseIdentity(context) ? resolveSurface({ ...context, moduleKey }, payload, jira)
       : { status: "unavailable" }
   );
+  if (moduleKey === "docket-global") {
+    resolver.define("execution.control", async ({context,payload}) => {
+      const actor = parseIdentity(context);
+      if (!actor) return null;
+      return executionControl(revisions,actor.installationId,async () => {
+        const permission = await api.asUser().requestJira(route`/rest/api/3/mypermissions?permissions=ADMINISTER`);
+        return permission.ok && (await permission.json())?.permissions?.ADMINISTER?.havePermission === true;
+      },payload);
+    });
+  }
   if (moduleKey === "docket-project") {
     resolver.define("release.room", async ({context,payload}) => {
       const identity=parseIdentity(context);
@@ -62,7 +74,7 @@ function entryPoint(moduleKey: string) {
       return channelSnapshot(revisions, { installationId, area:"project", projectId }, actor, async () => {
         const surface = await resolveSurface({ ...context, moduleKey }, {}, jira);
         return surface.status === "ready" && surface.surface === "project";
-      });
+      },{access:backgroundProjectAccess});
     };
     resolver.define("messenger.rooms", async ({ context, payload }) => {
       if (Object.keys(payload).length) return null;

@@ -128,7 +128,7 @@ export function deliverScheduled(room: Room, ctx: MessengerContext, messageId: s
   const current = route(room, ctx, item.text);
   if (!current || item.targets.length !== current.targets.length ||
     current.targets.some(target => !item.targets.includes(target))) return room;
-  return { ...room, messages: room.messages.map(m => m === item ? { ...item, sendAt: undefined } : m) };
+  return { ...room, messages: room.messages.map(m => m === item ? { ...item, sendAt: undefined, command: undefined } : m) };
 }
 
 export function pinMessage(room: Room, ctx: MessengerContext, messageId: string, pinned: boolean): Room {

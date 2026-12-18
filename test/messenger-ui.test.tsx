@@ -52,3 +52,10 @@ test("disabled commands, unauthorized references and past dates fail closed", ()
   expect(composeMessage(room, { text: " /task check ", reference: "a" }))
     .toMatchObject({ text: "/task check", refs: [{ kind: "attachment", id: "a" }] });
 });
+
+test("scheduling requires a delivery date and preserves literal slash text", () => {
+  const channel={...room,commands:["/task","/schedule"] as const};
+  expect(composeMessage(channel,{text:"/schedule Later"})).toBeNull();
+  expect(composeMessage(channel,{text:"/task Review",scheduledAt:"2099-01-01"})).toMatchObject({text:"/task Review"});
+  expect(composeMessage(channel,{text:"/schedule Later",scheduledAt:"2099-01-01"})).toBeTruthy();
+});
