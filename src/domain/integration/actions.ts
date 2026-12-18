@@ -214,10 +214,11 @@ export function createSafetyGate(deps: {
         if (!input.dispatchId || !Number.isFinite(at)) return { ok: false, code: "LIMIT_REACHED" };
         const max = await deps.volume.limit(input.installationId, target.projectId, input.accountId).catch(() => null);
         if (max === null || !Number.isFinite(max) || max < 1) return { ok: false, code: "LIMIT_REACHED" };
+        // A ledger error must close the gate as a refusal, not escape and leave the claim "sending".
         const reserved = await deps.volume.ledger.reserve({
           installationId: input.installationId, projectId: target.projectId, dispatchId: input.dispatchId, at,
           max: Math.floor(max), windowMs: deps.volume.windowMs ?? JIRA_WRITE_WINDOW_MS
-        });
+        }).catch(() => false);
         if (!reserved) return { ok: false, code: "LIMIT_REACHED" };
       }
       return { ok: true };

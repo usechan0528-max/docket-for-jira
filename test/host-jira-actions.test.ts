@@ -408,6 +408,34 @@ test("the change limit counts per project and a stopped area reserves nothing", 
   expect(env.jira.writes).toHaveLength(2);
 });
 
+test("a change-window ledger failure blocks the dispatch without locking the draft", async () => {
+  const env = setup();
+  env.deps.volume = {
+    reserve: async () => { throw Error("db down"); },
+    count: async () => 0
+  };
+  const d = await draft(env);
+  expect(await confirm(env, d)).toMatchObject({ ok: false, code: "BUDGET_HELD" });
+  expect(env.jira.writes).toHaveLength(0);
+  expect(await env.act({ action: "get", actionId: d.actionId })).toMatchObject({ ok: true, data: { dispatch: { status: "blocked" } } });
+  // The owner can still edit, and a working ledger sends the new version once.
+  delete env.deps.volume;
+  const edited = await env.act({ action: "draft", idempotencyKey: key(), actionId: d.actionId, expectedVersion: 1,
+    payload: comment("Edited after a ledger failure") });
+  expect(edited).toMatchObject({ ok: true, data: { draftVersion: 2 } });
+  expect(await confirm(env, (edited as { data: typeof d }).data)).toMatchObject({ ok: true });
+  expect(env.jira.writes).toHaveLength(1);
+});
+
+test("a reservation dated in the future does not erase live entries", async () => {
+  const env = setup();
+  const ledger = new RevisionWriteVolume(env.revisions);
+  const base = { installationId: INSTALL, projectId: PROJECT, max: 5, windowMs: 1000 };
+  expect(await ledger.reserve({ ...base, dispatchId: "a", at: T0 })).toBe(true);
+  expect(await ledger.reserve({ ...base, dispatchId: "skewed", at: T0 + 10_000 })).toBe(true);
+  expect(await ledger.count(INSTALL, PROJECT, T0 + 1, 1000)).toBe(2);
+});
+
 test("the write-volume ledger is a CAS window over Track A storage", async () => {
   const env = setup();
   const ledger = new RevisionWriteVolume(env.revisions);

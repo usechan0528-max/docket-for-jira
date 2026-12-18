@@ -83,9 +83,13 @@ export class RevisionWriteVolume implements WriteVolumeLedger {
       try {
         return await this.revisions.transition<VolumeRow, boolean>(scope, "jira-write-volume", { entries: [] }, row => {
           const live = row.entries.filter(e => e.at > input.at - input.windowMs);
-          if (live.some(e => e.id === input.dispatchId)) return { state: { entries: live }, result: true };
-          if (live.length >= input.max) return { state: { entries: live }, result: false };
-          return { state: { entries: [...live, { id: input.dispatchId, at: input.at }] }, result: true };
+          // Prune against the oldest clock in play, so one skewed-ahead caller cannot erase live entries.
+          const newest = row.entries.reduce((m, e) => Math.max(m, e.at), -Infinity);
+          const cutoff = Math.min(input.at, newest) - input.windowMs;
+          const kept = row.entries.filter(e => e.at > cutoff);
+          if (live.some(e => e.id === input.dispatchId)) return { state: { entries: kept }, result: true };
+          if (live.length >= input.max) return { state: { entries: kept }, result: false };
+          return { state: { entries: [...kept, { id: input.dispatchId, at: input.at }] }, result: true };
         });
       } catch (error) {
         // Two first reservations raced on the insert; the transition re-reads on the next try.

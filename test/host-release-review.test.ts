@@ -74,7 +74,7 @@ function fakeJira() {
   const access = new Map<string, Set<string>>([[MINA, new Set([PROJECT])], [JIN, new Set([PROJECT])]]);
   const denied = new Set<string>();
   const calls: string[] = [];
-  const hooks: { onPolicy?: () => void } = {};
+  const hooks: { onPolicy?: () => void | Promise<void> } = {};
   const byId = (issueId: string) => [...issues.values()].find(f => f.issueId === issueId);
   function reader(scope: ReaderScope): JiraReader {
     const browse = async (actor: string, installation: string, project: string) =>
@@ -96,7 +96,7 @@ function fakeJira() {
       async effectivePolicy(i, p) {
         calls.push("effectivePolicy");
         if (!(await browse(scope.accountId, i, p))) throw Error("NOT_AVAILABLE");
-        hooks.onPolicy?.();
+        await hooks.onPolicy?.();
         return { version: "policy-1" };
       }
     };
@@ -396,6 +396,27 @@ describe("release review host", () => {
     expect(s.models.qa).toHaveLength(1);
     expect(s.models.pm).toHaveLength(1);
     expect((await store.getTask(INSTALL, task.taskId))!.modelCalls).toBe(3);
+  });
+
+  test("a slow worker that wakes after its stage was recovered never calls the model", async () => {
+    const s = setup();
+    await s.saveTeam();
+    const task = data(await s.start()).task!;
+    const store = s.store({ installationId: INSTALL, accountId: MINA });
+    let recovered = false;
+    // The worker stalls on its Jira reads; meanwhile the lease passes and another delivery recovers the stage.
+    s.jira.hooks.onPolicy = async () => {
+      if (recovered) return;
+      recovered = true;
+      s.skip(stageLeaseMs(DEFAULT_LIMITS) + 1000);
+      await s.work(s.queue.jobs[0]!);
+    };
+    await s.work(s.queue.jobs[0]!);
+    expect(s.models.qa).toHaveLength(0);
+    const stored = (await store.getTask(INSTALL, task.taskId))!;
+    expect(stored.stages.qa).toMatchObject({ status: "failed", failure: "interrupted" });
+    expect(stored.modelCalls).toBe(1);
+    expect(s.ledger.row().state.calls).toHaveLength(0);
   });
 
   test("another account cannot read the team, room, task or report (T02)", async () => {

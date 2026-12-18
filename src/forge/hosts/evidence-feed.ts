@@ -72,7 +72,12 @@ export interface EvidenceFeedPage {
   counts: { waitingOnMe: number; waitingOnOthers: number; approvals: number; risks: number };
   complete: boolean;
   fingerprint: string;
-  /** Shapes of PersonalOverviewFeeds (studio-workspace-data.ts); `issueKey` holds the resource ID to check. */
+  /**
+   * Every resource handle used in `overview` (`issue:<id>`, `key:<issue key>`, `project:<id>`,
+   * `approval:<id>`). Build PersonalOverview `hasResourceAccess` from exactly this set.
+   */
+  resourceIds: string[];
+  /** Shapes of PersonalOverviewFeeds (studio-workspace-data.ts); `issueKey` holds a handle from `resourceIds`. */
   overview: {
     waitingOn: { requestId: string; issueKey: string; route: string }[];
     approvals: { approvalId: string; issueKey: string; route: string }[];
@@ -110,7 +115,9 @@ async function readApprovals(deps: EvidenceFeedDeps, caller: Caller,
   ref: { kind: "personal" } | { kind: "project"; projectId: string }): Promise<Read<ApprovalItem[]>> {
   const global: Caller = { ...caller, projectId: undefined, issueId: undefined, moduleKey: "docket-global" };
   const result = await approvalsHost(deps.approvals, global, { action: "list", scopes: [ref], filter: "awaiting_me" });
-  if (!result.ok) return { ok: false, denied: result.code === "NOT_AVAILABLE" };
+  // The host folds errors into NOT_AVAILABLE, and project browse was already confirmed (personal is
+  // the caller's own), so any failure here is "unknown", never "no access".
+  if (!result.ok) return { ok: false, denied: false };
   const items = (result.data as { items: ApprovalView[] }).items.filter(v => v.canDecide && v.status === "pending");
   return {
     ok: true,
@@ -125,9 +132,11 @@ async function readApprovals(deps: EvidenceFeedDeps, caller: Caller,
 export async function personalEvidenceFeed(deps: EvidenceFeedDeps, caller: Caller | null): Promise<HostResult<EvidenceFeedPage>> {
   try {
     if (!caller) return fail("NOT_AVAILABLE");
-    const candidates = [...new Set(await deps.projects(caller))]
-      .filter(id => /^[1-9]\d{0,254}$/.test(id)).sort().slice(0, MAX_PROJECTS);
-    let complete = true;
+    const listed = [...new Set(await deps.projects(caller))];
+    const valid = listed.filter(id => /^[1-9]\d{0,254}$/.test(id)).sort();
+    const candidates = valid.slice(0, MAX_PROJECTS);
+    // Projects left out (malformed or over the cap) were not read: their items are unknown, not zero.
+    let complete = candidates.length === listed.length;
     const take = <T>(read: Read<T[]>): T[] => {
       if (read.ok) return read.value;
       // No access is an empty answer; any other failure means this part is unknown right now.
@@ -149,11 +158,11 @@ export async function personalEvidenceFeed(deps: EvidenceFeedDeps, caller: Calle
         continue;
       }
       if (!browse) continue;
-      const [me, others, pending] = await Promise.all([
-        settle(readWaiting(deps, caller, projectId, "me")),
-        settle(readWaiting(deps, caller, projectId, "others")),
-        settle(readApprovals(deps, caller, { kind: "project", projectId }))
-      ]);
+      // One at a time: each projectHost invocation re-reads and may CAS project records; parallel
+      // reads of one project would only race each other into retries.
+      const me = await settle(readWaiting(deps, caller, projectId, "me"));
+      const others = await settle(readWaiting(deps, caller, projectId, "others"));
+      const pending = await settle(readApprovals(deps, caller, { kind: "project", projectId }));
       waitingOnMe.push(...take(me));
       waitingOnOthers.push(...take(others));
       approvals.push(...take(pending));
@@ -168,6 +177,15 @@ export async function personalEvidenceFeed(deps: EvidenceFeedDeps, caller: Calle
     }));
     approvals.sort((a, b) => a.expiresAt - b.expiresAt || (a.approvalId < b.approvalId ? -1 : 1));
 
+    // Resource handles are namespaced so issue IDs, issue keys and project IDs never collide.
+    const overview: EvidenceFeedPage["overview"] = {
+      waitingOn: [...byId.values()].map(i => ({ requestId: i.requestId, issueKey: `issue:${i.issueId}`, route: i.route })),
+      approvals: approvals.map(a => ({
+        approvalId: a.approvalId, route: a.route,
+        issueKey: a.issueKey ? `key:${a.issueKey}` : a.projectId ? `project:${a.projectId}` : `approval:${a.approvalId}`
+      })),
+      risks: risks.map(r => ({ riskId: r.riskId, issueKey: `issue:${r.issueId}`, severity: r.severity }))
+    };
     const fingerprint = createHash("sha256").update(JSON.stringify([
       waitingOnMe.map(i => [i.requestId, i.bucket, i.risks]).sort(),
       waitingOnOthers.map(i => [i.requestId, i.bucket, i.risks]).sort(),
@@ -178,12 +196,9 @@ export async function personalEvidenceFeed(deps: EvidenceFeedDeps, caller: Calle
     return ok({
       waitingOnMe, waitingOnOthers, approvals, risks,
       counts: { waitingOnMe: waitingOnMe.length, waitingOnOthers: waitingOnOthers.length, approvals: approvals.length, risks: risks.length },
-      complete, fingerprint,
-      overview: {
-        waitingOn: [...byId.values()].map(i => ({ requestId: i.requestId, issueKey: i.issueId, route: i.route })),
-        approvals: approvals.map(a => ({ approvalId: a.approvalId, issueKey: a.issueKey ?? a.projectId ?? "personal", route: a.route })),
-        risks: risks.map(r => ({ riskId: r.riskId, issueKey: r.issueId, severity: r.severity }))
-      }
+      complete, fingerprint, resourceIds: [...new Set([...overview.waitingOn, ...overview.approvals, ...overview.risks]
+        .map(i => i.issueKey))].sort(),
+      overview
     });
   } catch {
     return fail("NOT_AVAILABLE");

@@ -169,6 +169,32 @@ test("approvals awaiting the caller appear with routes; others' and decided ones
   expect(data(await w.feed(JIN)).approvals).toHaveLength(0);
 });
 
+test("too many candidate projects, malformed IDs or a failed approval read mark the feed incomplete", async () => {
+  const w = world();
+  await w.start();
+  const many = Array.from({ length: 51 }, (_, i) => String(100 + i));
+  expect(data(await personalEvidenceFeed({ ...w.feedDeps, projects: async () => many }, w.caller(MINA))).complete).toBe(false);
+  expect(data(await personalEvidenceFeed({ ...w.feedDeps, projects: async () => [PROJECT, "not-an-id"] }, w.caller(MINA))).complete)
+    .toBe(false);
+  const broken: EvidenceFeedDeps = { ...w.feedDeps, approvals: { ...w.approvals, access: () => { throw Error("boom"); } } };
+  expect(data(await personalEvidenceFeed(broken, w.caller(MINA))).complete).toBe(false);
+});
+
+test("reading the feed leaves stored state unchanged and resource IDs cover every overview item", async () => {
+  const w = world();
+  await w.start();
+  const rows = () => (w.db.prepare("SELECT record_key, version FROM docket_state ORDER BY record_key").all() as unknown[])
+    .map(r => JSON.stringify(r));
+  data(await w.feed(MINA));
+  const before = rows();
+  const feed = data(await w.feed(MINA)) as Feed & { resourceIds: string[] };
+  expect(rows()).toEqual(before);
+  const ids = new Set(feed.resourceIds);
+  for (const item of [...feed.overview.waitingOn, ...feed.overview.risks, ...feed.overview.approvals] as { issueKey: string }[]) {
+    expect(ids.has(item.issueKey)).toBe(true);
+  }
+});
+
 test("the feed is server-only: no caller means NOT_AVAILABLE, and reading it calls no model", async () => {
   const w = world();
   await w.start();
