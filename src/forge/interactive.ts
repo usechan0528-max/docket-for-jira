@@ -69,7 +69,10 @@ export async function automaticGrant(store:RevisionStore,installationId:string,p
     if(perms?.ADMINISTER_PROJECTS?.havePermission!==true || perms?.BROWSE_PROJECTS?.havePermission!==true)
       throw Error("NOT_AVAILABLE");
   }
-  try { await check(); } catch { return null; }
+  try { await check(); } catch {
+    if(process.env.DOCKET_PROJECT_GRANTS) console.warn("Docket project background permission unavailable");
+    return null;
+  }
   const source=projectEvidence(scope,undefined,user,reader(user));
   return {accountId,jira:{
     async listIssues(id:string,cursor:string|null) {

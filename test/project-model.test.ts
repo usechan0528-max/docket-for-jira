@@ -118,3 +118,7 @@ test.each(["manual","event"])("%s project path binds the real adapter and reuses
   expect(sdk.chat).toHaveBeenCalledTimes(1);
   expect((await ledger())?.budget.calls).toHaveLength(1);
 });
+test("single-source extraction forbids same-document response links",async()=>{
+  await fixture().run();
+  expect(sdk.chat.mock.calls[0]?.[0].messages[0].content).toContain("For a single source return claims: []");
+});

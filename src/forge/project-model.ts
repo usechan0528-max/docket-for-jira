@@ -51,7 +51,11 @@ function evidence(sources:ModelSource[]){
       responderIds:c.responderIds.map(alias=>users.find(u=>user(u)===alias) ?? reject())})),
       claims:parsed.claims.map(c=>({...restore(c),request:{...c.request,sourceId:resolve(c.request.sourceId).id}}))
     } as Interpretation;
-    if(validateInterpretation(sources,value).length) reject();
+    const errors=validateInterpretation(sources,value);
+    if(errors.length) {
+      console.warn("Docket project evidence rejected",errors[0]?.code);
+      reject();
+    }
     return value;
   }};
 }
@@ -129,7 +133,11 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
          !admitted(live,job) || !live.jobs.some(j=>j.callId===callId && j.phase==="running")) return reject();
       sent=true;
       const rawAnswer=await reviewCompletion(selected,"qa",{sources:binding.rows},m=>{meter=m});
-      const decoded=binding.decode(rawAnswer);
+      let decoded:Interpretation;
+      try { decoded=binding.decode(rawAnswer); }
+      catch { console.warn("Docket project rejected output",mode); return reject(); }
+      console.info("Docket project extracted",mode,decoded.candidates.length,decoded.claims.length,
+        decoded.claims.filter(c=>c.relation==="withdrawal").length);
       if(current() && await recheck()) answer=decoded;
     } finally {
       const usage=meter as Meter|undefined;

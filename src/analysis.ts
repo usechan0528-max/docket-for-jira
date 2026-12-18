@@ -12,7 +12,10 @@ function processEvent(event:unknown) {
 }
 export async function intake(event:unknown) {
   if(event && typeof event==="object" && "eventType" in event && !("type" in event && event.type==="reconcile"))
-    await processEvent(event);
+  {
+    const outcomes=await processEvent(event);
+    if(process.env.DOCKET_PROJECT_GRANTS) console.info("Docket project event",outcomes.map(o=>o.outcome).join(",") || "untracked");
+  }
 }
 export async function reconcile() {
   await Promise.all([processEvent({type:"reconcile"}),
