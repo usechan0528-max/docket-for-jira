@@ -11,7 +11,7 @@ const command={
   task:{...context,origin:"messenger" as const,mode:"partial" as const,strategy:"parallel" as const,
     recurrence:"once" as const,goal:"Release check",completion:"Cite two reviews",reportTo:"team",requester:"me"}
 };
-function setup(){
+function setup(perUser?:number){
   const db=new DatabaseSync(":memory:");
   db.exec("CREATE TABLE docket_state(record_key TEXT PRIMARY KEY,version INTEGER,body TEXT)");
   const store=new RevisionStore({
@@ -28,6 +28,7 @@ function setup(){
     queue.push(id);
     if(opts.lost) throw Error("QUEUE_UNKNOWN");
   },async job=>({
+    safetyLimits:perUser===undefined?undefined:{perUser},
     inputVersion:job.inputVersion,authorized:true,current:()=>true,approvalValid:opts.approval,maxCost:7,
     limits:[{scope:"installation",period:"day",cost:100},{scope:"root:r",period:"lifetime",calls:opts.maxCalls}],
     execute:async()=>{
@@ -157,4 +158,12 @@ test("the adapter rejects a grant change while waiting for the worker authority"
   await dispatch.consume(id);
   expect(executed).toEqual([]);
   expect((await ledger()).budget.calls).toEqual([]);
+});
+
+test("A020: delegation binds the room actor to the configured per-user limit",async()=>{
+  const {dispatch,ledger,grant}=setup(1);
+  const [id]=(await dispatch.collaboration.transition(command)).pending as [string];
+  await dispatch.enqueue(id);
+  await dispatch.consume(id);
+  expect((await ledger()).safety.calls).toMatchObject([{userId:grant.actor,perUser:1,status:"done"}]);
 });
