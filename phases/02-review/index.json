@@ -87,7 +87,7 @@
         "P19"
       ],
       "track": "B",
-      "blocked_reason": "Two Jira sites verified on development 2.3.0 with one account. Full M01-M10/T01-T08 still require role isolation, restricted comments, live review grants and event recovery. See docs/handoff/round-3-integration.md."
+      "blocked_reason": "Two Jira sites verified on development 2.3.0 with one account. Full M01-M10/T01-T08 still require role isolation, restricted comments, live review grants and event recovery. See docs/handoff/round-3-integration.md. Round 4 (docs/handoff/round-4-b-results.md): mock half closed for the MVP section 5 six-step two-account example, label exclusion, events lost while paused and per-viewer removal after revocation, with zero writes and zero Guardian calls; live second-account cases remain deferred by the user."
     },
     {
       "step": 5,
