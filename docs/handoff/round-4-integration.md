@@ -53,3 +53,21 @@
 | [Dev DD-1](https://docket-jira-dev-2026.atlassian.net/browse/DD-1) | 현재 결과 없음 | 미해결 · No explicit requests | 두 경로 일치 |
 
 현재 계정에 보이는 두 이슈 모두 설명과 댓글에 명시적 요청이 없었다. Jira 상태는 그대로였으며 Docket의 판정은 승인이나 이행 완료를 뜻하지 않는다. 현재 결과가 없는 상태에서 실제 판정을 생성하고 저장 결과를 다시 읽는 경로를 확인했다. 프로젝트 직접 조회는 rulesOnly를 사용한다. 실제 유료 모델, 백그라운드 이벤트 자동 처리, 요청·회신·철회가 있는 M05·T04 전체 시나리오는 이번 결과로 검증되지 않았다. Jira 원문·댓글·상태 변경은 하지 않았다.
+
+## 2026-12-19 03:53–03:59 KST 합성 이슈와 백그라운드 검증
+
+동일 development 3.0.0에서 기존 한 계정으로 새 테스트 이슈 2건을 만들었다. [KAN-2](https://docket-jira-qa-2026.atlassian.net/browse/KAN-2)는 작업에 댓글 4개, [DD-2](https://docket-jira-dev-2026.atlassian.net/browse/DD-2)는 고객과 공유하지 않는 요청 유형 없는 버그에 설명을 순차 갱신했다. DD에서는 고객 회신이나 내부 메모를 사용하지 않았다. 따라서 DD는 설명 변경 검증이며 댓글별 작성자 연결 검증은 아니다. DD 편집 중 중복된 문구를 정리했고 최종 새로고침 후 두 이슈 모두 각 단계가 1번씩 나타났다. 승인과 철회는 TEST ONLY로 표시한 모의 발언이다. 실제 승인, 게시 의사결정, Jira 상태 변경은 하지 않았다.
+
+| 단계 | 기대 | QA KAN-2 | Dev DD-2 |
+|---|---|---|---|
+| 빈 이슈 생성 | 명시적 요청 없음 | No explicit requests | No explicit requests |
+| 보안·QA 결과와 모의 배포 승인 요청 | 세 요청 식별 | held | held |
+| 두 결과 회신과 금요일 검토 약속 | 약속은 승인으로 계산하지 않음 | pending | held |
+| 모의 승인 | 이행 반영 | held | held, 설명 중복 정리 후 stale |
+| 모의 승인 철회 | 재검토 전환 | held | stale |
+| 임시 권한 회수 후 수동 Analyze now | 차단 이유 대조 | 모델 예산 또는 권한 대기 | 모델 예산 또는 권한 대기 |
+
+- 자동 처리 관찰 전 양쪽 Allow background reads의 성공을 확인했다. 빈 이슈의 첫 판정은 수동 실행 전에 프로젝트 조회와 이슈 패널에서 일치했다. 원문 추가 후 이전 판정은 사라졌다. 철회 후 Waiting on others와 Team requests 모두 No visible requests였다. 이는 요청이 이행됐다는 근거가 아니다.
+- 검증 중 두 설정 화면에 잠시 Enabled · manual이 관찰됐다. 새로 조회하니 모두 Enabled · automatic이었다. 이번 작업에서는 모드를 바꾸지 않았고 변경 주체와 시점은 확인되지 않았다. 매 이벤트의 자동 처리 완료나 지연 원인을 확정하지 않는다. 양쪽 Withdraw access 후 Background access withdrawn 및 Enabled · automatic을 확인했다. 테스트 이슈는 철회까지 기록한 상태로 보존했다.
+- [프로젝트 이벤트](../../src/analysis.ts)와 [대화형 분석](../../src/forge/interactive.ts)은 모두 rulesOnly를 사용한다. [분석 엔진](../../src/domain/requests/engine.ts)은 입력이 없으면 바로 판정하고, 텍스트가 있으면 예산 예약이 거부되어 보류한다. 운영자 키 설정만으로 이 경로를 활성화할 수 없다. 15분 개발 로그 조회는 0행이어서 이벤트별 호출 증빙은 없다.
+- [모의 회귀](../../test/round4-first-integration.test.ts) 5개는 통과했다. 가짜 모델과 두 계정의 요청 0/3 → 회신 2/3 → 승인 3/3 → 철회 2/3 및 검토 1건은 로컬 근거다. 실사이트 M05·T04의 의미 판정, M07 이력과 T06 전체 자동 처리 통과로 간주하지 않는다. 실환경 검증에는 권한·예산이 있는 프로젝트 해석기 연결과 별도 승인된 빌드가 필요하다.
