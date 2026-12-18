@@ -89,7 +89,7 @@
       "step": 6,
       "name": "workspace-overview",
       "status": "pending",
-      "offline_summary": "Round 3 verified across both Personal (Track B personalTaskFeed) and Project Shared (Track B ProjectReviewService) scopes: inaccessible issues/risks/reports, private notes, and deleted tasks are immediately stripped from summaries and counts (test/round3-skills-km-insights.test.ts, test/round3-ui-verification.mjs). Awaiting live Jira site check.",
+      "offline_summary": "Round 4 verified against Track B personalEvidenceFeed (test/round4-evidence-skills-km.test.ts) and hardened ConnectedCoach error/consent clearing: distinguishes empty (complete:true, count:0) from unavailable (partial project failures and >50 projects -> unavailable:true / evidenceSummary:null), removes all derived counts immediately on lost access or consent withdrawal, and verifies Skills unified ledger stop/resume + Knowledge Pinned citation expiry/withdrawal + Memory permanent removal/withoutMemory reruns. Live site verification remains pending.",
       "requirements": [
         "P01",
         "P02",
