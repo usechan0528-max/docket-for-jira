@@ -60,18 +60,30 @@ export async function automaticGrant(store:RevisionStore,installationId:string,p
   if(!saved?.value) return null;
   const {accountId,epoch:expected,generation}=saved.value;
   const user=()=>api.asUser(accountId);
+  let stage="settings",status=0;
   async function check() {
     const settings=await new ProjectRecords(store,installationId,projectId).settings(now);
-    if(settings.value.generation!==generation || expected!==await epoch(store,installationId,projectId) ||
-      (await store.read(scope,resource))?.version!==saved!.version) throw Error("STOPPED");
-    const response=await user().requestJira(route`/rest/api/3/mypermissions?projectId=${projectId}&permissions=BROWSE_PROJECTS,ADMINISTER_PROJECTS`);
+    stage="generation";
+    if(settings.value.generation!==generation) throw Error("STOPPED");
+    stage="epoch";
+    if(expected!==await epoch(store,installationId,projectId)) throw Error("STOPPED");
+    stage="revision";
+    if((await store.read(scope,resource))?.version!==saved!.version) throw Error("STOPPED");
+    stage="request";
+    const response=await user().requestJira(route`/rest/api/3/mypermissions?projectId=${projectId}&permissions=BROWSE_PROJECTS,ADMINISTER_PROJECTS`,
+      {headers:{Accept:"application/json"}});
+    stage="http";
+    status=response.status;
     const perms=response.ok && (await response.json())?.permissions;
     if(perms?.ADMINISTER_PROJECTS?.havePermission!==true || perms?.BROWSE_PROJECTS?.havePermission!==true)
       throw Error("NOT_AVAILABLE");
   }
-  try { await check(); } catch { return null; }
+  try { await check(); } catch {
+    if(process.env.DOCKET_PROJECT_GRANTS) console.warn("Docket project background permission unavailable",stage,status);
+    return null;
+  }
   const source=projectEvidence(scope,undefined,user,reader(user));
-  return {jira:{
+  return {accountId,jira:{
     async listIssues(id:string,cursor:string|null) {
       await check();const page=await source.listIssues(id,cursor);await check();return page;
     },
@@ -159,7 +171,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
         command={action,issueId:issue.id};
       } else if(caller.issueId) command={action,issueId:caller.issueId};
     }
-    return projectHost({...rulesOnly,revisions:store,permissions:forgePermissions(accountId),
+    return projectHost({...rulesOnly,useProjectModel:true,revisions:store,permissions:forgePermissions(accountId),
       jira:()=>projectEvidence({installationId,projectId})},caller,command);
   });
 }

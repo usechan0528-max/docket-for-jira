@@ -2,7 +2,7 @@ import { analyzeIssue } from "../../domain/requests/engine.js";
 import { issueFingerprint } from "../../domain/requests/sources.js";
 import { diffAssessments } from "../../domain/requests/views.js";
 import type {
-  BudgetPort, Interpretation, Interpreter, IssueAssessment, RequestPolicy, RoleDirectory, StatusCategory
+  BudgetPort, Interpretation, Interpreter, IssueAssessment, IssueFacts, RequestPolicy, RoleDirectory, StatusCategory
 } from "../../domain/requests/types.js";
 import type {
   ActivityRow, AnalyzeOutcome, IssuePhase, IssueSummary, ProjectJiraPort, RefreshSignals, ResultStore,
@@ -15,6 +15,7 @@ export interface ProjectRuntimeOptions {
   jira: ProjectJiraPort;
   store: ResultStore;
   interpreter: Interpreter;
+  modelFor?: (facts: IssueFacts, policy: RequestPolicy) => { interpreter: Interpreter; budget: BudgetPort } | null;
   budget: BudgetPort;
   policy: RequestPolicy;
   clock: () => string;
@@ -340,7 +341,8 @@ export class ProjectRuntime {
       return "failed";
     }
     const sourceVersion = facts.sourceVersion;
-    const meta = { role: this.options.interpreter.role, modelVersion: this.options.interpreter.modelVersion };
+    const ports = this.options.modelFor?.(facts, this.policy) ?? this.options;
+    const meta = { role: ports.interpreter.role, modelVersion: ports.interpreter.modelVersion };
     const stored = await this.options.store.get(issueId);
     if (stored && stored.sourceVersion > sourceVersion) return "rejected_stale";
     if (stored && stored.assessment.status === "current"
@@ -353,8 +355,8 @@ export class ProjectRuntime {
     }
 
     const result = await analyzeIssue(facts, this.policy, {
-      interpreter: this.options.interpreter,
-      budget: this.limitedBudget(),
+      interpreter: ports.interpreter,
+      budget: this.limitedBudget(ports.budget),
       rootTaskId: `project:${this.options.projectId}:${issueId}`,
       cache: this.cacheFor(issueId),
       ...(this.options.roles ? { roles: this.options.roles } : {})
@@ -592,8 +594,7 @@ export class ProjectRuntime {
   }
 
   /** Wraps the shared budget with the project's daily call limit (UTC day). */
-  private limitedBudget(): BudgetPort {
-    const inner = this.options.budget;
+  private limitedBudget(inner = this.options.budget): BudgetPort {
     return {
       reserve: request => {
         if (!this.budgetAvailable()) return { ok: false, reason: "daily_limit" };

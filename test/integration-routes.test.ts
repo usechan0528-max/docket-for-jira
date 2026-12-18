@@ -146,3 +146,19 @@ test("the policy loader binds the current Jira window to the installation, actor
   fake.read=false;
   await expect(load("site",{projectId:"22"},actor)).rejects.toThrow();
 });
+
+test("offline permission denial logs only the HTTP status for a scoped diagnostic",async()=>{
+  const {store}=fixture();
+  expect(await authorizeBackground(store,context,true)).toBe(true);
+  const warn=vi.spyOn(console,"warn").mockImplementation(()=>{});
+  vi.stubEnv("DOCKET_PROJECT_GRANTS","[]");
+  try {
+    fake.read=false;
+    expect(await automaticGrant(store,"site","22")).toBeNull();
+    expect(warn).toHaveBeenCalledWith("Docket project background permission unavailable","http",403);
+    fake.read=true;
+    await executionControl(store,"site",async()=>true,{action:"stop",expectedEpoch:0});
+    expect(await automaticGrant(store,"site","22")).toBeNull();
+    expect(warn).toHaveBeenCalledWith("Docket project background permission unavailable","epoch",0);
+  } finally { warn.mockRestore(); vi.unstubAllEnvs(); fake.read=true; }
+});

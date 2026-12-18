@@ -66,3 +66,13 @@ test("timeout aborts one attempt with unknown cost",async()=>{
   expect(await result).toEqual({output:null,actualCost:null});
   expect(http).toHaveBeenCalledTimes(1);
 });
+
+test("Opus 5.5 keeps adaptive thinking out of the result and meters the full response",async()=>{
+  const opus="claude-opus-5-5";
+  http.mockResolvedValueOnce(Response.json({...response,model:opus,
+    content:[{type:"thinking",thinking:"hidden",signature:"opaque"},...response.content]}));
+  expect(await callModel({...policy,model:opus},facts)).toEqual({output,actualCost:30});
+  const body=JSON.parse(http.mock.calls[0]![1].body);
+  expect(body.output_config).toEqual({effort:"low"});
+  expect(body.thinking).toBeUndefined();
+});

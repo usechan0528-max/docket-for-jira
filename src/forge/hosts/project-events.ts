@@ -4,7 +4,7 @@ import type { BudgetPort, Interpreter, RequestPolicy } from "../../domain/reques
 import { ProjectRuntime } from "../project/runtime.js";
 import type { ProjectJiraPort, RefreshSignals, RuntimeEvent } from "../project/types.js";
 import type { RevisionStore } from "../storage.js";
-import { fencedStore, ProjectRecords, runtimeSettings, type ParkedEvent } from "./project.js";
+import { fencedStore, projectModels, ProjectRecords, runtimeSettings, type ParkedEvent } from "./project.js";
 
 /**
  * Jira product events and the scheduled reconcile for shared project analysis (P02, P14,
@@ -19,6 +19,7 @@ import { fencedStore, ProjectRecords, runtimeSettings, type ParkedEvent } from "
 
 /** Offline, project-scoped read access for background work. Null when none is provisioned. */
 export interface BackgroundGrant {
+  accountId?: string;
   jira: ProjectJiraPort;
 }
 
@@ -120,6 +121,7 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
   const cache = await records.cache();
   const runtime = ProjectRuntime.restore({
     installationId: deps.installationId, projectId, jira: grant.jira, interpreter: deps.interpreter, budget: deps.budget,
+    modelFor: grant.accountId ? projectModels(records, settings.value, grant.accountId, grant.jira, deps.clock, true) : undefined,
     clock: deps.clock, store: fencedStore(records, settings.value, deps.clock, { allowRemove: true }),
     ...(deps.signals ? { signals: deps.signals } : {})
   }, runtimeSettings(settings.value), tracking.value.runtime, cache.value);
