@@ -47,6 +47,29 @@ export interface TrackCBridgeClient {
     deploymentId: string,
     expectedVersion: number
   ): Promise<TeamDeployment>;
+  updateParticipants?(
+    scope: "personal" | "shared",
+    deploymentId: string,
+    expectedVersion: number,
+    humans: readonly { id: string; name: string; canSend: boolean; canPin: boolean }[]
+  ): Promise<TeamDeployment>;
+  getChannelRecoveryStatus?(
+    scope: "personal" | "shared"
+  ): Promise<{
+    readonly inSync: boolean;
+    readonly stateVersion: number;
+    readonly expectedChannelDirectoryVersion: number;
+    readonly actualChannelDirectoryVersion: number;
+    readonly revocationEpoch: number;
+    readonly recoveryAction: "none" | "republish_authoritative_channels";
+  }>;
+  reconcileChannelDirectory?(
+    scope: "personal" | "shared"
+  ): Promise<{
+    readonly inSync: boolean;
+    readonly expectedChannelDirectoryVersion: number;
+    readonly actualChannelDirectoryVersion: number;
+  }>;
   previewDefinition(
     scope: "personal" | "shared",
     definitionId: string,
