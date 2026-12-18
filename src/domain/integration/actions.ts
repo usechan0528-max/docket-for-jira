@@ -170,11 +170,37 @@ export function createApprovalVerifier(deps: ApprovalPorts & { resolver: ActionT
   };
 }
 
+/** Window for the per-project Jira change limit (P16.3, PolicyLimits.maxJiraWritesPerWindow). */
+export const JIRA_WRITE_WINDOW_MS = 60 * 60_000;
+
+/**
+ * Sliding-window count of Jira writes per installation and project. reserve() must check and
+ * record in one atomic step so concurrent dispatches cannot exceed `max`; reserving the same
+ * dispatchId again is a no-op success, so a replayed dispatch is counted once.
+ */
+export interface WriteVolumeLedger {
+  reserve(input: {
+    installationId: string; projectId: string; dispatchId: string; at: number; max: number; windowMs: number;
+  }): Promise<boolean>;
+  count(installationId: string, projectId: string, at: number, windowMs: number): Promise<number>;
+}
+
+export interface WriteVolumeGate {
+  ledger: WriteVolumeLedger;
+  /** Current maxJiraWritesPerWindow for the user and project; null (unknown) holds the write. */
+  limit(installationId: string, projectId: string, accountId: string): Promise<number | null>;
+  windowMs?: number;
+}
+
 /**
  * SafetyGate over the Safety Center control state: Emergency Stop and a paused or terminated
- * project area block the write. Change-volume limits are enforced by the policy decision.
+ * project area block the write. With `volume`, the per-window change limit is then reserved
+ * atomically for this dispatch right before the write; the policy decision's usage pre-check
+ * alone cannot stop concurrent dispatches from passing the limit together.
  */
-export function createSafetyGate(deps: { controls: Pick<ControlStore, "get">; resolver: ActionTargetResolver }): SafetyGate {
+export function createSafetyGate(deps: {
+  controls: Pick<ControlStore, "get">; resolver: ActionTargetResolver; volume?: WriteVolumeGate;
+}): SafetyGate {
   return {
     async admit(input) {
       const state = await deps.controls.get(input.installationId);
@@ -183,6 +209,17 @@ export function createSafetyGate(deps: { controls: Pick<ControlStore, "get">; re
       if (!target) return { ok: false, code: "STOPPED" };
       const area: Area = { installationId: input.installationId, kind: "project", projectId: target.projectId };
       if (stopCheck(state)(area)) return { ok: false, code: "STOPPED" };
+      if (deps.volume) {
+        const at = Date.parse(input.at);
+        if (!input.dispatchId || !Number.isFinite(at)) return { ok: false, code: "LIMIT_REACHED" };
+        const max = await deps.volume.limit(input.installationId, target.projectId, input.accountId).catch(() => null);
+        if (max === null || !Number.isFinite(max) || max < 1) return { ok: false, code: "LIMIT_REACHED" };
+        const reserved = await deps.volume.ledger.reserve({
+          installationId: input.installationId, projectId: target.projectId, dispatchId: input.dispatchId, at,
+          max: Math.floor(max), windowMs: deps.volume.windowMs ?? JIRA_WRITE_WINDOW_MS
+        });
+        if (!reserved) return { ok: false, code: "LIMIT_REACHED" };
+      }
       return { ok: true };
     }
   };

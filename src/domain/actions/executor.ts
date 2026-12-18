@@ -159,7 +159,7 @@ export async function executeAction(
 
   const admitted = await deps.safety.admit({
     installationId: caller.installationId, accountId: caller.accountId, actionId: draft.actionId, kind: payload.kind,
-    target, at: clock.now()
+    target, at: clock.now(), dispatchId: claim.dispatchId
   });
   if (!admitted.ok) return block(admitted.code);
 
