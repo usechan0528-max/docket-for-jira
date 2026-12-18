@@ -59,12 +59,15 @@ export function adf(text: string) {
 
 /** Converts string fields of a create payload to Jira REST v3 field values. */
 export function createFields(projectId: string, issueTypeId: string, fields: Readonly<Record<string, string>>): Json {
-  const out: Json = { project: { id: projectId }, issuetype: { id: issueTypeId } };
+  const out: Json = {};
   for (const [id, value] of Object.entries(fields)) {
     if (id === "description" || id === "environment") out[id] = adf(value);
     else if (id === "priority") out[id] = NUMERIC.test(value) ? { id: value } : { name: value };
     else out[id] = value;
   }
+  // Set last so no field entry can redirect the issue to another project or type.
+  out.project = { id: projectId };
+  out.issuetype = { id: issueTypeId };
   return out;
 }
 

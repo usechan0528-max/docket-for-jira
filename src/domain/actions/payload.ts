@@ -18,6 +18,13 @@ const FIELDS: Record<ActionKind, readonly string[]> = {
 
 export const MAX_COMMENT_LENGTH = 32_000;
 
+/**
+ * Create fields that would change where or as whom the issue is created. The target project and
+ * issue type come only from projectId/issueTypeId, which permissions and approvals are checked against.
+ */
+const RESERVED_CREATE_FIELDS = new Set(["project", "issuetype", "reporter", "security"]);
+const FIELD_ID = /^(?:[a-z][A-Za-z0-9_]{0,63}|customfield_\d{1,12})$/;
+
 export type PayloadCheck = { ok: true; payload: ActionPayload } | { ok: false; code: "INVALID_INPUT" | "NOT_PERMITTED" };
 
 const text = (value: unknown, max = 255): value is string =>
@@ -50,7 +57,8 @@ export function checkPayload(value: unknown): PayloadCheck {
         if (!text(record.projectId) || !text(record.issueTypeId)) return false;
         if (!fields || typeof fields !== "object" || Array.isArray(fields)) return false;
         const entries = Object.entries(fields as Record<string, unknown>);
-        return entries.length > 0 && entries.every(([k, v]) => text(k) && typeof v === "string" && v.length <= MAX_COMMENT_LENGTH)
+        return entries.length > 0 && entries.every(([k, v]) => FIELD_ID.test(k) && !RESERVED_CREATE_FIELDS.has(k) &&
+            typeof v === "string" && v.length <= MAX_COMMENT_LENGTH)
           && text((fields as Record<string, unknown>).summary);
       }
       case "assignee":
