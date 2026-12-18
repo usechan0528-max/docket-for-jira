@@ -1,7 +1,7 @@
 modules:
   llm:
     - key: docket-model
-      model: [claude]
+      model: [ claude ]
   jira:globalPage:
     - key: docket-global
       title: Docket
@@ -31,6 +31,11 @@ modules:
     - key: docket-sql
       engine: mysql
   trigger:
+    - key: initialize-storage
+      function: migrate-storage
+      events:
+        - avi:forge:installed:app
+        - avi:forge:upgraded:app
     - key: jira-project-events
       function: project-event
       events:
@@ -91,6 +96,6 @@ permissions:
       allowImpersonation: true
     storage:app: {}
 app:
-  id: ari:cloud:ecosystem::app/00000000-0000-4000-8000-000000000000
+  id: ari:cloud:ecosystem::app/60fb820c-42f0-4d80-81e2-486a7f08744f
   runtime:
     name: nodejs26.x

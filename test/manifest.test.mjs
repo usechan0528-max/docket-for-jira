@@ -38,3 +38,10 @@ test("Forge LLM adapter declares its model family without enabling writes",()=>{
   const {modules}=parse(readFileSync("manifest.yml","utf8"));
   assert.deepEqual(modules.llm,[{key:"docket-model",model:["claude"]}]);
 });
+
+test("installation and upgrade initialize the SQL schema without waiting for the hourly repair",()=>{
+  const {modules}=parse(readFileSync("manifest.yml","utf8"));
+  const migration=modules.trigger.find(t=>t.function==="migrate-storage");
+  assert.deepEqual(migration?.events,["avi:forge:installed:app","avi:forge:upgraded:app"]);
+  assert.ok(modules.scheduledTrigger.some(t=>t.function==="migrate-storage"));
+});
