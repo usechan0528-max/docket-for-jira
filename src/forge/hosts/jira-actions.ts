@@ -1,0 +1,469 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import {
+  checkPayload, contentHash, dispatchKey, executeAction, reconcileAction, targetOf,
+  type ActionDeps, type ActionDraft, type ActionPayload, type CallerContext, type DispatchRecord, type DispatchStore,
+  type ErrorCode as ActionErrorCode, type IdempotencyRecord, type JiraUserGateway, type TargetRef
+} from "../../domain/actions/index.js";
+import {
+  confirmConversion, conversionActionId, parseMapping, previewConversion, reconcileConversion,
+  type ConversionDeps, type CreateMetaReader
+} from "../../domain/conversion/index.js";
+import {
+  actionApprovalAfter, createApprovalVerifier, createPolicyDecider, createPrivateTaskLinker, createPrivateTaskReader,
+  createSafetyGate, policyActionKind, type ActionTargetResolver
+} from "../../domain/integration/index.js";
+import { approvalHandlers } from "../../domain/approvals/index.js";
+import type { ControlStore } from "../../domain/safety-center/index.js";
+import type { Workspace } from "../../domain/workspace/index.js";
+import type { RevisionStore, Scope } from "../storage.js";
+import { approvalCode, approvalPortsFor, displayView, type ApprovalsHostDeps } from "./approvals.js";
+import { command, fail, guarded, ids, ok, type Caller, type HostCode, type HostResult, type ReleaseGates } from "./common.js";
+
+/**
+ * Jira actions host (P05, P13, P16, P17): draft → preview → confirm → execute for comments,
+ * issue creation, assignee, priority, due date and transitions, plus private task → Jira
+ * conversion. Writes run only through the domain executor (executeAction) as the confirming
+ * user, which re-checks — right before the write — the confirmation, draft version and payload
+ * hash, the single-flight claim, the approval, the latest Jira version, the user's live
+ * permission and the Safety Center stop state. A lost response is reconciled by the dispatch
+ * marker and never resent. While `gates.jiraWrites` is false every write is refused with
+ * DISABLED before any Jira call. Models never reach this host; drafts are confirmed by users.
+ */
+
+/** Current field values for the before/after preview. Read as the user; null hides the preview values. */
+export interface CurrentFieldReader {
+  current(caller: Caller, issueId: string): Promise<{
+    assignee: string | null; priority: string | null; dueDate: string | null; status: string | null;
+  } | null>;
+}
+
+export interface JiraActionsHostDeps {
+  gates: Readonly<ReleaseGates>;
+  revisions: RevisionStore;
+  /** asUser-only Jira client (jira-write-forge.ts in production, a fake in tests). */
+  jira: JiraUserGateway;
+  /** Issue/project → {projectId, issueKey}, resolved on the server. */
+  resolver: ActionTargetResolver;
+  controls: Pick<ControlStore, "get">;
+  approvals: ApprovalsHostDeps;
+  createMeta: CreateMetaReader;
+  /** Owner-scoped personal workspace (workspaceFor in workspace.ts). */
+  tasks: (caller: Caller) => Pick<Workspace, "getTask" | "system">;
+  fields?: CurrentFieldReader;
+  /** Defaults to RevisionDispatchStore over `revisions`. */
+  dispatches?: (installationId: string) => DispatchStore;
+}
+
+// ---- dispatch ledger over Track A RevisionStore ----
+
+const REJECTED = Symbol("cas-rejected");
+const duplicateInsert = (error: unknown) => error instanceof Error &&
+  (error.message === "UNIQUE constraint failed: docket_state.record_key" ||
+    ("code" in error && (error as { code?: unknown }).code === "ER_DUP_ENTRY"));
+
+interface Row<T> { version: number; record: T }
+
+/**
+ * DispatchStore on the installation's execution scope. Rows keep no journal (transition), so a
+ * reviewed comment body is never copied into an activity history. write() is a true CAS on the
+ * row's own version; byDispatchId uses a separate index row written after each record.
+ */
+export class RevisionDispatchStore implements DispatchStore {
+  private readonly scope: Scope;
+  constructor(private readonly revisions: RevisionStore, installationId: string) {
+    if (!installationId.trim()) throw Error("NOT_AVAILABLE");
+    this.scope = { installationId, area: "execution" };
+  }
+
+  async read(key: string) {
+    const row = await this.revisions.read<Row<DispatchRecord | IdempotencyRecord> | null>(this.scope, "jira-dispatch:" + key);
+    return row?.value ? structuredClone(row.value) : null;
+  }
+
+  async write(key: string, expectedVersion: number, record: DispatchRecord | IdempotencyRecord): Promise<boolean> {
+    try {
+      await this.revisions.transition<Row<DispatchRecord | IdempotencyRecord> | null, true>(
+        this.scope, "jira-dispatch:" + key, null, current => {
+          if ((current?.version ?? 0) !== expectedVersion) throw REJECTED;
+          return { state: { version: expectedVersion + 1, record: structuredClone(record) }, result: true };
+        });
+    } catch (error) {
+      if (error === REJECTED || duplicateInsert(error) || (error instanceof Error && error.message === "VERSION_CONFLICT")) return false;
+      throw error;
+    }
+    if ("dispatchId" in record) {
+      await this.revisions.transition<{ key: string } | null, void>(this.scope, "jira-dispatch-id:" + record.dispatchId, null,
+        () => ({ state: { key }, result: undefined })).catch(error => { if (!duplicateInsert(error)) throw error; });
+    }
+    return true;
+  }
+
+  async byDispatchId(dispatchId: string): Promise<DispatchRecord | null> {
+    const index = await this.revisions.read<{ key: string } | null>(this.scope, "jira-dispatch-id:" + dispatchId);
+    if (!index?.value) return null;
+    const row = await this.read(index.value.key);
+    return row && "dispatchId" in row.record && row.record.dispatchId === dispatchId ? row.record : null;
+  }
+}
+
+// ---- owner-private draft store ----
+
+/** A reviewed Jira change waiting for its owner's confirmation. Owner-only, personal scope. */
+export interface StoredDraft {
+  rev: number;
+  actionId: string;
+  installationId: string;
+  ownerAccountId: string;
+  draftVersion: number;
+  payload: ActionPayload;
+  payloadHash: string;
+  sourceVersion: string | null;
+  createHash: string;
+  /** Draft version a confirmation started for; edits are refused while it may have reached Jira. */
+  inFlight: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const personal = (caller: Caller): Scope => ({ installationId: caller.installationId, area: "personal", ownerId: caller.accountId });
+const draftResource = (actionId: string) => "jira-action:" + actionId;
+
+async function readDraft(revisions: RevisionStore, caller: Caller, actionId: string): Promise<StoredDraft | null> {
+  const row = await revisions.read<StoredDraft | null>(personal(caller), draftResource(actionId));
+  const draft = row?.value;
+  return draft && draft.ownerAccountId === caller.accountId && draft.installationId === caller.installationId &&
+    draft.actionId === actionId ? draft : null;
+}
+
+/** CAS on `rev`; false when another writer moved the draft first. */
+async function writeDraft(revisions: RevisionStore, caller: Caller, expectedRev: number, next: StoredDraft): Promise<boolean> {
+  try {
+    await revisions.transition<StoredDraft | null, true>(personal(caller), draftResource(next.actionId), null, current => {
+      if ((current?.rev ?? 0) !== expectedRev) throw REJECTED;
+      return { state: { ...structuredClone(next), rev: expectedRev + 1 }, result: true };
+    });
+    return true;
+  } catch (error) {
+    if (error === REJECTED || duplicateInsert(error) || (error instanceof Error && error.message === "VERSION_CONFLICT")) return false;
+    throw error;
+  }
+}
+
+// ---- mapping ----
+
+const ACTION_CODES: Readonly<Record<ActionErrorCode, HostCode>> = {
+  INVALID_INPUT: "INVALID_INPUT",
+  NOT_AVAILABLE: "NOT_AVAILABLE",
+  // Missing Jira permission or a disabled policy: indistinguishable from missing.
+  NOT_PERMITTED: "NOT_AVAILABLE",
+  // The latest Jira source, draft version or hash no longer matches what the user reviewed.
+  VERSION_CONFLICT: "STALE_DRAFT",
+  CONFIRMATION_REQUIRED: "CONFIRMATION_REQUIRED",
+  APPROVAL_REQUIRED: "APPROVAL_REQUIRED",
+  COPY_ONLY: "DISABLED",
+  STOPPED: "STOPPED",
+  LIMIT_REACHED: "BUDGET_HELD",
+  IN_PROGRESS: "DUPLICATE",
+  WRITE_UNKNOWN: "RESULT_UNKNOWN",
+  WRITE_FAILED: "VERSION_CONFLICT",
+  USER_CONTEXT_REQUIRED: "NOT_AVAILABLE",
+  IDEMPOTENCY_CONFLICT: "IDEMPOTENCY_CONFLICT"
+};
+export const actionCode = (code: ActionErrorCode): HostCode => ACTION_CODES[code] ?? "NOT_AVAILABLE";
+
+const userContext = (caller: Caller): CallerContext =>
+  ({ installationId: caller.installationId, accountId: caller.accountId, actor: "user" });
+
+function sameTarget(a: TargetRef, b: TargetRef) {
+  return a.type === "issue" && b.type === "issue" ? a.issueId === b.issueId
+    : a.type === "project" && b.type === "project" ? a.projectId === b.projectId : false;
+}
+
+/** Before/after content shown in the preview and bound into an approval request. */
+export async function changeOf(payload: ActionPayload, caller: Caller, fields?: CurrentFieldReader) {
+  const now = payload.kind === "comment" || payload.kind === "create_issue" ? null
+    : await fields?.current(caller, payload.issueId).catch(() => null) ?? null;
+  switch (payload.kind) {
+    case "comment": return { before: { comment: null }, after: { comment: payload.body } };
+    case "create_issue": return { before: {}, after: { issueTypeId: payload.issueTypeId, ...payload.fields } };
+    case "assignee": return { before: { assignee: now?.assignee ?? null }, after: { assignee: payload.accountId } };
+    case "priority": return { before: { priority: now?.priority ?? null }, after: { priority: payload.priorityId } };
+    case "due_date": return { before: { dueDate: now?.dueDate ?? null }, after: { dueDate: payload.dueDate } };
+    case "transition": return { before: { status: now?.status ?? null }, after: { transition: payload.transitionId } };
+  }
+}
+
+/** Executor ports for one target: policy, approval and safety adapters bound to the target's project scope. */
+async function actionDeps(deps: JiraActionsHostDeps, caller: Caller, target: TargetRef): Promise<ActionDeps | null> {
+  const resolved = await deps.resolver.resolve(caller.installationId, target);
+  if (!resolved) return null;
+  const ports = approvalPortsFor(deps.approvals, caller, { kind: "project", projectId: resolved.projectId });
+  const resolver = deps.resolver;
+  return {
+    jira: deps.jira,
+    store: deps.dispatches?.(caller.installationId) ?? new RevisionDispatchStore(deps.revisions, caller.installationId),
+    policy: createPolicyDecider({ ...ports, resolver }),
+    approvals: createApprovalVerifier({ ...ports, resolver }),
+    safety: createSafetyGate({ controls: deps.controls, resolver }),
+    clock: { now: () => new Date(ports.clock.now()).toISOString() }
+  };
+}
+
+function toActionDraft(d: StoredDraft): ActionDraft {
+  return {
+    actionId: d.actionId, installationId: d.installationId, ownerAccountId: d.ownerAccountId, draftVersion: d.draftVersion,
+    payload: d.payload, payloadHash: d.payloadHash, sourceVersion: d.sourceVersion, proposedBy: "user"
+  };
+}
+
+async function dispatchOf(deps: JiraActionsHostDeps, caller: Caller, actionId: string, draftVersion: number) {
+  const store = deps.dispatches?.(caller.installationId) ?? new RevisionDispatchStore(deps.revisions, caller.installationId);
+  const row = await store.read(dispatchKey(caller.installationId, actionId, draftVersion));
+  return row && "dispatchId" in row.record ? row.record : null;
+}
+
+async function draftView(deps: JiraActionsHostDeps, caller: Caller, d: StoredDraft) {
+  const dispatch = await dispatchOf(deps, caller, d.actionId, d.draftVersion);
+  return {
+    actionId: d.actionId, draftVersion: d.draftVersion, payload: d.payload, payloadHash: d.payloadHash,
+    sourceVersion: d.sourceVersion, updatedAt: d.updatedAt,
+    dispatch: dispatch ? {
+      status: dispatch.status, ...(dispatch.resultId ? { resultId: dispatch.resultId } : {}),
+      ...(dispatch.resultKey ? { resultKey: dispatch.resultKey } : {})
+    } : null
+  };
+}
+
+// ---- commands ----
+
+const positive = z.number().int().positive();
+const mapping = z.record(z.string(), z.unknown());
+const projectId = z.string().trim().min(1).max(255);
+
+const schema = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("draft"), idempotencyKey: ids.key, actionId: ids.id.optional(), expectedVersion: positive.optional(),
+    payload: z.record(z.string(), z.unknown())
+  }),
+  z.strictObject({ action: z.literal("get"), actionId: ids.id }),
+  z.strictObject({ action: z.literal("preview"), actionId: ids.id }),
+  z.strictObject({
+    action: z.literal("confirm"), actionId: ids.id, draftVersion: positive, payloadHash: z.string().min(1).max(128),
+    confirmed: z.boolean(), idempotencyKey: ids.key
+  }),
+  z.strictObject({ action: z.literal("reconcile"), actionId: ids.id, draftVersion: positive }),
+  z.strictObject({
+    action: z.literal("requestApproval"), actionId: ids.id, draftVersion: positive, payloadHash: z.string().min(1).max(128),
+    reason: z.string().trim().min(1).max(2000), risk: z.enum(["low", "medium", "high"]).optional(), idempotencyKey: ids.key,
+    taskId: ids.id.optional()
+  }),
+  z.strictObject({
+    action: z.literal("convertPreview"), taskId: ids.id, projectId, issueTypeId: projectId, mapping
+  }),
+  z.strictObject({
+    action: z.literal("convertConfirm"), taskId: ids.id, projectId, issueTypeId: projectId, mapping,
+    expectedVersion: ids.version, previewHash: z.string().min(1).max(128), confirmed: z.boolean(), idempotencyKey: ids.key
+  }),
+  z.strictObject({ action: z.literal("convertReconcile"), taskId: ids.id, draftVersion: ids.version })
+]);
+export type JiraActionCommand = z.infer<typeof schema>;
+
+const actionIdFor = (caller: Caller, key: string) =>
+  "act-" + createHash("sha256").update(JSON.stringify([caller.installationId, caller.accountId, key])).digest("hex").slice(0, 32);
+
+export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller | null, payload: unknown): Promise<HostResult<unknown>> {
+  return guarded(async () => {
+    if (!caller) return fail("NOT_AVAILABLE");
+    const c = command(schema, payload);
+    if (!c) return fail("INVALID_INPUT");
+    const ctx = userContext(caller);
+
+    switch (c.action) {
+      case "draft": return saveDraft(deps, caller, c);
+      case "get": {
+        const d = await readDraft(deps.revisions, caller, c.actionId);
+        return d ? ok(await draftView(deps, caller, d)) : fail("NOT_AVAILABLE");
+      }
+      case "preview": return preview(deps, caller, c.actionId);
+      case "confirm": {
+        // Release gate first: nothing, not even a Jira read, happens while writes are off.
+        if (deps.gates.jiraWrites !== true) return fail("DISABLED");
+        const d = await readDraft(deps.revisions, caller, c.actionId);
+        if (!d) return fail("NOT_AVAILABLE");
+        if (c.draftVersion !== d.draftVersion || c.payloadHash !== d.payloadHash) return fail("STALE_DRAFT");
+        if (c.confirmed !== true) return fail("CONFIRMATION_REQUIRED");
+        // Lock the draft version before dispatch so an edit cannot start a second write for the same change.
+        if (d.inFlight !== d.draftVersion && !await writeDraft(deps.revisions, caller, d.rev, { ...d, inFlight: d.draftVersion })) {
+          const raced = await readDraft(deps.revisions, caller, c.actionId);
+          // A concurrent confirmation of the same draft locked it first; the executor's claim decides.
+          if (raced?.draftVersion !== d.draftVersion || raced.payloadHash !== d.payloadHash || raced.inFlight !== d.draftVersion) {
+            return fail("STALE_DRAFT");
+          }
+        }
+        const ports = await actionDeps(deps, caller, targetOf(d.payload));
+        if (!ports) return fail("NOT_AVAILABLE");
+        const result = await executeAction({
+          caller: ctx, draft: toActionDraft(d),
+          confirmation: { confirmed: true, payloadHash: c.payloadHash, draftVersion: c.draftVersion, idempotencyKey: c.idempotencyKey }
+        }, ports);
+        return result.ok ? ok(result.data) : fail(actionCode(result.code));
+      }
+      case "reconcile": {
+        const d = await readDraft(deps.revisions, caller, c.actionId);
+        if (!d) return fail("NOT_AVAILABLE");
+        const ports = await actionDeps(deps, caller, targetOf(d.payload));
+        if (!ports) return fail("NOT_AVAILABLE");
+        const result = await reconcileAction({ caller: ctx, actionId: c.actionId, draftVersion: c.draftVersion }, ports);
+        return result.ok ? ok(result.data) : fail(actionCode(result.code));
+      }
+      case "requestApproval": {
+        const d = await readDraft(deps.revisions, caller, c.actionId);
+        if (!d) return fail("NOT_AVAILABLE");
+        if (c.draftVersion !== d.draftVersion || c.payloadHash !== d.payloadHash) return fail("STALE_DRAFT");
+        const resolved = await deps.resolver.resolve(caller.installationId, targetOf(d.payload));
+        if (!resolved) return fail("NOT_AVAILABLE");
+        const { before, after } = await changeOf(d.payload, caller, deps.fields);
+        const api = approvalHandlers(approvalPortsFor(deps.approvals, caller, { kind: "project", projectId: resolved.projectId }));
+        const created = await api.create({ installationId: caller.installationId, accountId: caller.accountId }, {
+          action: policyActionKind(d.payload.kind, d.actionId),
+          target: resolved.issueKey ? { projectId: resolved.projectId, issueKey: resolved.issueKey } : { projectId: resolved.projectId },
+          before, after: actionApprovalAfter(d, after), reason: c.reason, visibility: "project", risk: c.risk ?? "medium",
+          idempotencyKey: c.idempotencyKey, ...(c.taskId ? { links: { taskId: c.taskId } } : {})
+        });
+        if (created.ok) return ok({ required: true, approval: displayView(created.value) });
+        // The policy needs no one but the user: confirming the latest draft is enough.
+        if (created.code === "APPROVAL_NOT_REQUIRED") return ok({ required: false, approval: null });
+        return fail(approvalCode(created.code));
+      }
+      case "convertPreview":
+      case "convertConfirm":
+      case "convertReconcile":
+        return conversion(deps, caller, c);
+    }
+  });
+}
+
+async function saveDraft(deps: JiraActionsHostDeps, caller: Caller,
+  c: Extract<JiraActionCommand, { action: "draft" }>): Promise<HostResult<unknown>> {
+  const checked = checkPayload(c.payload);
+  if (!checked.ok) return fail(checked.code === "NOT_PERMITTED" ? "DISABLED" : "INVALID_INPUT");
+  const payload = checked.payload;
+  const target = targetOf(payload);
+  const payloadHash = contentHash(payload);
+
+  const existing = c.actionId ? await readDraft(deps.revisions, caller, c.actionId) : null;
+  const actionId = c.actionId ?? actionIdFor(caller, c.idempotencyKey);
+  if (c.actionId) {
+    if (!existing) return fail("NOT_AVAILABLE");
+    if (c.expectedVersion !== existing.draftVersion) return fail("VERSION_CONFLICT");
+    // An action belongs to one target and kind; another change is another action.
+    if (existing.payload.kind !== payload.kind || !sameTarget(targetOf(existing.payload), target)) return fail("INVALID_INPUT");
+    if (existing.inFlight !== null) {
+      const sent = await dispatchOf(deps, caller, existing.actionId, existing.inFlight);
+      if (sent?.status === "succeeded") return fail("DUPLICATE");
+      if (sent && sent.status !== "failed" && sent.status !== "blocked") return fail("RESULT_UNKNOWN");
+    }
+  } else {
+    if (c.expectedVersion !== undefined) return fail("INVALID_INPUT");
+    const replay = await readDraft(deps.revisions, caller, actionId);
+    if (replay) return replay.createHash === payloadHash ? ok(await draftView(deps, caller, replay)) : fail("IDEMPOTENCY_CONFLICT");
+  }
+
+  // The draft is written against the latest Jira source the user can see right now.
+  const client = deps.jira.asUser({ installationId: caller.installationId, accountId: caller.accountId });
+  if (!client) return fail("NOT_AVAILABLE");
+  const latest = await client.readTarget(target);
+  if (!latest) return fail("NOT_AVAILABLE");
+  if (payload.kind === "create_issue" && !latest.issueTypes?.includes(payload.issueTypeId)) return fail("INVALID_INPUT");
+  if (payload.kind === "transition" && !latest.transitions?.includes(payload.transitionId)) return fail("INVALID_INPUT");
+  const sourceVersion = payload.kind === "create_issue" ? null : latest.version;
+  const now = new Date(deps.approvals.ports.clock.now()).toISOString();
+
+  if (existing) {
+    if (existing.payloadHash === payloadHash && existing.sourceVersion === sourceVersion) {
+      return ok(await draftView(deps, caller, existing));
+    }
+    const next: StoredDraft = {
+      ...existing, draftVersion: existing.draftVersion + 1, payload, payloadHash, sourceVersion, inFlight: null, updatedAt: now
+    };
+    if (!await writeDraft(deps.revisions, caller, existing.rev, next)) return fail("VERSION_CONFLICT");
+    return ok(await draftView(deps, caller, { ...next, rev: existing.rev + 1 }));
+  }
+  const created: StoredDraft = {
+    rev: 0, actionId, installationId: caller.installationId, ownerAccountId: caller.accountId, draftVersion: 1, payload,
+    payloadHash, sourceVersion, createHash: payloadHash, inFlight: null, createdAt: now, updatedAt: now
+  };
+  if (!await writeDraft(deps.revisions, caller, 0, created)) {
+    const raced = await readDraft(deps.revisions, caller, actionId);
+    return raced?.createHash === payloadHash ? ok(await draftView(deps, caller, raced)) : fail("IDEMPOTENCY_CONFLICT");
+  }
+  return ok(await draftView(deps, caller, { ...created, rev: 1 }));
+}
+
+async function preview(deps: JiraActionsHostDeps, caller: Caller, actionId: string): Promise<HostResult<unknown>> {
+  const d = await readDraft(deps.revisions, caller, actionId);
+  if (!d) return fail("NOT_AVAILABLE");
+  const target = targetOf(d.payload);
+  const client = deps.jira.asUser({ installationId: caller.installationId, accountId: caller.accountId });
+  if (!client) return fail("NOT_AVAILABLE");
+  const latest = await client.readTarget(target);
+  if (!latest) return fail("NOT_AVAILABLE");
+  const p = d.payload;
+  const stale = p.kind === "create_issue" ? !latest.issueTypes?.includes(p.issueTypeId)
+    : latest.version !== d.sourceVersion || (p.kind === "transition" && !latest.transitions?.includes(p.transitionId));
+  const permitted = await client.hasPermission(p.kind, target) === true;
+  const ports = await actionDeps(deps, caller, target);
+  if (!ports) return fail("NOT_AVAILABLE");
+  const mode = await ports.policy.decide({
+    installationId: caller.installationId, accountId: caller.accountId, kind: p.kind, target, actionId
+  });
+  const { before, after } = await changeOf(p, caller, deps.fields);
+  const writesEnabled = deps.gates.jiraWrites === true;
+  return ok({
+    draft: await draftView(deps, caller, d), before, after, stale, permitted, mode, writesEnabled,
+    approvalRequired: mode === "require_approval",
+    canConfirm: writesEnabled && !stale && permitted && (mode === "automatic" || mode === "require_approval")
+  });
+}
+
+async function conversion(deps: JiraActionsHostDeps, caller: Caller,
+  c: Extract<JiraActionCommand, { action: "convertPreview" | "convertConfirm" | "convertReconcile" }>): Promise<HostResult<unknown>> {
+  const ctx = userContext(caller);
+  const ws = deps.tasks(caller);
+  const base = async (projectId: string): Promise<ConversionDeps | null> => {
+    const ports = await actionDeps(deps, caller, { type: "project", projectId });
+    return ports && { ...ports, tasks: createPrivateTaskReader(ws), linker: createPrivateTaskLinker(ws), createMeta: deps.createMeta };
+  };
+
+  if (c.action === "convertReconcile") {
+    const task = await createPrivateTaskReader(ws).read(caller.installationId, caller.accountId, c.taskId);
+    if (!task) return fail("NOT_AVAILABLE");
+    // The project of an earlier attempt is in its dispatch record; without one nothing was sent.
+    const sent = await dispatchOf(deps, caller, conversionActionId(c.taskId), c.draftVersion);
+    if (!task.jiraLink && !sent) return fail("NOT_AVAILABLE");
+    const projectId = sent?.target.type === "project" ? sent.target.projectId : null;
+    const cdeps = projectId ? await base(projectId) : null;
+    if (!cdeps && !task.jiraLink) return fail("NOT_AVAILABLE");
+    const result = await reconcileConversion({ caller: ctx, taskId: c.taskId, draftVersion: c.draftVersion },
+      cdeps ?? { tasks: createPrivateTaskReader(ws) } as ConversionDeps);
+    return result.ok ? ok(result.data) : fail(actionCode(result.code));
+  }
+
+  const parsed = parseMapping(c.mapping);
+  if (!parsed) return fail("INVALID_INPUT");
+  const request = { caller: ctx, taskId: c.taskId, projectId: c.projectId, issueTypeId: c.issueTypeId, mapping: parsed };
+  if (c.action === "convertPreview") {
+    const cdeps = await base(c.projectId);
+    if (!cdeps) return fail("NOT_AVAILABLE");
+    const result = await previewConversion(request, cdeps);
+    return result.ok ? ok({ ...result.data, writesEnabled: deps.gates.jiraWrites === true }) : fail(actionCode(result.code));
+  }
+  if (deps.gates.jiraWrites !== true) return fail("DISABLED");
+  const cdeps = await base(c.projectId);
+  if (!cdeps) return fail("NOT_AVAILABLE");
+  const result = await confirmConversion({
+    ...request, expectedVersion: c.expectedVersion, previewHash: c.previewHash, confirmed: c.confirmed, idempotencyKey: c.idempotencyKey
+  }, cdeps);
+  return result.ok ? ok(result.data) : fail(actionCode(result.code));
+}
