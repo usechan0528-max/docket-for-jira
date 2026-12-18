@@ -105,3 +105,29 @@ test("a child cannot reset its lineage, extend a parent deadline, or switch proj
     .toThrow("INVALID_PARENT");
   expect(()=>start(state,"call",{...policy,area:{...area,projectId:"2"}})).toThrow("ACCESS_DENIED");
 });
+
+test("A009: delegation inherits the original depth ceiling and cannot extend deadlines",()=>{
+  const policy={...gate,safetyLimits:{maxDelegationDepth:2}};
+  const child=(id:string,parent:string)=>({...job,taskId:id,parentTaskId:parent,callId:id,
+    action:id,agentRunId:"actor-"+id,deadline:10000});
+  const first=send(send(initialLedger(),job,policy),child("1","r"));
+  const second=send(first,child("2","1"));
+  expect(second.jobs.map(j=>j.rootTaskId)).toEqual(["r","r","r"]);
+  expect(()=>send(first,{...child("2","1"),deadline:10001})).toThrow("INVALID_PARENT");
+  expect(()=>send(second,child("3","2"),gate)).toThrow("INVALID_PARENT");
+  expect(()=>start(second,"2",{...gate,safetyLimits:{maxDelegationDepth:1}})).toThrow();
+  expect(start(second,"2",policy).jobs.at(-1)?.phase).toBe("running");
+});
+
+test("A020: a trusted principal shares slots across roots; deny identity swaps before billing",()=>{
+  const policy={...gate,userId:"u",safetyLimits:{perUser:1,concurrentModels:2}};
+  const other={...job,rootTaskId:"other",taskId:"other",callId:"other"};
+  const live=start(send(initialLedger(),job,policy),"call",policy);
+  const otherPolicy={...policy,limits:gate.limits.map(l=>l.scope==="root:r"?{...l,scope:"root:other"}:l)};
+  const pending=send(live,other,otherPolicy);
+  expect(()=>start(pending,"other",{...gate,userId:"u"})).toThrow("CONCURRENCY");
+  expect(()=>start(pending,"other",{...policy,userId:"v"})).toThrow();
+  expect(pending.budget.calls).toHaveLength(1);
+  expect(()=>send(initialLedger(),job,{...policy,userId:undefined})).toThrow();
+  expect(start(commit(pending,policy),"other",otherPolicy).jobs.at(-1)?.phase).toBe("running");
+});

@@ -1,9 +1,10 @@
 // One ledger per protected scope, persisted with a version check before dispatch.
 const defaults = {
-  models: 12, tools: 40, messages: 40, concurrent: 8, concurrentModels: 2,
+  maxDelegationDepth: 3, perUser: 8, models: 12, tools: 40, messages: 40, concurrent: 8, concurrentModels: 2,
   startsPerMinute: 120, writesPerMinute: 20, noticesPerMinute: 20
 };
 export interface SafetyInput {
+  userId?: string;
   rootTaskId: string;
   callId: string;
   action: string;
@@ -27,6 +28,9 @@ type Failure = 'transient' | 'permanent' | 'unknown' | 'cancelled';
 interface Call {
   id: string;
   root: string;
+  userId?: string;
+  perUser?: number;
+  concurrentModels?: number;
   operation: string;
   action: string;
   kind: SafetyInput['kind'];
@@ -76,6 +80,10 @@ export function checkExecution(state: SafetyState, input: SafetyInput):
   const route = JSON.stringify([path, deadline]);
   const operation = JSON.stringify([action, target, inputVersion]);
   const root = state.calls.filter(c => c.root === rootTaskId);
+  const {userId} = input;
+  if ((input.limits?.perUser !== undefined && !userId) ||
+      (userId !== undefined && (typeof userId !== 'string' || !userId || userId.trim() !== userId)) ||
+      (root.length && root[0]!.userId !== userId)) return deny('INVALID_PRINCIPAL');
   const previous = state.calls.find(c => c.id === callId);
   const save = (record: Call) => ({
     ok: true, state: {...state, calls: previous
@@ -98,7 +106,9 @@ export function checkExecution(state: SafetyState, input: SafetyInput):
     const recent = state.calls.filter(c => c.action === action && c.at > now - 60000 && !open(c));
     if (recent.length >= 3 && recent.slice(-3).every(c => c.status !== 'done' && c.status !== 'cancelled'))
       return deny('ISOLATED');
-    const call: Call = {id: callId, root: rootTaskId, action, operation, route, kind, at: now,
+    const call: Call = {id: callId, userId,
+      perUser: Math.min(cap('perUser'), root[0]?.perUser ?? defaults.perUser),
+      concurrentModels: Math.min(cap('concurrentModels'), root[0]?.concurrentModels ?? defaults.concurrentModels), root: rootTaskId, action, operation, route, kind, at: now,
       epoch: state.stopEpoch, status: 'queued', attempt: attempts.length};
     if (model(call) && root.filter(model).length >= cap('models')) return deny('MODEL_LIMIT');
     if (!model(call) && root.filter(c => !model(c)).length >= cap('tools')) return deny('TOOL_LIMIT');
@@ -112,8 +122,15 @@ export function checkExecution(state: SafetyState, input: SafetyInput):
       previous.at > now) return deny('STALE_CALL');
   if (input.checkpoint === 'start' && previous.status === 'queued') {
     const running = state.calls.filter(c => c.status === 'running' && c.epoch === state.stopEpoch);
-    if (running.length >= cap('concurrent') ||
-        (model(previous) && running.filter(model).length >= cap('concurrentModels')))
+    // A later grant can tighten an admission, never relax it or spend another user's slot.
+    const personal = running.filter(c => c.userId === userId);
+    const models = running.filter(model);
+    const personalLimit = Math.min(cap('perUser'), previous.perUser ?? defaults.perUser,
+      ...personal.map(c => c.perUser ?? defaults.perUser));
+    const modelLimit = Math.min(cap('concurrentModels'), previous.concurrentModels ?? defaults.concurrentModels,
+      ...models.map(c => c.concurrentModels ?? defaults.concurrentModels));
+    if (running.length >= cap('concurrent') || personal.length >= personalLimit ||
+        (model(previous) && models.length >= modelLimit))
       return deny('CONCURRENCY');
     const window = state.calls.filter(c => c.started !== undefined && c.started > now - 60000);
     if (window.length >= cap('startsPerMinute') ||

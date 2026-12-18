@@ -195,7 +195,7 @@ export class RunService {
       const live=await this.find(callId);
       if (live?.phase !== "running" || controller.signal.aborted || !current(grant) ||
           !fresh?.authorized || !current(fresh) || !fresh.approvalValid || fresh.appEvent ||
-          fresh.inputVersion!==item.job.inputVersion || fresh.maxCost!==grant.maxCost ||
+          fresh.userId!==grant.userId || fresh.inputVersion!==item.job.inputVersion || fresh.maxCost!==grant.maxCost ||
           !isDeepStrictEqual(fresh.limits,grant.limits) || !isDeepStrictEqual(fresh.safetyLimits,grant.safetyLimits) ||
           !isDeepStrictEqual(fresh.area,grant.area) || fresh.lowPriority!==grant.lowPriority ||
           this.clock()>=item.job.deadline) {
