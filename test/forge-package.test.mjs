@@ -14,3 +14,9 @@ test("Forge receives compiled handlers with resolvable NodeNext imports and the 
   assert.ok(existsSync(dir + "/ui/dist/index.html"));
   assert.ok(!existsSync(dir + "/src/index.ts"));
 });
+
+test("OpenAI egress requires explicit trial packaging",()=>{
+  const permissions = trial => parse(readFileSync(stage(trial)+"/manifest.yml","utf8")).permissions;
+  assert.equal(permissions(false).external,undefined);
+  assert.deepEqual(permissions(true).external,{fetch:{backend:["https://api.openai.com"]}});
+});

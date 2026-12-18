@@ -62,3 +62,13 @@ try {
 - DEMO의 임시 Administrators 역할로 두 경로에서 Agent Settings를 확인했다. 역할 제거 후 사용자·그룹 목록이 다시 비었고 새로고침 시 설정 접근이 차단됐다.
 - 프로젝트에서 합성 이슈 DEMO-1 조회 시 Jira 상태는 미해결, Docket은 No current assessment였다. Analyze now는 Project analysis is off. 안내를 표시했다. Jira 이슈 자체의 앱 메뉴에는 설치 링크만 보여 직접 패널은 미검증이다.
 - 유료 추론, 실제 Jira 쓰기 기능, 다른 계정 간 격리 검증은 수행하지 않았다. 로컬 `npm run test:integration`의 가짜 서비스 시험과 실사이트 결과를 구분한다.
+
+## 이슈 사이드바 및 OpenAI 개발 검증
+
+- development 2.4.0에서 이슈 상단 버튼이 없는 경우에도 오른쪽 Docket을 펼쳐 Completion Check를 확인했다. `jira:issueContext`와 `jira:issuePanel` 모두 서버의 `resolve-issue`를 사용한다. 일반 프로젝트의 Analyze now는 기존 설정과 실행 통제를 유지한다.
+- 기본 패키지는 외부 전송을 허용하지 않는다. 별도 승인된 개발 시험만 `node scripts/forge-package.mjs --openai-trial`로 패키징한다. 이 패키지의 백엔드 외부 주소는 `https://api.openai.com` 한 곳이다. 설치 시 주요 버전 업그레이드가 필요하며 [Runs on Atlassian](https://developer.atlassian.com/platform/forge/runs-on-atlassian/) 자격을 기본 빌드와 구분한다.
+- Forge development 환경에서만 암호화한 `OPENAI_API_KEY`와 대상 설치 UUID `OPENAI_QA_INSTALLATION`을 사용한다. 키는 표준 입력으로 전달하고 셸 인수·소스·로그에 기록하지 않는다. 변경 후 재배포한다.
+- 합성 DEMO-1의 작성자가 이슈 패널에서 Check with OpenAI를 누른 경우에만 접근권·프로젝트·고정 제목과 상태를 다시 확인한다. 제목·상태 이외의 Jira 필드는 보내지 않는다. 설치 전체에서 최대 3회까지 SQL로 선점하고 실패해도 반환하지 않는다. 사용자가 다시 실행하기 전 자동 재시도하지 않는다.
+- GPT-6.2 Sol의 구조화 결과에서 허용된 분류만 화면에 표시한다. 공용 판정·댓글·상태 변경에 사용하지 않는다. Responses API의 store는 false다. [데이터 보관 정책](https://developers.openai.com/api/docs/guides/your-data/)에 따라 남용 모니터링 로그는 별도 적용된다.
+
+2026-12-19 development 3.1.0에서 이슈 사이드바로 GPT-6.2 Sol을 한 번 호출했다. 입력 128토큰·출력 23토큰으로 이행 근거 부족과 완료·승인 미확인을 표시했다. [표준 단가](https://developers.openai.com/api/docs/models/gpt-6.2-sol) 기준 추정액은 US$0.000486이다. Jira에 게시하거나 공용 분석을 켜지 않았다. 이 결과는 승인된 합성 입력 한 건의 연동 검증이며 일반 업무의 분석 품질 평가를 대신하지 않는다.

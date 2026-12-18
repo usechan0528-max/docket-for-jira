@@ -1,15 +1,22 @@
-import { cpSync, mkdirSync, mkdtempSync } from "node:fs";
+import { readFileSync, writeFileSync, cpSync, mkdirSync, mkdtempSync } from "node:fs";
+import {parse,stringify} from "yaml";
 import { resolve } from "node:path";
 
 // Forge webpack resolves explicit NodeNext .js imports only after TypeScript emits them.
-export function stage() {
+export function stage(openAITrial=false) {
   mkdirSync(".forge", {recursive: true});
   const dir = mkdtempSync(resolve(".forge/build-"));
   for (const file of ["manifest.yml", "package.json", "package-lock.json", "ui/dist"]) {
     cpSync(file, resolve(dir, file), {recursive:true});
   }
   cpSync("dist", resolve(dir, "src"), {recursive:true});
+  if (openAITrial) {
+    const path = resolve(dir,"manifest.yml");
+    const manifest = parse(readFileSync(path,"utf8"));
+    manifest.permissions.external = {fetch:{backend:["https://api.openai.com"]}};
+    writeFileSync(path,stringify(manifest));
+  }
   return dir;
 }
 
-if (import.meta.main) console.log(stage());
+if (import.meta.main) console.log(stage(process.argv.includes("--openai-trial")));

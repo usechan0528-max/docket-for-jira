@@ -1,4 +1,5 @@
-import api, {route} from "@forge/api";
+import {reserveAttempt,verifyAnalysis} from "./openai-check";
+import api, {route,getAppContext,fetch} from "@forge/api";
 import {randomUUID} from "node:crypto";
 import {z} from "zod";
 import {callerFrom,fail,guarded,ok,type Caller} from "./hosts/common";
@@ -132,6 +133,33 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
           (await new ProjectRecords(store,installationId,projectId).settings(now)).value).policy})},caller,input);
     }
     if(routeName!=="project.call") return fail();
+    if(moduleKey==="docket-issue" && action==="openai.verify") {
+      if(!caller.issueId || !z.strictObject({action:z.literal("openai.verify")}).safeParse(input)
+        || !trialEnabled(installationId)) return fail();
+      const issueId=caller.issueId;
+      const result=await verifyAnalysis({projectId,issueId,
+        epoch:()=>epoch(store,installationId,projectId),
+        read:async()=>{
+          const res=await api.asUser().requestJira(route`/rest/api/3/issue/${issueId}?fields=summary,status,project,creator`);
+          const issue=res.ok && await res.json();
+          return issue?.fields?.creator?.accountId===accountId?issue:null;
+        },
+        reserve:()=>store.transition({area:"execution",installationId},"openai-qa-v1",{used:0},
+          state=>({state:{used:reserveAttempt(state.used)},result:true})),
+        send:async body=>{
+          const res=await fetch("https://api.openai.com/v1/responses",{method:"POST",redirect:"error",
+            signal:AbortSignal.timeout(15000),headers:{"Content-Type":"application/json",
+              Authorization:"Bearer "+process.env.OPENAI_API_KEY},body:JSON.stringify(body)});
+          if(!res.ok){
+            const code=await res.json().then((v:any)=>v?.error?.code).catch(()=>null);
+            console.warn("OpenAI trial status",res.status,["insufficient_quota","model_not_found","invalid_api_key",
+              "rate_limit_exceeded"].includes(code)?code:"request_failed");
+            throw Error("NOT_AVAILABLE");
+          }
+          return res.json();
+        }});
+      return ok(result);
+    }
     if(moduleKey==="docket-issue" && (!caller.issueId || !["completionCheck","analysis.analyzeNow"].includes(action) ||
       (parsed.data.issueId!==undefined && parsed.data.issueId!==caller.issueId))) return fail();
     if(action==="background.set" && moduleKey!=="docket-issue") {
@@ -151,7 +179,15 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
         command={action,issueId:issue.id};
       } else if(caller.issueId) command={action,issueId:caller.issueId};
     }
-    return projectHost({...rulesOnly,revisions:store,permissions:forgePermissions(accountId),
+    const result=await projectHost({...rulesOnly,revisions:store,permissions:forgePermissions(accountId),
       jira:()=>projectEvidence({installationId,projectId})},caller,command);
+    if(moduleKey==="docket-issue" && action==="completionCheck" && parsed.data.issueKey==="DEMO-1"
+      && result.ok && trialEnabled(installationId)) return ok({...result.data as object,trial:true});
+    return result;
   });
+}
+
+function trialEnabled(installationId:string){
+  return !!process.env.OPENAI_API_KEY && process.env.OPENAI_QA_INSTALLATION===installationId
+    && getAppContext().environmentType.toLowerCase()==="development";
 }

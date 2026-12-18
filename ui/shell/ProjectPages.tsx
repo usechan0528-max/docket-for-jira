@@ -5,7 +5,7 @@ import {StatusNote} from "../components/Workspace";
 
 const request=z.object({id:z.string(),kind:z.string(),deliverable:z.string(),responderIds:z.array(z.string()),
   state:z.string(),replyLinked:z.boolean(),evidence:z.array(z.object({quote:z.string()})).optional()});
-const check=z.object({label:z.string().optional(),phase:z.string().nullable().optional(),
+const check=z.object({trial:z.boolean().optional(),label:z.string().optional(),phase:z.string().nullable().optional(),
   jiraStatus:z.object({name:z.string()}).optional(),sections:z.record(z.string(),z.array(request)).nullable().optional()});
 const settings=z.object({enabled:z.boolean(),paused:z.boolean(),version:z.number(),mode:z.string(),canEdit:z.boolean()});
 const activity=z.object({items:z.array(z.object({change:z.string(),requestId:z.string().optional(),at:z.string().optional()}))});
@@ -62,6 +62,30 @@ function Requests({rows}:{rows:z.infer<typeof request>[]}) {
   </li>)}</ul>;
 }
 
+const trialResult=z.object({completed:z.literal(false),approvalEvidence:z.literal(false),
+  missing:z.enum(["acceptance_evidence","delivery_evidence","request_details"]),
+  input:z.number().int().positive(),output:z.number().int().positive()});
+
+function TrialCheck(){
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  async function verify(){
+    setBusy(true);
+    setMessage("");
+    try {
+      const r=trialResult.parse(await hostCall("project.call",{action:"openai.verify"}));
+      setMessage(`Completion and approval unconfirmed. Missing: ${r.missing.replaceAll("_"," ")}. GPT-6.2 Sol · ${r.input} input / ${r.output} output tokens.`);
+    } catch {
+      setMessage("Check unavailable. Verify issue access, API billing and the trial limit.");
+    } finally {setBusy(false);}
+  }
+  return <section aria-label="OpenAI development check">
+    <p>Send only the test title and status to OpenAI GPT-6.2 Sol. No Jira changes.</p>
+    <button disabled={busy} onClick={()=>void verify()}>Check with OpenAI</button>
+    <p role="status">{busy?"Checking with OpenAI…":message}</p>
+  </section>;
+}
+
 export function IssueResult({issueKey}:{issueKey:string}) {
   const {data,busy,run,feedback}=useProject(check,"completionCheck",issueKey);
   return <>{feedback}
@@ -71,6 +95,7 @@ export function IssueResult({issueKey}:{issueKey:string}) {
     </div>}
     {data?.sections && <Requests rows={Object.values(data.sections).flat()}/>}
     <button className="docket-primary" disabled={busy} onClick={()=>void run({action:"analysis.analyzeNow",issueKey})}>Analyze now</button>
+    {data?.trial && <TrialCheck key={issueKey}/>}
   </>;
 }
 
