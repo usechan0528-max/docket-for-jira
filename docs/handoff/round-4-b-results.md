@@ -120,3 +120,11 @@ npm ci
 npm run check
 npx vitest run --config vitest.config.mts test/round4-first-integration.test.ts test/round4-evidence-consumers.test.ts test/host-jira-actions.test.ts
 ```
+
+## 2026-12-19 · 통합 QA 후속 확인
+
+기준 `5df2092`에서 `725e0f5`까지 B 승인함과 회귀 시험을 변경했다. 승인 엔진과 권한 정책은 유지했다.
+
+- **TC-B-006.** [승인함](../../ui/shell/PersonalPages.tsx)은 요청자 확인과 각 규칙을 별도로 표시한다. Alex가 먼저 승인하면 Any는 Alex 1명으로 충족된다. All은 Mina도 승인해야 충족되며, Sequential은 첫 Alex 승인을 거부하고 Mina 다음에 다시 Alex의 승인을 받는다. 어떤 방식도 Mina의 필수 확인 전에는 실행 검증을 통과하지 못한다. 그룹 완료는 `requirements[].satisfied`와 `approvedBy`로, 요청 전체의 승인 여부는 `status`로 구분해 시험한다. [승인 회귀](../../test/approval-inbox.test.mjs) · [화면 회귀](../../test/personal-pages.test.tsx).
+- **TC-B-026.** [합성 시험](../../test/request-engine.test.mjs)에서 Jin의 검토 예정 → Alex 추측 → Jin 승인 → Jin 철회 순으로 대기 → 검토 → 이행 → 검토를 확인했다. 각 근거의 인용과 작성자가 원문과 일치했다. 철회 시 승인 효력과 이행 주체를 지우고 A03·A21에 따라 `needs_review`로 전환한다. 승인 여부는 미충족이며 일반 대기와 구분한다. 실제 모델 3회 평가는 별도 승인과 예산이 필요하다.
+- **검수.** 수정 전 승인함 표시 시험 2개 실패를 재현하고 수정 후 같은 파일 5건이 통과했다. 승인 상세는 접근권을 확인한 응답만 사용하며 순차 승인 대기자는 현재 차례만 표시한다. 만료 후 대기 표시와 결정 버튼은 없다. `npm run test:integration` 내부의 `npm run check`가 Node 309건, Vitest 451건, pytest 70건 통과했고 pytest 경고 1건이 남았다. Chrome 모의 통합 검사도 통과했다. 실제 Jira 쓰기, Guardian, 유료 모델 호출, 추가 계정 검증은 수행하지 않았다.
