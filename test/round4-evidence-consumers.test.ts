@@ -2,7 +2,14 @@
 // consumer exactly as studio-host.ts does, with current permissions, incomplete project listings and
 // stale approvals. Fake Jira, fake model, fake budget and SQLite only.
 import { DatabaseSync } from "node:sqlite";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { liveApprovals } from "../src/forge/action-policy";
+
+const requestJira = vi.hoisted(() => vi.fn());
+vi.mock("@forge/api", () => ({
+  default: { asUser: () => ({ requestJira }) },
+  route: (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values)
+}));
 import { RevisionStore } from "../src/forge/storage";
 import { projectHost, type ProjectHostDeps } from "../src/forge/hosts/project";
 import { approvalsHost, approvalPortsFor, type ApprovalsHostDeps } from "../src/forge/hosts/approvals";
@@ -219,4 +226,36 @@ test("an unknown target version is not read as a change, and one listing reads e
   const feedNow = await feed(w, JIN);
   expect(feedNow.approvals).toHaveLength(2);
   expect(feedNow.complete).toBe(true);
+});
+test("Jira outages hide approval totals while confirmed loss of access removes only the target", async () => {
+  const w = world();
+  await w.start();
+  await w.requestApproval("idem-r4-port");
+  const live = liveApprovals(w.approvals.revisions, w.caller(JIN)).ports;
+  Object.assign(w.approvals.ports.permissions, { canViewTarget: live.permissions.canViewTarget });
+  Object.assign(w.approvals.ports.targets, live.targets);
+  const inbox = async () => (await w.consumer(JIN).overview()).approval_inbox;
+  const visible = { fields: { project: { id: PROJECT }, updated: "1" } };
+  requestJira.mockImplementation(async () => Response.json(visible));
+  expect((await inbox()).count).toBe(1);
+  for (const status of [429, 503]) {
+    requestJira.mockImplementation(async () => new Response(null, { status }));
+    expect(await inbox()).toMatchObject({ unavailable: true, items: [] });
+  }
+  requestJira.mockImplementationOnce(async () => Response.json(visible))
+    .mockImplementationOnce(async () => new Response(null, { status: 404 }));
+  expect(await inbox()).toMatchObject({ unavailable: true, items: [] });
+  requestJira.mockRejectedValue(Error("offline"));
+  expect((await inbox()).unavailable).toBe(true);
+  requestJira.mockImplementation(async () => Response.json({}));
+  expect((await inbox()).unavailable).toBe(true);
+  for (const status of [403, 404]) {
+    requestJira.mockImplementation(async () => new Response(null, { status }));
+    const hidden = await inbox();
+    expect(hidden.unavailable).toBeUndefined();
+    expect(hidden.count).toBe(0);
+  }
+  requestJira.mockImplementation(async () => Response.json(visible));
+  expect((await inbox()).count).toBe(1);
+  expect(w.writes).toEqual([]);
 });

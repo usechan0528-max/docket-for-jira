@@ -30,7 +30,12 @@ export function liveApprovals(revisions:RevisionStore, caller:Caller):ApprovalsH
     access:()=>({accountId,current:(record,op)=>op==="read" && !record.evidence.length &&
       !record.links.taskId && !record.links.conversationId}),
     ports:{
-      clock:{now:Date.now},ids:{next:randomUUID},targets:{currentVersion:forgeTargetVersion},
+      clock:{now:Date.now},ids:{next:randomUUID},targets:{async currentVersion(target){
+        // A second read can lose access after canViewTarget. Do not reuse that earlier grant.
+        const version=await forgeTargetVersion(target);
+        if(version===null) throw Error("NOT_AVAILABLE");
+        return version;
+      }},
       permissions:{
         jiraPermission:async()=>"denied",isEligibleApprover:async()=>false,
         canViewTarget:async(id,target)=>id===accountId && await forgeTargetVersion(target)?"granted":"denied"
