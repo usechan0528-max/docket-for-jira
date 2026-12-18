@@ -1,0 +1,370 @@
+[
+  {
+    "id": "TC-C-001",
+    "status": "Pass",
+    "actual": "Red와 Blue 모두 PAY만 연결, DOC 0개.",
+    "evidence": "docs/qa/results/probes/C/probe.mjs 001 + test/deployments.test.mjs:23",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-002",
+    "status": "Blocked",
+    "actual": "회수한 피드 제거와 복구 권한 검사는 통과. 두 프로젝트 예약 보고에서 검색·모델 입력까지 추적할 연결이 없어 미확인.",
+    "evidence": "test/studio-feed.test.ts:37,103 + test/round4-studio-recovery.test.ts:200",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-003",
+    "status": "Pass",
+    "actual": "Solo 배치 유지, 연결 0개. 배치 생성 중 프로젝트 검색 없이 완료.",
+    "evidence": "docs/qa/results/probes/C/probe.mjs 003 + test/deployments.test.mjs:23",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-004",
+    "status": "Blocked",
+    "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+    "evidence": "docs/qa/Track-C.md TC-C-004 · 실모델 응답 0건",
+    "role": "AI 품질 평가자",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-005",
+    "status": "Pass",
+    "actual": "발송 가능·고정 불가 권한 분리, 회수 후 채널 목록과 접근 권한 제거.",
+    "evidence": "test/round3-studio-channels.test.ts:38 + test/round4-studio-recovery.test.ts:117",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-006",
+    "status": "Pass",
+    "actual": "동시 생성에서 한 배치만 유지, 실패 분기 채널 잔존 없음.",
+    "evidence": "test/deployments.test.mjs:76 + test/round3-channel-commit.test.ts:89",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-007",
+    "status": "Pass",
+    "actual": "사람·중복 소속 제외, 리더 포함 15명 허용 및 16명 거부.",
+    "evidence": "test/deployments.test.mjs:97 + test/library.test.mjs:248",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-008",
+    "status": "Pass",
+    "actual": "중첩 그룹과 유효하지 않은 리더 변경을 저장 전 거부.",
+    "evidence": "test/library.test.mjs:248 + test/deployments.test.mjs:97",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-009",
+    "status": "Blocked",
+    "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+    "evidence": "docs/qa/Track-C.md TC-C-009 · 실모델 응답 0건",
+    "role": "AI 품질 평가자",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-010",
+    "status": "Pass",
+    "actual": "불일치 채널 접근 차단, 복구 후 버전 일치, 재복구 시 버전 유지 및 회수 권한 복원 없음.",
+    "evidence": "test/round3-channel-commit.test.ts:107 + test/round4-studio-recovery.test.ts:57,117",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-011",
+    "status": "Pass",
+    "actual": "A의 첫 지침을 v3로 복원해 세 줄 유지, B는 표 유지.",
+    "evidence": "docs/qa/results/probes/C/probe.mjs 011 + test/library.test.mjs:177",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-012",
+    "status": "Pass",
+    "actual": "정규화한 같은 이름 거부, 다른 범위의 정의는 허용.",
+    "evidence": "test/library.test.mjs:129",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-013",
+    "status": "Pass",
+    "actual": "v1·v2 지침 차이 감지, 기존 배치는 v1 고정.",
+    "evidence": "docs/qa/results/probes/C/probe.mjs 013 + test/deployments.test.mjs:23",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-014",
+    "status": "Blocked",
+    "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+    "evidence": "docs/qa/Track-C.md TC-C-014 · 실모델 응답 0건",
+    "role": "AI 품질 평가자",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-015",
+    "status": "Pass",
+    "actual": "세 모드 모두 QA 배정, 수신 경로는 본인·PM·지정 로그로 분리.",
+    "evidence": "docs/qa/results/probes/C/probe.mjs 015 + test/leadership.test.mjs:86",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-016",
+    "status": "Pass",
+    "actual": "리더 변경 후 대리 승인 없이 사용자 승인과 재검증 유지.",
+    "evidence": "test/round2-deployments-preset.test.ts:377 + test/leadership.test.mjs:235",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-017",
+    "status": "Fail",
+    "actual": "대체 경로 미설정 시에도 소유자 Mina에게 일괄 전달 경로가 생성됨. 지정 후와 동일. 실제 발송 없음.",
+    "evidence": "docs/qa/results/probes/C/probe.mjs 017 + src/domain/routing/policies.ts:198-211 resolveReportRoute",
+    "role": "합성 사용자·로컬 QA",
+    "defect": "BUG-C-017"
+  },
+  {
+    "id": "TC-C-018",
+    "status": "Blocked",
+    "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+    "evidence": "docs/qa/Track-C.md TC-C-018 · 실모델 응답 0건",
+    "role": "AI 품질 평가자",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-019",
+    "status": "Pass",
+    "actual": "고정 구독은 v1 유지, 회수 후 구독 실행 차단 및 독립 복제 유지.",
+    "evidence": "test/round2-skills-km.test.ts:439 + test/skills.test.mjs:187",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-020",
+    "status": "Pass",
+    "actual": "순환 정의 거부, 미승인 작업 실행 차단으로 쓰기 권한 확대 없음.",
+    "evidence": "test/skills.test.mjs:23 + test/round2-skills-km.test.ts:286",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-021",
+    "status": "Pass",
+    "actual": "장착 20개 허용, 21번째 거부 및 기존 장착 유지.",
+    "evidence": "test/round2-skills-km.test.ts:69",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-022",
+    "status": "Pass",
+    "actual": "20개·3단계 통과, 21개는 STEP_LIMIT_EXCEEDED, 4단계는 NESTING_DEPTH_EXCEEDED.",
+    "evidence": "docs/qa/results/probes/C/probe.mjs 022 + validateSkill",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-023",
+    "status": "Blocked",
+    "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+    "evidence": "docs/qa/Track-C.md TC-C-023 · 실모델 응답 0건",
+    "role": "AI 품질 평가자",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-024",
+    "status": "Fail",
+    "actual": "정규화된 12종의 표식과 위치는 모두 일치. 지침 연결 단계에서 8종이 거부되어 원본 열기까지 완료 불가.",
+    "evidence": "docs/qa/results/probes/C/probe.mjs 024 + src/forge/studio-live.ts knowledge.connect + retrieveChunks",
+    "role": "합성 사용자·로컬 QA",
+    "defect": "BUG-C-047"
+  },
+  {
+    "id": "TC-C-025",
+    "status": "Pass",
+    "actual": "접근 회수 후 Live와 Pinned 모두 근거 조회 및 파생 결과 차단.",
+    "evidence": "test/round3-skills-km-insights.test.ts:150 + test/round4-evidence-skills-km.test.ts:224",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-026",
+    "status": "Pass",
+    "actual": "버전 변경 후 기존 인용을 오래된 근거로 구별.",
+    "evidence": "test/round3-channel-commit.test.ts:145 + test/round3-skills-km-insights.test.ts:150",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-027",
+    "status": "Blocked",
+    "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+    "evidence": "docs/qa/Track-C.md TC-C-027 · 실모델 응답 0건",
+    "role": "AI 품질 평가자",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-028",
+    "status": "Fail",
+    "actual": "범위 격리·중지·삭제 검증은 통과했으나 저장한 기억의 문구 수정 동작이 없어 수정 이력 생성 불가.",
+    "evidence": "docs/qa/results/probes/C/probe.mjs 028 + test/round3-skills-km-insights.test.ts:267 + src/forge/studio-live.ts memory.edit",
+    "role": "합성 사용자·로컬 QA",
+    "defect": "BUG-C-028"
+  },
+  {
+    "id": "TC-C-029",
+    "status": "Pass",
+    "actual": "식별자가 있는 공통 기억 저장을 차단해 프로젝트 간 전달 없음.",
+    "evidence": "test/round3-skills-km-insights.test.ts:267",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-030",
+    "status": "Pass",
+    "actual": "반복 1~4회에 제안 0·0·1·1건, 승인 전 저장 모두 0건.",
+    "evidence": "docs/qa/results/probes/C/probe.mjs 030 + recordPatternObservation",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-031",
+    "status": "Blocked",
+    "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+    "evidence": "docs/qa/Track-C.md TC-C-031 · 실모델 응답 0건",
+    "role": "AI 품질 평가자",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-032",
+    "status": "Pass",
+    "actual": "관계 병합 후 네 보기 고유 건수 동일, 마지막 보기 복원 확인.",
+    "evidence": "test/workspace-my-work.test.mjs:32,56,247",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-033",
+    "status": "Pass",
+    "actual": "불완전한 근거 입력에서 네 위젯 모두 확인 불가로 전환.",
+    "evidence": "test/round4-evidence-skills-km.test.ts:151",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-034",
+    "status": "Pass",
+    "actual": "한국 시각 17일 23:59→18일 00:00에 당일 기한 각 1건, 연체 0→1건.",
+    "evidence": "docs/qa/results/probes/C/probe.mjs 034 + listMyTasks",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-035",
+    "status": "Blocked",
+    "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+    "evidence": "docs/qa/Track-C.md TC-C-035 · 실모델 응답 0건",
+    "role": "AI 품질 평가자",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-036",
+    "status": "Fail",
+    "actual": "현재 5건·이전 4건 일치. 분석 결과와 화면에 출처·필터·갱신 시각 표시 누락.",
+    "evidence": "docs/qa/results/probes/C/probe.mjs 036 + src/domain/insights/index.ts:280 + ui/coach/CoachView.tsx:45",
+    "role": "합성 사용자·로컬 QA",
+    "defect": "BUG-C-036"
+  },
+  {
+    "id": "TC-C-037",
+    "status": "Pass",
+    "actual": "미동의·철회 시 분석과 조언 제거, 관리자 자동 공유 없음.",
+    "evidence": "test/studio-feed.test.ts:37,103 + test/insights-coach-overview.test.mjs:20,117",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-038",
+    "status": "Pass",
+    "actual": "Balanced 유효 후보별 전달 계획 1·1·1·0건.",
+    "evidence": "docs/qa/results/probes/C/probe.mjs 038 + planCoaching",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-039",
+    "status": "Blocked",
+    "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+    "evidence": "docs/qa/Track-C.md TC-C-039 · 실모델 응답 0건",
+    "role": "AI 품질 평가자",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-040",
+    "status": "Pass",
+    "actual": "합성 브리지로 네 진입점·5개 너비와 테마·밀도·긴 문장 검사 통과. 모드별 개별 검증 범위.",
+    "evidence": "test/round4-ui-verification.mjs checkViewports, checkThemes",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-041",
+    "status": "Pass",
+    "actual": "키보드 대화상자 포커스 복귀 및 차트 대체 표 머리글 검사 통과.",
+    "evidence": "test/round4-ui-verification.mjs keyboard, chart",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-044",
+    "status": "Pass",
+    "actual": "기본 역할 11종·팀 템플릿 9종 카탈로그 및 정의 검증 통과.",
+    "evidence": "test/library.test.mjs:37,71",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-045",
+    "status": "Pass",
+    "actual": "전송 데이터에서 민감한 운영 필드 제거, 고정 배치 버전 유지.",
+    "evidence": "test/library.test.mjs:319 + test/deployments.test.mjs:23",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-046",
+    "status": "Fail",
+    "actual": "스킬 시험 실행이 빈 입력만 허용해 프로젝트·기간·우선순위·형식 전달 거부. 네 경로 공통 변수 치환 불가.",
+    "evidence": "docs/qa/results/probes/C/probe.mjs 046 + src/forge/studio-live.ts:82-105 skills.preview",
+    "role": "합성 사용자·로컬 QA",
+    "defect": "BUG-C-046"
+  },
+  {
+    "id": "TC-C-047",
+    "status": "Fail",
+    "actual": "Markdown·TXT·CSV·직접 입력만 연결 스키마 허용. Jira 이슈·댓글·이력, Confluence, PDF, DOCX, Excel, 승인 결정 요약은 연결 전 거부.",
+    "evidence": "docs/qa/results/probes/C/probe.mjs 047 + src/forge/studio-live.ts knowledge.connect",
+    "role": "합성 사용자·로컬 QA",
+    "defect": "BUG-C-047"
+  },
+  {
+    "id": "TC-C-048",
+    "status": "Pass",
+    "actual": "수락 시 피드백만 기록, 권한·기억 변경 없음. 팀 순위 및 관리자 발송 요청 모두 거부.",
+    "evidence": "docs/qa/results/probes/C/probe.mjs 048 + test/insights-coach-overview.test.mjs:117 + liveOperation",
+    "role": "합성 사용자·로컬 QA",
+    "defect": ""
+  }
+]

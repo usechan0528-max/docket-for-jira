@@ -2,6 +2,8 @@
 
 [PRD v0.3](../PRD.md) · [인수 시나리오](../ACCEPTANCE.md) · [첫 통합](../MVP_PRD.md) · [기존 자동화 대응표](../handoff/round-3-coverage.md) · [Excel 실행 원본](Docket-QA.xlsx)
 
+[4차 수행 결과](results/README.md) · [결과 Excel](results/Docket-QA-R4.xlsx) · 180건 중 수행 136건, 통과 126건, 실패 10건, 차단 44건. 수행 기준 통과율 92.6%.
+
 [Track A 명세](Track-A.md) · [Track B 명세](Track-B.md) · [Track C 명세](Track-C.md)
 
 | 실행 책임 | 정상 | 예외 | 경계값 | AI 품질 | 전체 |
