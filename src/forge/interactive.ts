@@ -60,11 +60,15 @@ export async function automaticGrant(store:RevisionStore,installationId:string,p
   if(!saved?.value) return null;
   const {accountId,epoch:expected,generation}=saved.value;
   const user=()=>api.asUser(accountId);
-  let stage="fence",status=0;
+  let stage="settings",status=0;
   async function check() {
     const settings=await new ProjectRecords(store,installationId,projectId).settings(now);
-    if(settings.value.generation!==generation || expected!==await epoch(store,installationId,projectId) ||
-      (await store.read(scope,resource))?.version!==saved!.version) throw Error("STOPPED");
+    stage="generation";
+    if(settings.value.generation!==generation) throw Error("STOPPED");
+    stage="epoch";
+    if(expected!==await epoch(store,installationId,projectId)) throw Error("STOPPED");
+    stage="revision";
+    if((await store.read(scope,resource))?.version!==saved!.version) throw Error("STOPPED");
     stage="request";
     const response=await user().requestJira(route`/rest/api/3/mypermissions?projectId=${projectId}&permissions=BROWSE_PROJECTS,ADMINISTER_PROJECTS`,
       {headers:{Accept:"application/json"}});

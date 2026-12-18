@@ -156,5 +156,9 @@ test("offline permission denial logs only the HTTP status for a scoped diagnosti
     fake.read=false;
     expect(await automaticGrant(store,"site","22")).toBeNull();
     expect(warn).toHaveBeenCalledWith("Docket project background permission unavailable","http",403);
+    fake.read=true;
+    await executionControl(store,"site",async()=>true,{action:"stop",expectedEpoch:0});
+    expect(await automaticGrant(store,"site","22")).toBeNull();
+    expect(warn).toHaveBeenCalledWith("Docket project background permission unavailable","epoch",0);
   } finally { warn.mockRestore(); vi.unstubAllEnvs(); fake.read=true; }
 });
