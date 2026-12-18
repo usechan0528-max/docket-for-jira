@@ -122,6 +122,32 @@ test('A03: acknowledgement and schedule wait, third-party claim and withdrawal n
   }
 });
 
+test('B-026: an approval sequence retains source authors and reopens review after withdrawal', async () => {
+  const guess = comment('guess', 'PAY-142', '09:20', ALEX, 'Jin may have approved the release.');
+  const script = { ...SCRIPT, guess: { claims: [{ request: { sourceId: 'C1', unit: 2 },
+    quote: 'Jin may have approved the release.', relation: 'third_party_claim' }] } };
+  const sources = [C1, C2];
+  for (const [source, state, relation] of [
+    [C3, 'waiting', 'promise'],
+    [guess, 'needs_review', 'third_party_claim'],
+    [C5, 'fulfilled', 'fulfillment'],
+    [C6, 'needs_review', 'withdrawal']
+  ]) {
+    sources.push(source);
+    const { assessment } = await run(issue('PAY-142', 'done', sources), script);
+    const q = byId(assessment, Q3);
+    assert.equal(q.state, state, source.id);
+    assert.equal(q.fulfilledBy, source === C5 ? JIN : null);
+    assert.equal(q.outcome, source === C5 ? 'approved' : null);
+    const citation = q.evidence.at(-1);
+    assert.equal(citation.sourceId, source.id);
+    assert.equal(citation.authorId, source.authorId);
+    assert.equal(citation.relation, relation);
+    assert.ok(source.blocks[0].text.includes(citation.quote));
+    if (source === C6) assert.ok(q.reasons.includes('approval_withdrawn'));
+  }
+});
+
 test('explicit re-approval after withdrawal fulfils again with all evidence kept', async () => {
   const c7 = comment('C7', 'PAY-142', '10:20', JIN, '검토 완료, PAY-142 배포를 다시 승인합니다.');
   const script = { ...SCRIPT, C7: { claims: [{ request: { sourceId: 'C1', unit: 2 },

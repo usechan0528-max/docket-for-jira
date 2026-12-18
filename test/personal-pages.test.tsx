@@ -39,7 +39,7 @@ test("the inbox reads only, preserving untrusted diffs as text without decision 
   invoke.mockResolvedValueOnce({ok:true,data:{total:1,items:[{
     id:"a",status:"pending",action:"post_comment",reason:"Check build",risk:"medium",expiresAt:1700000000000,
     target:{projectId:"12",issueKey:"ABC-1"},diff:[{field:"comment",before:null,after:"<script>"}],
-    requirements:[{awaiting:["Alex"]}],canDecide:true
+    requirements:[{id:"default",mode:"single",approvedBy:[],awaiting:["Alex"],satisfied:false}],canDecide:true
   }]}});
   const html=renderToStaticMarkup(<ApprovalList items={await loadApprovals()}/>);
   expect(html).toContain("ABC-1");
@@ -47,4 +47,38 @@ test("the inbox reads only, preserving untrusted diffs as text without decision 
   expect(html).toContain("&lt;script&gt;");
   expect(html).not.toMatch(/<button|<script>/);
   expect(invoke).toHaveBeenCalledExactlyOnceWith("approval.call",{action:"list"});
+});
+
+test("B-006: the inbox shows a completed Any vote and pending requester confirmation independently",async()=>{
+  const request={id:"a",status:"pending",action:"post_comment",reason:"Check build",risk:"medium",
+    expiresAt:1700000000000,target:{projectId:"12",issueKey:"ABC-1"},diff:[],
+    requirements:[
+      {id:"default",mode:"single",approvedBy:[],awaiting:["Mina"],satisfied:false},
+      {id:"<review>",mode:"any",approvedBy:["Alex"],awaiting:[],satisfied:true}
+    ]};
+  invoke.mockResolvedValueOnce({ok:true,data:{items:[request]}});
+  const html=renderToStaticMarkup(<ApprovalList items={await loadApprovals()}/>);
+  expect(html).toContain("pending");
+  expect(html).toContain("Requester confirmation");
+  expect(html).toContain("Waiting on Mina");
+  expect(html).toContain("Any one");
+  expect(html).toContain("&lt;review&gt;");
+  expect(html).toContain("Satisfied");
+  expect(html).toContain("Approved by Alex");
+  expect(html).not.toMatch(/Waiting on Alex|<button|<review>/);
+});
+
+test("the inbox shows only the current step of a sequential rule and no stale wait after expiry",async()=>{
+  const request={id:"b",status:"pending",action:"post_comment",reason:"Review",risk:"medium",
+    expiresAt:1700000000000,target:{projectId:"12"},diff:[],
+    requirements:[{id:"release",mode:"sequential",approvers:["Mina","Alex","Jin"],
+      approvedBy:["Mina"],awaiting:["Alex"],satisfied:false}]};
+  invoke.mockResolvedValueOnce({ok:true,data:{items:[request]}});
+  const html=renderToStaticMarkup(<ApprovalList items={await loadApprovals()}/>);
+  expect(html).toContain("In order");
+  expect(html).toContain("Approved by Mina");
+  expect(html).toContain("Waiting on Alex");
+  expect(html).not.toContain("Jin");
+  invoke.mockResolvedValueOnce({ok:true,data:{items:[{...request,status:"expired"}]}});
+  expect(renderToStaticMarkup(<ApprovalList items={await loadApprovals()}/>)).not.toContain("Waiting on");
 });
