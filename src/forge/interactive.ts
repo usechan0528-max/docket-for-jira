@@ -60,17 +60,22 @@ export async function automaticGrant(store:RevisionStore,installationId:string,p
   if(!saved?.value) return null;
   const {accountId,epoch:expected,generation}=saved.value;
   const user=()=>api.asUser(accountId);
+  let stage="fence",status=0;
   async function check() {
     const settings=await new ProjectRecords(store,installationId,projectId).settings(now);
     if(settings.value.generation!==generation || expected!==await epoch(store,installationId,projectId) ||
       (await store.read(scope,resource))?.version!==saved!.version) throw Error("STOPPED");
-    const response=await user().requestJira(route`/rest/api/3/mypermissions?projectId=${projectId}&permissions=BROWSE_PROJECTS,ADMINISTER_PROJECTS`);
+    stage="request";
+    const response=await user().requestJira(route`/rest/api/3/mypermissions?projectId=${projectId}&permissions=BROWSE_PROJECTS,ADMINISTER_PROJECTS`,
+      {headers:{Accept:"application/json"}});
+    stage="http";
+    status=response.status;
     const perms=response.ok && (await response.json())?.permissions;
     if(perms?.ADMINISTER_PROJECTS?.havePermission!==true || perms?.BROWSE_PROJECTS?.havePermission!==true)
       throw Error("NOT_AVAILABLE");
   }
   try { await check(); } catch {
-    if(process.env.DOCKET_PROJECT_GRANTS) console.warn("Docket project background permission unavailable");
+    if(process.env.DOCKET_PROJECT_GRANTS) console.warn("Docket project background permission unavailable",stage,status);
     return null;
   }
   const source=projectEvidence(scope,undefined,user,reader(user));
