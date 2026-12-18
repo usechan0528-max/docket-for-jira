@@ -1,3 +1,5 @@
+import { workflowQueue } from "./workflow";
+import { channelSources } from "./forge/channel-sources";
 import api, { route } from "@forge/api";
 import { executionControl } from "./forge/execution";
 import { interactive } from "./forge/interactive";
@@ -72,15 +74,17 @@ function entryPoint(moduleKey: string) {
       if (!actor) return null;
       const { installationId, accountId } = actor;
       if (moduleKey === "docket-global") {
-        return channelSnapshot(revisions, { installationId, area:"personal", ownerId:accountId },
-          actor, async () => true);
+        const scope={ installationId, area:"personal" as const, ownerId:accountId };
+        return channelSnapshot(revisions,scope,actor,async()=>true,
+          {access:backgroundProjectAccess,runtime:workflowQueue(revisions,scope)});
       }
       const projectId = (context.extension as {project?:{id?:string}} | undefined)?.project?.id;
       if (typeof projectId !== "string") return null;
-      return channelSnapshot(revisions, { installationId, area:"project", projectId }, actor, async () => {
+      const scope={ installationId, area:"project" as const, projectId };
+      return channelSnapshot(revisions,scope,actor, async () => {
         const surface = await resolveSurface({ ...context, moduleKey }, {}, jira);
         return surface.status === "ready" && surface.surface === "project";
-      },{access:backgroundProjectAccess});
+      },{access:backgroundProjectAccess,runtime:workflowQueue(revisions,scope),sources:channelSources(revisions,scope)});
     };
     resolver.define("messenger.rooms", async ({ context, payload }) => {
       if (Object.keys(payload).length) return null;

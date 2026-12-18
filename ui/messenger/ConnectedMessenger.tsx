@@ -6,8 +6,9 @@ import { Messenger, type Action, type RoomView } from "./Messenger";
 
 type Snapshot = { scopeKey: string; rooms: RoomView[] };
 type Destination = "Skills" | "Knowledge" | "Approval Inbox";
+type Proposal = {conclusion:string;uncertainty:string;nextAction:string};
 type Result = { ok:boolean; intent?:string; page?:Destination; refreshRequired?:boolean; unconfirmed?:boolean;
-  workflow?:{taskId:string;status:string;pending:string[]} };
+  workflow?:{taskId:string;status:string;pending:string[];proposals?:Proposal[]} };
 
 // Forge can return a direct response or a resolver envelope.
 function body<T>(value: T | { body: T }): T {
@@ -19,15 +20,17 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
   const [snapshot, setSnapshot] = useState<Snapshot | null>();
   const [selected, setSelected] = useState("");
   const [summary,setSummary]=useState(false);
+  const [proposals,setProposals]=useState<Proposal[]>([]);
   const [notice, setNotice] = useState("");
   const [failed, setFailed] = useState(false);
   const ticket = useRef(0);
 
-  const reload = useCallback(async (roomId = "", notice = "", expectedScope="", summary=false) => {
+  const reload = useCallback(async (roomId = "", notice = "", expectedScope="", summary=false, drafts:Proposal[]=[]) => {
     const current = ++ticket.current;
     setFailed(false);
     setSnapshot(undefined);
     setSelected("");
+    setProposals([]);
     setNotice("");
     try {
       const value = body<Snapshot | null>(await invoke("messenger.rooms", {}));
@@ -40,6 +43,7 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
       setSnapshot(value);
       setSelected(roomId);
       if (value.scopeKey===expectedScope && value.rooms.some(room=>room.id===roomId)) {
+        setProposals(drafts);
         setNotice(notice);
         setSummary(summary);
       } else setSummary(false);
@@ -73,7 +77,7 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
         : result.refreshRequired ? "Message stored. Refresh this room after the delivery time to check delivery."
         : result.intent==="/schedule" ? "Message scheduled. Access will be checked again at delivery."
         : result.unconfirmed ? "Message saved. Workflow not confirmed. Check its status before trying again." : "";
-      await reload(roomId,feedback,scopeKey,result.intent==="/summary");
+      await reload(roomId,feedback,scopeKey,result.intent==="/summary",flow?.proposals);
     } catch {
       if (current !== ticket.current) return;
       client.clear();
@@ -104,6 +108,14 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
     <>
       <button type="button" onClick={() => void reload(active?.id)}>Refresh conversations</button>
       {notice && <p role="status">{notice}</p>}
+      {proposals.length>0 && <section aria-label="AI proposals">
+        <h3>AI drafts for your review</h3>
+        {proposals.map((item,index)=><article key={index}>
+          <strong>{item.conclusion}</strong>
+          <p>Uncertainty · {item.uncertainty}</p>
+          <p>Next action · {item.nextAction}</p>
+        </article>)}
+      </section>}
       {summary && active && <section aria-label="Conversation summary">
         <h3>Pinned messages and recent updates</h3>
         {!active.messages.length && <p>No messages yet.</p>}

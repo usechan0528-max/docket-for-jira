@@ -1,3 +1,4 @@
+import { studioChannelStore } from "./channel-commit";
 import {interactive} from "./interactive";
 import { createHash } from "node:crypto";
 import api, { route } from "@forge/api";
@@ -101,7 +102,13 @@ export async function studioCall(revisions: RevisionStore, context: unknown,
 
     const library:LibraryScope = projectId ? {scopeType:"shared",projectId,installationId}
       : {scopeType:"personal",ownerAccountId:accountId,installationId};
-    const host = new TrackCPersistentHost(revisions,{ports:{
+    const linkedProjects = new Set<string>();
+    const checkedStore = studioChannelStore(revisions,async () => {
+      if (!await authorized(projectId,writing)) return false;
+      for (const target of linkedProjects) if (!await authorized(target,false)) return false;
+      return true;
+    });
+    const host = new TrackCPersistentHost(checkedStore,{ports:{
       ...studioFeedPorts(revisions,context),
       isProjectMember:(user,target)=>user===accountId && target===projectId ? authorized(target,false):Promise.resolve(false)
     }});
@@ -157,7 +164,11 @@ export async function studioCall(revisions: RevisionStore, context: unknown,
     } else {
       if (credential.test(JSON.stringify(fields))) throw Error();
       data=await liveOperation(host,library,{installationId,accountId,canManageProject:!!projectId && writing},
-        name,fields,projectId=>authorized(projectId,false));
+        name,fields,async target => {
+          if (!await authorized(target,false)) return false;
+          linkedProjects.add(target);
+          return true;
+        });
     }
     return await authorized(projectId,writing) ? {ok:true,requestId,data:data ?? null} : error(requestId);
   } catch (cause) {

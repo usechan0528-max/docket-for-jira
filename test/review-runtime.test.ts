@@ -89,3 +89,20 @@ test("a late QA response cannot create a report or start PM after emergency stop
   expect(task?.reportId).toBeUndefined();
   expect((await ledger())?.value.budget.calls[0]?.status).toBe("unknown");
 });
+
+test("a metered review reserves token ceilings and bills usage rather than the domain estimate",async()=>{
+  const {store,grant,ticket,ledger}=await setup();
+  const measured={...grant,quote:12000,meter:()=>({model:"approved",inputTokens:21,outputTokens:8}),
+    price:{inputRate:1,outputRate:2}};
+  expect(await consumeReview(store,"install",ticket,async()=>measured)).toBe("processed");
+  const row=await ledger();
+  expect(row?.value.budget.calls).toHaveLength(2);
+  for(const call of row!.value.budget.calls)
+    expect(call).toMatchObject({status:"settled",actualCost:37,maxCost:12000,meter:measured.meter()});
+});
+test("missing provider usage never becomes a synthetic receipt",async()=>{
+  const {store,grant,ticket,ledger}=await setup();
+  const unknown={...grant,quote:12000,meter:()=>undefined,price:{inputRate:1,outputRate:2}};
+  await consumeReview(store,"install",ticket,async()=>unknown);
+  expect((await ledger())?.value.budget.calls[0]).toMatchObject({status:"unknown",maxCost:12000});
+});

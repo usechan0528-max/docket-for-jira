@@ -44,7 +44,8 @@ function deny(): never { throw Error("NOT_AVAILABLE"); }
  * any model, tool, posting or notification authority. */
 export interface WorkflowRuntime {
   publish:(callId:string)=>Promise<void>;
-  authority:Authority;
+  recover?:(callId:string)=>Promise<void>;
+  authority:(job:Parameters<Authority>[0],facts?:readonly {sourceId:string;text:string}[])=>ReturnType<Authority>;
   current:()=>boolean;
   budgetAvailable:()=>boolean;
   reports?: Pick<ReportPolicy,"allowDraft"|"quiet"|"offsetMinutes"|"urgentOverride"|
@@ -126,7 +127,7 @@ export class MessengerWorkflow {
           channelGeneration(current,latest,taskId)!==generation || !readable(accountId)) deny();
       return {taskId,version,status,pending};
     };
-    return {service,refresh,finish,room,agents,message,text,context:{...context,path:[],sourceRefs:[source]}};
+    return {service,refresh,finish,room,agents,message,text,ledger,context:{...context,path:[],sourceRefs:[source]}};
   }
 
   async apply(actor:Actor,input:Location) {
@@ -158,8 +159,36 @@ export class MessengerWorkflow {
   }
 
   async status(actor:Actor,input:Location) {
-    const {service,finish}=await this.open(actor,input);
-    return finish(await service.snapshot() ?? deny());
+    const {service,finish,context,ledger}=await this.open(actor,input);
+    const snapshot=await service.snapshot() ?? deny();
+    const result=await finish(snapshot);
+    if (this.runtime?.recover) {
+      for(const job of ledger?.jobs ?? []) {
+        if(job.phase!=="queued" || job.taskId!==context.taskId || job.deadline<=this.clock()) continue;
+        await service.claimedPlan(job.callId).then(()=>this.runtime!.recover!(job.callId)).catch(()=>undefined);
+      }
+    }
+    // Only return references retained by the current workflow. A superseded
+    // opinion, cancelled draft or uncertain charge is never a visible result.
+    if(!this.runtime?.current() || !ledger || result.status==="cancelled") return result;
+    const flow=snapshot.workflow;
+    const refs=new Set(flow.type==="delegate" ? flow.value.outputs.map(o=>o.ref)
+      : flow.type==="meeting" ? flow.value.opinions.map(o=>o.ref) : []);
+    const proposals=[];
+    for(const job of ledger.jobs) {
+      if(job.taskId!==context.taskId || job.rootTaskId!==context.taskId || job.teamId!==context.teamId ||
+        job.phase!=="completed" || job.stopEpoch!==ledger.safety.stopEpoch || !job.result ||
+        !ledger.budget.calls.some(c=>c.id===job.callId && c.status==="settled")) continue;
+      if(flow.type==="report") {
+        if(!this.runtime.reports?.allowDraft || job.action!=="report-draft" ||
+          !await service.claimedPlan(job.callId).catch(()=>null)) continue;
+      } else if(!refs.has("run:"+job.callId)) continue;
+      const {conclusion,uncertainty,nextAction}=job.result;
+      proposals.push({conclusion,uncertainty,nextAction});
+    }
+    if(!proposals.length) return result;
+    if(!this.runtime.current() || (await service.snapshot())?.version!==result.version) deny();
+    return {...await finish(snapshot),proposals};
   }
 
   stop(actor:Actor,input:Location) { return this.advance(actor,input,{type:"stop"}); }
@@ -198,7 +227,14 @@ export class MessengerWorkflow {
       const fresh=await this.open(actor,input);
       const grant=fresh.refresh();
       if (!grant.permitted(job.target,job.sourceRefs) || grant.stopEpoch!==job.stopEpoch) return null;
-      return runtime.authority(job);
+      const facts = job.sourceRefs.map(sourceId=>{
+        if (sourceId===fresh.context.sourceRefs[0]) return {sourceId,text:fresh.message.text};
+        // permitted() has bound this result to the same task, room, team and stop epoch.
+        const prior=fresh.ledger?.jobs.find(item=>"run:"+item.callId===sourceId);
+        if (!prior?.result || !fresh.ledger?.budget.calls.some(c=>c.id===prior.callId && c.status==="settled")) deny();
+        return {sourceId,text:JSON.stringify(prior.result)};
+      });
+      return runtime.authority(job,facts);
     });
     if (operation==="enqueue") return worker.enqueue(intentId);
     if (operation==="consume") return worker.consume(intentId);

@@ -7,6 +7,8 @@
   },
   "scripts": {
     "forge": "forge",
+    "forge:stage": "npm run build && node scripts/forge-stage.mjs",
+    "forge:preflight": "node scripts/forge-preflight.mjs",
     "lint": "tsc --noEmit && tsc -p ui/tsconfig.json",
     "build": "tsc && vite build ui --base=./",
     "test": "node --test test/*.test.mjs && vitest run --config vitest.config.mts",
