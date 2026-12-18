@@ -4,7 +4,7 @@ import {z} from "zod";
 import type {ReleaseTask} from "../domain/release-team";
 import {sourceBasis} from "../domain/release-team/qa";
 import type {BudgetLimit,Meter} from "../domain/budget";
-import {activeModels,grantedModel,reviewCompletion,selectModel} from "./model";
+import {activeModels,reviewCompletion,selectModel} from "./model";
 import {backgroundProjectAccess,reader} from "./jira-evidence";
 import {ProjectRecords,runtimeSettings} from "./hosts/project";
 import {projectEvidence} from "./project-evidence";
@@ -15,7 +15,7 @@ const id=z.string().trim().min(1).max(255);
 const positive=z.number().int().positive();
 const config=z.strictObject({
   installationId:id,accountId:id,teamId:id,projectId:id,issueId:id,generation:z.number().int().nonnegative(),
-  expiresAt:positive,model:grantedModel,inputRate:z.number().int().nonnegative(),outputRate:z.number().int().nonnegative(),
+  expiresAt:positive,model:id,inputRate:z.number().int().nonnegative(),outputRate:z.number().int().nonnegative(),
   maxInputTokens:positive,maxOutputTokens:positive,dailyCost:positive,dailyCalls:positive,rootCost:positive,rootCalls:positive
 });
 

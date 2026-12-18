@@ -14,8 +14,8 @@
 
 ### Docket 모델 정책
 
-- Docket 앱의 기본 ID는 `gpt-6.2-sol`이다. 개발 도구의 모델은 바꾸지 않는다. 운영자가 승인한 Messenger 및 Release Review 정책에서 model을 생략하면 이 ID를 선택한다. 명시적인 서버 설정은 유지한다. Auto 후보에 기본 모델이 있으면 해당 모델만 평가한다. 권한·가격·예산·활성 모델 검증이 실패하면 다른 모델로 자동 전환하지 않는다.
-- [Forge LLM 모듈](https://developer.atlassian.com/platform/forge/manifest-reference/modules/llm/)의 현재 지원 계열과 실제 앱 연결을 구분한다. 개발 환경 2.3.0에는 모델 승인 변수가 없었다. 로컬 Codex 로그인으로 앱 실행을 허가하지 않는다. 연결 위치와 허용된 제공자, 데이터 전송 범위, 모델·단가·예산이 검증될 때까지 모의 모델을 쓴다.
+- Docket 앱은 [Forge LLM 모듈](https://developer.atlassian.com/platform/forge/manifest-reference/modules/llm/)의 Claude 계열을 기본으로 사용한다. 개발 도구 설정은 바꾸지 않는다. Messenger와 Release Review의 서버 승인 정책에 활성 모델 ID, 해당 단가, 사용자·프로젝트 범위, 예산과 만료를 명시해야 한다. 누락 시 호출을 보류하며 임의의 모델이나 요금으로 대체하지 않는다.
+- 개발 환경 2.3.0의 승인 변수는 아직 없다. Forge 제공 Claude는 개인 Anthropic 키를 사용하지 않는다. 개인 키로 직접 연결하는 별도 경로는 외부 전송, 과금, [Runs on Atlassian 자격](https://developer.atlassian.com/platform/forge/runs-on-atlassian/)을 검토하고 승인받기 전까지 보류한다. 실제 키를 코드·채팅·UI·로그에 입력하지 않는다.
 
 ### 합류 순서
 
