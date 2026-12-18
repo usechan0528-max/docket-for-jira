@@ -32,3 +32,14 @@ test("project events and reconciliation use separate trusted handlers",()=>{
   assert.ok(modules.scheduledTrigger.some(t=>t.function==="project-sync"));
   assert.ok(modules.function.some(f=>f.handler==="analysis.reconcile"));
 });
+
+test("issue sidebar uses the same issue-bound handler when the toolbar panel is hidden", () => {
+  const {modules} = parse(readFileSync("manifest.yml","utf8"));
+  const [panel] = modules["jira:issuePanel"];
+  const [sidebar] = modules["jira:issueContext"] ?? [];
+  assert.ok(sidebar);
+  assert.notEqual(sidebar.key, panel.key);
+  assert.equal(sidebar.resource, panel.resource);
+  assert.deepEqual(sidebar.resolver, panel.resolver);
+  assert.equal(sidebar.label, panel.title);
+});
