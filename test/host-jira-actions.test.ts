@@ -338,6 +338,82 @@ test("an approval-required action waits for the approver, then writes once and c
   expect(await env.approve({ action: "get", scope, requestId: approval.id })).toMatchObject({ ok: true, data: { claimed: true } });
 });
 
+/** A draft whose approval the lead has granted; nothing is sent yet. */
+async function approvedDraft(env: Env) {
+  const d = await draft(env);
+  const requested = await env.act({ action: "requestApproval", actionId: d.actionId, draftVersion: d.draftVersion,
+    payloadHash: d.payloadHash, reason: "Ask for the rollback plan.", idempotencyKey: key() });
+  const approval = (requested as { data: { approval: { id: string; version: number } } }).data.approval;
+  const scope = { kind: "project", projectId: PROJECT };
+  let version = approval.version;
+  for (const approver of [USER, LEAD]) {
+    const decided = await env.approve({ action: "decide", scope, requestId: approval.id, decision: "approve",
+      expectedVersion: version, idempotencyKey: key() }, who(approver));
+    expect(decided, JSON.stringify(decided)).toMatchObject({ ok: true });
+    version = (decided as { data: { version: number } }).data.version;
+  }
+  return { d, approvalId: approval.id, scope };
+}
+
+test("an approval is re-checked at dispatch: expiry, a changed target, lost access and a stop send nothing", async () => {
+  // Expired between the decision and the confirmation.
+  let env = setup({ layers: NEEDS_LEAD });
+  let a = await approvedDraft(env);
+  env.advance(8 * 86_400_000);
+  expect(await confirm(env, a.d)).toMatchObject({ ok: false, code: "APPROVAL_REQUIRED" });
+  expect(env.jira.writes).toHaveLength(0);
+  expect(await env.approve({ action: "get", scope: a.scope, requestId: a.approvalId })).toMatchObject({ ok: true, data: { claimed: false } });
+
+  // The issue changed after approval: the approved text no longer matches the latest source.
+  env = setup({ layers: NEEDS_LEAD });
+  a = await approvedDraft(env);
+  env.jira.touch(ISSUE);
+  expect(await env.act({ action: "preview", actionId: a.d.actionId })).toMatchObject({ ok: true, data: { stale: true, canConfirm: false } });
+  // The approval for the old version no longer covers the draft and is refused before any write.
+  expect(await confirm(env, a.d)).toMatchObject({ ok: false, code: "APPROVAL_REQUIRED" });
+  expect(env.jira.writes).toHaveLength(0);
+
+  // The approval itself can no longer be read by the requester.
+  env = setup({ layers: NEEDS_LEAD });
+  a = await approvedDraft(env);
+  env.revokeApprovalAccess();
+  expect(await confirm(env, a.d)).toMatchObject({ ok: false, code: "APPROVAL_REQUIRED" });
+  expect(env.jira.writes).toHaveLength(0);
+
+  // A stop after approval fences the write; resume sends the same approved draft once.
+  env = setup({ layers: NEEDS_LEAD });
+  a = await approvedDraft(env);
+  env.stop(true);
+  expect(await confirm(env, a.d)).toMatchObject({ ok: false, code: "STOPPED" });
+  expect(env.jira.writes).toHaveLength(0);
+  env.stop(false);
+  expect(await confirm(env, a.d)).toMatchObject({ ok: true, data: { replayed: false } });
+  expect(await confirm(env, a.d)).toMatchObject({ ok: true, data: { replayed: true } });
+  expect(env.jira.writes).toHaveLength(1);
+});
+
+test("conversion refuses a task edited after preview, an unconfirmed request and a stopped area", async () => {
+  const env = setup();
+  const created = await workspaceHost(env.workspace, who(), {
+    action: "create", idempotencyKey: key(), input: { title: "Prepare rollback checklist" }
+  });
+  const task = (created as { data: { id: string; version: number } }).data;
+  const base = { taskId: task.id, projectId: PROJECT, issueTypeId: "10100", mapping: { summary: { from: "title" } } };
+  const preview = (await env.act({ action: "convertPreview", ...base }) as { data: { taskVersion: number; previewHash: string } }).data;
+  const confirmIt = (extra: object = {}) => env.act({ action: "convertConfirm", ...base, expectedVersion: preview.taskVersion,
+    previewHash: preview.previewHash, confirmed: true, idempotencyKey: key(), ...extra });
+
+  expect(await confirmIt({ confirmed: false })).toMatchObject({ ok: false, code: "CONFIRMATION_REQUIRED" });
+  env.stop(true);
+  expect(await confirmIt()).toMatchObject({ ok: false, code: "STOPPED" });
+  env.stop(false);
+  const edited = await workspaceHost(env.workspace, who(), { action: "command", idempotencyKey: key(), taskId: task.id,
+    expectedVersion: task.version, command: { type: "update", patch: { title: "Changed after preview" } } });
+  expect(edited, JSON.stringify(edited)).toMatchObject({ ok: true });
+  expect(await confirmIt()).toMatchObject({ ok: false, code: "STALE_DRAFT" });
+  expect(env.jira.writes).toHaveLength(0);
+});
+
 test("conversion creates the issue once and links both sides once; others cannot convert", async () => {
   const env = setup();
   const created = await workspaceHost(env.workspace, who(), {

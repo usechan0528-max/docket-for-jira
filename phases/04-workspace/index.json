@@ -54,7 +54,7 @@
       ],
       "track": "B",
       "summary": "src/domain/approvals: single/all/any/sequential approvals, change hash, revise/expire/replace, bulk approve, decision-time re-checks, claim-once verification. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
-      "blocked_reason": "Host layer in src/forge/hosts (docs/handoff/track-b-round-2.md); verified only with fake Jira, model, budget and SQLite stores (npm run check). approvalsHost: list/detail with diff, decide, revise (not for draft-bound approvals), cancel, bulk approve. Awaiting Track A registration in index.ts/manifest.yml, Forge adapters and UI screens, then real-site verification."
+      "blocked_reason": "Host layer in src/forge/hosts (docs/handoff/track-b-round-2.md); verified only with fake Jira, model, budget and SQLite stores (npm run check). approvalsHost: list/detail with diff, decide, revise (not for draft-bound approvals), cancel, bulk approve. Awaiting Track A registration in index.ts/manifest.yml, Forge adapters and UI screens, then real-site verification. Round 4: awaiting_me skips approvals whose target changed (read-only; decide() still lapses them as superseded), so the evidence feed and Track C Overview stop counting them (mock only)."
     },
     {
       "step": 4,
