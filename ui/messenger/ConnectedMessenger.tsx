@@ -1,3 +1,4 @@
+import {assignmentText,type Assignment} from "./Assignment";
 import { invoke } from "@forge/bridge";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -8,7 +9,7 @@ type Snapshot = { scopeKey: string; rooms: RoomView[] };
 type Destination = "Skills" | "Knowledge" | "Approval Inbox";
 type Proposal = {conclusion:string;uncertainty:string;nextAction:string};
 type Result = { ok:boolean; intent?:string; page?:Destination; refreshRequired?:boolean; unconfirmed?:boolean;
-  workflow?:{taskId:string;status:string;pending:string[];proposals?:Proposal[]} };
+  workflow?:{taskId:string;status:string;pending:string[];assignment?:Assignment;proposals?:Proposal[]} };
 
 // Forge can return a direct response or a resolver envelope.
 function body<T>(value: T | { body: T }): T {
@@ -73,7 +74,8 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
       }
       const flow=result.workflow;
       const feedback = flow ? "Task "+flow.taskId+" · "+flow.status+" · "+flow.pending.length+" pending steps"
-        : result.intent==="/help" ? "Mention an agent or group. Reply to a task with /status or /stop. For /schedule, set the delivery date and time. Available commands appear in the menu."
+          +(flow.assignment?" · "+assignmentText(flow.assignment):"")
+        : result.intent==="/help" ? "Mention an agent or group. Reply to a task with /status or /stop. For /schedule, set the delivery date and time. For a weekly task, use /assign @qa PAY-142 every Monday 10:00 KST verify report link. Available commands appear in the menu."
         : result.refreshRequired ? "Message stored. Refresh this room after the delivery time to check delivery."
         : result.intent==="/schedule" ? "Message scheduled. Access will be checked again at delivery."
         : result.unconfirmed ? "Message saved. Workflow not confirmed. Check its status before trying again." : "";

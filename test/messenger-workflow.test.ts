@@ -145,3 +145,25 @@ test("a stop committed during command creation prevents a guarded workflow write
   expect(target).toMatch(/^collaboration:/);
   expect(await store.read(grant.scope,target)).toBeNull();
 });
+
+test("A007: one weekly assignment retains its local due time and original thread across views",async()=>{
+  const {workflow,input,grant,clock}=await setup("/assign @qa PAY-142 every Monday 10 KST verify report link");
+  clock.now=Date.parse("2026-12-19T07:00:00Z");
+  const created=await workflow.apply(actor,input);
+  const dashboard=await workflow.details(actor,input);
+  expect(dashboard.taskId).toBe(created.taskId);
+  expect(dashboard.assignment).toEqual({target:"PAY-142",members:["qa"],recurrence:"weekly",
+    schedule:"Monday 10:00 KST",deadline:Date.parse("2026-12-21T01:00:00Z"),
+    completion:"verify report link",threadId:input.messageId});
+  expect((await workflow.status(actor,input)).assignment).toEqual(dashboard.assignment);
+  expect((await workflow.advance(actor,input,{type:"pause"})).pending).toHaveLength(0);
+  const resumed=await workflow.advance(actor,input,{type:"resume"});
+  expect(resumed.pending).toHaveLength(1);
+  expect(resumed.assignment).toEqual(dashboard.assignment);
+  grant.canRead=()=>false;
+  await expect(workflow.details(actor,input)).rejects.toThrow();
+});
+test("A007: invalid weekly time cannot silently become an immediate one-off",async()=>{
+  const {workflow,input}=await setup("/assign @qa PAY-142 every Monday 25:00 KST verify");
+  await expect(workflow.apply(actor,input)).rejects.toThrow();
+});

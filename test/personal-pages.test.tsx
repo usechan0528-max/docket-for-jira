@@ -48,3 +48,16 @@ test("the inbox reads only, preserving untrusted diffs as text without decision 
   expect(html).not.toMatch(/<button|<script>/);
   expect(invoke).toHaveBeenCalledExactlyOnceWith("approval.call",{action:"list"});
 });
+
+test("A007: view the same task fields through a read-only request from My Tasks",async()=>{
+  const {assignmentText,readAssignment}=await import("../ui/messenger/Assignment");
+  const assignment={target:"PAY-142",members:["qa"],recurrence:"weekly",schedule:"Monday 10:00 KST",
+    deadline:Date.parse("2026-12-21T01:00:00Z"),completion:"verify report link",threadId:"thread"};
+  invoke.mockResolvedValueOnce({ok:true,workflow:{taskId:"task",status:"running",assignment}});
+  const result=await readAssignment({roomId:"room",scopeKey:"session",messageId:"m"});
+  expect(result).toContain(assignmentText(assignment));
+  for(const value of ["task","PAY-142","qa","Monday 10:00 KST","verify report link","thread","2026-12-21"])
+    expect(result).toContain(value);
+  expect(invoke).toHaveBeenLastCalledWith("messenger.apply",expect.objectContaining({
+    action:{type:"workflow",event:"details",messageId:"m"}}));
+});

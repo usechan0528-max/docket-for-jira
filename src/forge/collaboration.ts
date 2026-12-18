@@ -129,7 +129,10 @@ function advance(previous: RecordState|null, command: Command, grant: Collaborat
 
 function receipt(record:RecordState) {
   const workflow=record.workflow;
-  return {version:record.version,status:workflow.type==='report' ? workflow.status : workflow.value.status,
+  const task=workflow.type==='delegate'?workflow.value:null;
+  const assignment=task?.weekly?{...task.weekly,members:task.members,deadline:task.deadline,
+    recurrence:task.recurrence,completion:task.completion}:undefined;
+  return {...(assignment?{assignment}:{}),version:record.version,status:workflow.type==='report' ? workflow.status : workflow.value.status,
     pending:record.intents.filter(i=>!i.claimed).map(i=>i.id)};
 }
 

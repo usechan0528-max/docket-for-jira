@@ -57,6 +57,7 @@ export interface DelegationRequest extends CollaborationContext {
   goal: string;
   completion: string;
   reportTo: string;
+  weekly?: {target:string; schedule:string; threadId:string};
   recurrence: 'once' | 'daily' | 'weekly' | 'monthly';
   sourceRefs: string[];
   needsReview?: boolean;
