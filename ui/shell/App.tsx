@@ -1,3 +1,4 @@
+import { Destinations } from "./Destinations";
 import React, { useState } from "react";
 import { AccessError, AiBadge, DetailPanel, ItemList, WorkspaceShell } from "../components/Workspace";
 import type { SurfaceState } from "../../src/surface-contract";
@@ -33,14 +34,14 @@ function CompletionCheck({ issueKey }: { issueKey: string }) {
 
 function IssueLookup({ onLookup }: Pick<Props, "onLookup">) {
   return (
-    <form onSubmit={(event) => {
+    <form className="issue-lookup" onSubmit={(event) => {
       event.preventDefault();
       const key = new FormData(event.currentTarget).get("key");
       if (typeof key === "string" && key.trim()) onLookup(key.trim().toUpperCase());
     }}>
       <label htmlFor="issue-key">Issue key</label>
       <div className="docket-fields">
-        <input id="issue-key" name="key" type="text" required autoComplete="off"
+        <input id="issue-key" name="key" placeholder="e.g. PAY-42" type="text" required autoComplete="off"
           pattern=".*\S.*" aria-describedby="issue-hint" />
         <button className="docket-primary" type="submit">Open issue check</button>
       </div>
@@ -73,14 +74,14 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
   const supportsMessenger = surface === "project" || surface === "global";
   if (page && supportsMessenger && (page !== "Coach" || surface === "global")) {
     const personal = surface === "global";
-    return <div className="docket" data-density={density}>
+    return <div className="docket" data-density={density} data-page={page}>
       <header>
         <button type="button" onClick={() => {setPage(null); onRetry();}}>
           {personal ? "Back to workspace" : "Back to project"}
         </button>
         <span className="docket-scope">{personal ? "Personal" : "Project · "+projectKey}</span>
       </header>
-      <React.Suspense fallback={<p role="status">Opening {page}…</p>}>
+      <React.Suspense key={page} fallback={<p role="status">Opening {page}…</p>}>
         {page==="Approval Inbox" ? <ApprovalInbox/> : page==="My Tasks" ? <MyTasks/> :
           page==="Waiting On" ? <WaitingOn/> : page==="Agent Activity" ? <Activity/> :
           page==="Risks" || page==="Reports" ? <ReviewItems reports={page==="Reports"}/> :
@@ -103,8 +104,8 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
   }
   if (surface === "project" && showRelease) {
     return <WorkspaceShell density={density}>
-      <button type="button" onClick={() => {setShowRelease(false); onRetry();}}>Back to project</button>
-      <span className="docket-scope">Personal · {projectKey}</span>
+      <header><button type="button" onClick={() => {setShowRelease(false); onRetry();}}>Back to project</button>
+      <span className="docket-scope">Personal · {projectKey}</span></header>
       <React.Suspense fallback={<p role="status">Opening release team…</p>}>
         <ReleaseRoom />
       </React.Suspense>
@@ -143,19 +144,17 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
           <button type="button" onClick={onSettings}>Agent Settings</button>}
       </header>
       {surface==="global" && <ExecutionControl />}
-      {supportsMessenger && <nav aria-label="Workspace sections" className="docket-tools">
-        {pages.filter(item => item === "Studio" || item === "Overview" || surface === "global").map(item =>
-          <button type="button" key={item} onClick={() => setPage(item)}>{item}</button>)}
-        {surface === "global" && <button type="button" onClick={() => setPage("My Tasks")}>My Tasks</button>}
-        {surface === "project" && <>
-          <button type="button" onClick={() => setPage("Waiting On")}>Waiting On</button>
-          <button type="button" onClick={() => setPage("Agent Activity")}>Agent Activity</button>
-          <button type="button" onClick={() => setShowRelease(true)}>Private release team</button>
-        </>}
-        <button type="button" onClick={() => setPage("Approval Inbox")}>Approval Inbox</button>
-        <button type="button" onClick={() => setShowMessenger(true)}>Open Messenger</button>
-      </nav>}
-      <div className="docket-tools">
+      {surface === "project" && (
+        <>
+          <IssueLookup onLookup={onLookup} />
+          {issueKey && <CompletionCheck issueKey={issueKey} />}
+        </>
+      )}
+      {supportsMessenger && <Destinations personal={surface === "global"} open={setPage}
+        onMessenger={() => setShowMessenger(true)} onRelease={() => setShowRelease(true)} onTasks={() => setPage("My Tasks")}
+        onWaiting={() => setPage("Waiting On")} onActivity={() => setPage("Agent Activity")}
+        onApprovals={() => setPage("Approval Inbox")} />}
+      <div className="docket-tools docket-preferences">
         <button type="button" aria-pressed={compact} onClick={() => setCompact(!compact)}>
           Compact view
         </button>
@@ -169,12 +168,6 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
         </DetailPanel>
       </div>
       {surface==="settings" && <ProjectSettings/>}
-      {surface === "project" && (
-        <>
-          <IssueLookup onLookup={onLookup} />
-          {issueKey && <CompletionCheck issueKey={issueKey} />}
-        </>
-      )}
     </WorkspaceShell>
   );
 }

@@ -3,6 +3,7 @@ import { chromium } from "playwright-core";
 import { readFile } from "node:fs/promises";
 import { resolveSurface } from "../dist/surface.js";
 
+import { buildOverview, DEFAULT_PERSONAL_WIDGET_ORDER } from "../dist/domain/overview/index.js";
 import { StudioResolverService } from "../dist/forge/studio-resolvers.js";
 const browser = await chromium.launch({ channel: "chrome" });
 try {
@@ -34,10 +35,30 @@ try {
     }
     return {body:{ok:true,data:release}};
   });
+  let projectPreferenceWrites = 0;
+  let coachAllowed = true;
   const studio = new StudioResolverService();
   await page.exposeFunction("studio", ({name,payload}) => {
+    if (name==="insights.get" && !coachAllowed) return {ok:false,requestId:payload.requestId};
+    if (name==="insights.get") return {ok:true,requestId:payload.requestId,data:{
+      consentActive:false,insights:{status:"consent_required",metrics:null,consentVersion:0},goals:[],coachingPlan:null
+    }};
     if (["studio.deployments","knowledge.list","skills.list"].includes(name))
       return {ok:true,requestId:payload.requestId,data:[]};
+    if (moduleKey==="docket-project" && name==="overview.save") {
+      projectPreferenceWrites++;
+      return {ok:false,requestId:payload.requestId};
+    }
+    if (name==="overview.get") return {ok:true,requestId:payload.requestId,data:buildOverview(
+      {hasResourceAccess:id=>id!=="HIDDEN-9"},
+      moduleKey==="docket-project" ? {scopeType:"shared",installationId:"install",projectId:"22"} :
+        {scopeType:"personal",installationId:"install",ownerAccountId:"viewer"},
+      {density:"Comfortable",widgetOrder:DEFAULT_PERSONAL_WIDGET_ORDER,hiddenWidgetIds:[]},
+      {myDayTasks:[{id:"t1",title:"Check release plan"},{id:"t2",title:"Prepare QA handoff"}],
+       aiTeams:[{name:"Release Review Team",status:"Active"}],
+       waitingOn:[{issueKey:"PAY-42"},{issueKey:"HIDDEN-9"}],
+       risks:[{issueKey:"PAY-42",severity:"High"}]}
+    )};
     if (name==="memory.list") return {ok:true,requestId:payload.requestId,data:{proposals:[],memories:[]}};
     return studio.invoke(name,{
     accountId:"viewer",cloudId:"site",installContext:"ari:cloud:jira::site/site",
@@ -100,14 +121,33 @@ try {
   const heading = name => page.getByRole("heading", { name }).waitFor();
   const fits = async () => assert.ok(await page.evaluate(() =>
     document.documentElement.scrollWidth <= window.innerWidth));
+  const responsive = async name => {
+    for (const width of [1280, 1200, 960, 768, 480, 320]) {
+      await page.setViewportSize({width,height:800});
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(overflow <= 0, `${name} overflows at ${width}px by ${overflow}px`);
+    }
+    await page.setViewportSize({width:1280,height:800});
+  };
   await open();
   await heading("Project AI Team");
+  await responsive("project");
+  await button("Overview").click();
+  await heading("Project AI Team Overview");
+  await button("Compact view").click();
+  await page.locator(".overview-layout, [role=alert]").first().waitFor();
+  assert.equal(projectPreferenceWrites,0);
+  await button("Comfortable view").waitFor();
+  await responsive("project overview");
+  await button("Back to project").click();
   await button("Waiting On").click();
   await page.getByText("Review package",{exact:true}).waitFor();
+  await responsive("waiting");
   await button("Back to project").click();
   await button("Private release team").click();
   await button("Create team").click();
   await page.getByLabel("Release issue key").fill("PAY-42");
+  await responsive("release");
   await button("Start review").click();
   await page.getByText(/Waiting for model access/).waitFor();
   await page.getByLabel("Private team message").fill("Review this release");
@@ -147,6 +187,17 @@ try {
   await button("Open issue check").click();
   await heading("Completion Check");
   await page.getByText("0/1 fulfilled",{exact:true}).waitFor();
+  await page.getByText("Docket assessment",{exact:true}).waitFor();
+  const contrast = await page.locator(".check-summary strong").first().evaluate(node => {
+    const luminance = rgb => rgb.match(/[0-9.]+/g).slice(0,3).reduce((sum,n,i)=>{
+      const c=Number(n)/255;
+      return sum + [0.2126,0.7152,0.0722][i]*(c<=0.04045 ? c/12.92 : ((c+0.055)/1.055)**2.4);
+    },0);
+    const a=luminance(getComputedStyle(node).color);
+    const b=luminance(getComputedStyle(node.closest(".check-summary")).backgroundColor);
+    return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+  });
+  assert.ok(contrast >= 4.5, `Issue summary contrast: ${contrast}`);
   const fallback = await page.getByRole("region").innerText();
   await fits();
   // A revalidated context cannot inherit an open issue from the previous context.
@@ -168,10 +219,53 @@ try {
   moduleKey = "docket-global";
   await open();
   await heading("My Workspace");
+  await responsive("workspace");
+  await button("Overview").click();
+  await heading("My Workspace Overview");
+  await responsive("overview");
+  await page.getByText("2 today · 1 waiting").waitFor();
+  assert.doesNotMatch(await page.locator("body").innerText(), /HIDDEN-9/);
+  assert.equal(await page.getByText(/myDayCount/).count(),0);
+  assert.equal(await button("Move up").count(),0);
+  await button("Customize").click();
+  await button("Move up").first().waitFor();
+  await button("Done customizing").click();
+  await page.getByRole("button",{name:"My Tasks",exact:true}).click();
+  await heading("My Tasks");
+  await button("Back to workspace").click();
+  await button("Coach").click();
+  await button("Opt in to Work Insights").waitFor();
+  await responsive("coach");
+  await button("Back to workspace").click();
+  coachAllowed = false;
+  await button("Coach").click();
+  await page.getByRole("alert").waitFor();
+  assert.equal(await button("Opt in to Work Insights").count(),0);
+  await button("Back to workspace").click();
+  await button("Approval Inbox").click();
+  await heading("Approval Inbox");
+  await responsive("approvals");
+  await button("Back to workspace").click();
   await button("My Tasks").click();
   await page.getByText("Check release plan",{exact:true}).first().waitFor();
+  await responsive("tasks");
+  await page.getByLabel("Filter tasks").selectOption("done");
+  await page.getByText("No tasks match this filter.").waitFor();
+  await page.getByLabel("Filter tasks").selectOption("all");
   await button("Back to workspace").click();
   await button("Studio").click();
+  const search = page.getByRole("searchbox");
+  await search.fill("zzz-no-template");
+  await page.getByText("No matching templates.").waitFor();
+  await search.clear();
+  await responsive("studio");
+  await page.setViewportSize({width:1200,height:800});
+  const columns = () => page.locator(".studio-grid").evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+  assert.equal(await columns(),3);
+  await page.setViewportSize({width:960,height:800});
+  assert.equal(await columns(),2);
+  await page.setViewportSize({width:480,height:800});
+  assert.equal(await columns(),1);
   await page.locator("#studio-name").fill("Release coordinator");
   await button("Save draft").click();
   await page.getByText(/Saved draft "Release coordinator"/).waitFor();
@@ -180,6 +274,8 @@ try {
   await button("Back to workspace").click();
   await button("Knowledge").click();
   await button("Preview memory").waitFor();
+  await responsive("knowledge");
+  assert.equal(await page.locator(".km-grid").evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length),2);
   await button("Back to workspace").click();
   await heading("My Workspace");
   rooms = { scopeKey: "current", rooms: [{
@@ -201,9 +297,17 @@ try {
   await page.getByRole("listitem").filter({hasText:"/task Check release"}).getByRole("button",{name:"View thread"}).click();
   await button("Check status").click();
   await page.getByText(/T1.*paused/).waitFor();
+  await responsive("messenger");
+  await button("Close").focus();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.evaluate(()=>document.activeElement?.textContent),"View thread");
   await draft.fill("/skill");
   await button("Send").click();
   await button("Save draft").waitFor();
+  await search.fill("zzz-no-skill");
+  await page.getByText(/No matching skills/).waitFor();
+  await search.clear();
+  await responsive("skills");
   await button("Back to workspace").click();
   await button("Open Messenger").click();
   await heading("My room");

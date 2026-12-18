@@ -37,8 +37,12 @@ export function SkillsView({
   const [skillName, setSkillName] = useState<string>("Weekly Release Check");
   const [skillKind, setSkillKind] = useState<"Instruction" | "Action" | "Workflow">("Workflow");
 
-  const filtered =
-    categoryFilter === "ALL" ? skills : skills.filter((s) => s.categoryCode === categoryFilter);
+  const [query, setQuery] = useState("");
+  const term = query.trim().toLowerCase();
+  const filtered = skills.filter(s =>
+    (categoryFilter === "ALL" || s.categoryCode === categoryFilter) &&
+    [s.name, s.description, s.kind, s.categoryCode].some(field => field.toLowerCase().includes(term))
+  );
 
   return (
     <WorkspaceShell density={density}>
@@ -82,6 +86,9 @@ export function SkillsView({
                 ))}
               </select>
             </div>
+            <input type="search" aria-label="Search skills" placeholder="Search skills by name or purpose"
+              value={query} onChange={e => setQuery(e.currentTarget.value)} />
+            <p className="skills-muted" role="status">{filtered.length ? `${filtered.length} of ${skills.length} skills` : "No matching skills. Try another keyword or category."}</p>
             <ItemList label="Base skills">
               {filtered.map((skill) => (
                 <li key={skill.id} className="skills-row">

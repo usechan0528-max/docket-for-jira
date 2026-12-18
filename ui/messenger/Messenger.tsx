@@ -112,6 +112,12 @@ function Conversation({ room, onAction }: { room: RoomView; onAction: Props["onA
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const messages = visibleMessages(room, level, search);
+  const opener = React.useRef<HTMLButtonElement | null>(null);
+  const thread = React.useRef<HTMLElement>(null);
+  const closeThread = () => {
+    select("");
+    opener.current?.focus();
+  };
   const current = messages.find(message => message.id === selected);
   const recipient = room.forwardTargets?.find(target => target.id === targetId);
   const message = composeMessage(room, draft);
@@ -152,7 +158,12 @@ function Conversation({ room, onAction }: { room: RoomView; onAction: Props["onA
             <li key={m.id}>
               <AuthorMessage message={m} />
               <button type="button" aria-pressed={m.id === current?.id}
-                onClick={() => { select(m.id); setTarget(""); }}>View thread</button>
+                onClick={event => {
+                  opener.current = event.currentTarget;
+                  select(m.id);
+                  setTarget("");
+                  requestAnimationFrame(() => thread.current?.focus());
+                }}>View thread</button>
             </li>
           ))}
         </ol>
@@ -201,9 +212,12 @@ function Conversation({ room, onAction }: { room: RoomView; onAction: Props["onA
           </form>
         ) : <p>Read only</p>}
       </section>
-      <aside aria-label="Thread">
+      <aside aria-label="Thread" tabIndex={-1} ref={thread} data-open={!!current}
+        onKeyDown={event => {
+          if (event.key === "Escape" && current && !event.currentTarget.querySelector("dialog[open]")) closeThread();
+        }}>
         <header><h2>Thread</h2>
-          {current && <button type="button" onClick={() => select("")}>Close</button>}
+          {current && <button type="button" onClick={closeThread}>Close</button>}
         </header>
         {!current ? <p>Select a message to see replies and evidence.</p> : (
           <>

@@ -97,3 +97,16 @@
     padding-inline-start: var(--inset);
   }
 }
+
+.messenger-grid input[type=search] { flex: 1 1 12rem; }
+.messenger-grid ol { max-height: 48vh; overflow-y: auto; padding-inline: var(--gap); }
+.messenger-grid ol li:has([aria-pressed=true]) { background: var(--selected); }
+.messenger-grid ol li { padding-inline: var(--gap); }
+@container (max-width: 1199px) {
+  .messenger-grid aside[data-open=false] { display: none; }
+}
+@container (max-width: 959px) {
+  .messenger-grid { grid-template-columns: minmax(0,1fr); }
+  .messenger-grid aside { grid-column: 1; }
+  .messenger-grid nav { display: flex; align-items: center; flex-wrap: wrap; max-height: 10rem; overflow-y: auto; }
+}

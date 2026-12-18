@@ -37,10 +37,10 @@ export function ReleasePanel({ data, busy, onSubmit }: {
   const [text, setText] = useState("");
   const saved = team.teamId !== null;
   return (
-    <div style={{ display: "grid", gap: "var(--gap)" }} aria-busy={busy}>
+    <div className="release-room" aria-busy={busy}>
       <header><h2>Release Review Team</h2><span className="docket-scope">Private</span></header>
       <p><AiBadge /> PM leads your team with a QA Engineer. Only you can see this chat in this project.</p>
-      <p>Model review is unavailable. Messages do not start a review or change Jira.</p>
+      <p className="empty-copy">{saved ? "Use Start review to request an issue review." : "Model review is unavailable until you create a team."} Messages do not start a review or change Jira.</p>
       <form onSubmit={event => {
         event.preventDefault();
         if (!busy && name.trim()) onSubmit({
@@ -59,7 +59,7 @@ export function ReleasePanel({ data, busy, onSubmit }: {
             <option value="detailed">Detailed</option>
           </select>
         </label>
-        <button type="submit" disabled={busy || !name.trim() ||
+        <button className={saved ? undefined : "docket-primary"} type="submit" disabled={busy || !name.trim() ||
           (saved && name.trim() === team.name && format === team.reportFormat)}>
           {saved ? "Save changes" : "Create team"}
         </button>
@@ -160,7 +160,7 @@ function ReviewRequest() {
     <div className="docket-fields">
       <label>Release issue key <input required disabled={busy} value={key} placeholder="PAY-42"
         onChange={e=>{setKey(e.target.value);setData(undefined);setFailed(false);}}/></label>
-      <button type="submit" disabled={busy || !key.trim() || !!data}>Start review</button>
+      <button className="docket-primary" type="submit" disabled={busy || !key.trim() || !!data}>Start review</button>
       {data && <button type="button" onClick={()=>void load(data.task.taskId)}>Refresh review</button>}
     </div>
     {data && <p role="status">{data.task.issueKey} · {data.phase==="waiting"?"Waiting for model access":data.phase ?? data.task.state}</p>}

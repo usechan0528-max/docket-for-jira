@@ -87,7 +87,7 @@ export function TaskList({tasks,teams,onSave}:{
   tasks:Task[];teams:Team[];onSave:(input:Mutation)=>void
 }) {
   if(!tasks.length) return <StatusNote title="No personal tasks yet">Add your first task above.</StatusNote>;
-  return <ul style={listStyle}>{tasks.map(item=>{
+  return <ul className="task-list" style={listStyle}>{tasks.map(item=>{
     const {id:taskId,version:expectedVersion}=item;
     const command=(type:string,fields:Record<string,unknown>={})=>
       onSave({action:"command",taskId,expectedVersion,command:{type,...fields}});
@@ -131,6 +131,8 @@ export function TaskList({tasks,teams,onSave}:{
 
 export function MyTasks() {
   const {data,refresh,notice}=usePage(loadPersonal);
+  const [filter,setFilter] = useState("all");
+  const visible = data?.tasks.filter(task => filter === "all" || task.status === filter) ?? [];
   return <>
     <header><h2>My Tasks</h2><button type="button" onClick={()=>void refresh()}>Refresh tasks</button></header>
     {notice}
@@ -143,7 +145,16 @@ export function MyTasks() {
         <input aria-label="New task" placeholder="Add a personal task" name="text" required maxLength={255}/>
         <button className="docket-primary" type="submit">Quick add</button>
       </form>
-      <TaskList {...data} onSave={refresh}/>
+      <div className="docket-fields">
+        <label htmlFor="task-status">Filter tasks</label>
+        <select id="task-status" value={filter} onChange={event=>setFilter(event.currentTarget.value)}>
+          <option value="all">All tasks</option><option value="open">Open</option><option value="done">Done</option>
+        </select>
+        <span className="docket-scope" role="status">{visible.length} of {data.tasks.length}</span>
+      </div>
+      {!visible.length && filter !== "all"
+        ? <p role="status">No tasks match this filter.</p>
+        : <TaskList tasks={visible} teams={data.teams} onSave={refresh}/>}
     </>}
   </>;
 }

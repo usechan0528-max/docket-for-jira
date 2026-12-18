@@ -50,6 +50,10 @@ export function StudioView({
   const [name, setName] = useState<string>(roles[0]?.displayName ?? "PM");
   const [goal, setGoal] = useState<string>(roles[0]?.defaultGoal ?? "");
   const [instructions, setInstructions] = useState<string>(roles[0]?.defaultInstructions ?? "");
+  const [search, setSearch] = useState("");
+  const term = search.trim().toLowerCase();
+  const matches = roles.filter(r => [r.displayName, r.expectedOutput].some(v => v.toLowerCase().includes(term)));
+  const teams = teamTemplates.filter(t => [t.name, t.description].some(v => v.toLowerCase().includes(term)));
   const [samplePrompt, setSamplePrompt] = useState<string>("Are we ready to release PAY-142?");
 
   return (
@@ -71,22 +75,25 @@ export function StudioView({
         </header>
 
         <nav className="studio-tabs" aria-label="Studio sections">
-          <button type="button" aria-pressed={tab === "agents"} onClick={() => setTab("agents")}>
+          <button type="button" aria-pressed={tab === "agents"} onClick={() => { setTab("agents"); setSearch(""); }}>
             Agents ({roles.length})
           </button>
-          <button type="button" aria-pressed={tab === "teams"} onClick={() => setTab("teams")}>
+          <button type="button" aria-pressed={tab === "teams"} onClick={() => { setTab("teams"); setSearch(""); }}>
             Teams ({teamTemplates.length})
           </button>
         </nav>
 
         <div className="studio-grid">
           <section className="studio-panel" aria-label={tab === "agents" ? "Role templates" : "Team templates"}>
+            <input aria-label="Search templates" placeholder="Search templates" type="search"
+              value={search} onChange={e => setSearch(e.currentTarget.value)} />
+            {!(tab === "agents" ? matches : teams).length && <p role="status">No matching templates.</p>}
             {tab === "agents" ? (
               <>
                 <h3>Base Roles &amp; Custom</h3>
                 <ItemList label="Agent role templates">
-                  {roles.map((role) => (
-                    <li key={role.id} className="studio-item">
+                  {matches.map((role) => (
+                    <li key={role.id} data-selected={selectedRoleId === role.id} className="studio-item">
                       <div className="studio-item-head">
                         <AiBadge />
                         <strong>{role.displayName}</strong>
@@ -112,8 +119,8 @@ export function StudioView({
               <>
                 <h3>Team Templates</h3>
                 <ItemList label="Team templates">
-                  {teamTemplates.map((tpl) => (
-                    <li key={tpl.id} className="studio-item">
+                  {teams.map((tpl) => (
+                    <li key={tpl.id} data-selected={selectedTemplateId === tpl.id} className="studio-item">
                       <div className="studio-item-head">
                         <strong>{tpl.name}</strong>
                         <span className="studio-meta">{tpl.members.length} AI</span>

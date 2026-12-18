@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
-import type { OverviewViewModel } from "../../src/domain/overview/index";
-import { AccessError, StatusNote, type Density } from "../components/Workspace";
+import { DEFAULT_PERSONAL_WIDGET_ORDER, type OverviewViewModel } from "../../src/domain/overview/index";
+import { AccessError, StatusNote } from "../components/Workspace";
 import { OverviewView } from "./OverviewView";
 import type { TrackCBridgeClient } from "../studio/trackCClient";
 
@@ -37,6 +37,19 @@ export function ConnectedOverview({
     if (!initialOverview) void refresh();
   }, [scope]);
 
+  async function save(patch: Parameters<TrackCBridgeClient["saveOverviewPreferences"]>[0], message: string) {
+    setStatus("loading");
+    try {
+      await client.saveOverviewPreferences(patch);
+      setNotice(message);
+      await refresh();
+    } catch {
+      setOverview(null);
+      setNotice("");
+      setStatus("error");
+    }
+  }
+
   if (status === "error") return <AccessError onRetry={() => void refresh()} />;
   if (status === "loading" || !overview) return <p role="status">Loading Overview…</p>;
 
@@ -53,22 +66,21 @@ export function ConnectedOverview({
           const nextOrder = [...currentIds];
           const [moved] = nextOrder.splice(idx, 1);
           nextOrder.splice(targetIdx, 0, moved!);
-          await client.saveOverviewPreferences({ widgetOrder: nextOrder });
-          setNotice("Saved widget order for your account.");
-          await refresh();
+          await save({widgetOrder: nextOrder}, "Saved widget order for your account.");
         }}
-        onToggleWidget={async (widgetId) => {
-          const hidden = [widgetId];
-          await client.saveOverviewPreferences({ hiddenWidgetIds: hidden });
-          setNotice(`Hidden "${widgetId}" widget for your account.`);
-          await refresh();
+        onToggleWidget={async widgetId => {
+          const visible = new Set(overview.widgets.map(w => w.id).filter(id => id !== widgetId));
+          const hiddenWidgetIds = DEFAULT_PERSONAL_WIDGET_ORDER.filter(id => !visible.has(id));
+          await save({hiddenWidgetIds}, "Widget hidden. Use Customize to show all widgets.");
         }}
-        onChangeDensity={async (nextDensity: Density) => {
-          await client.saveOverviewPreferences({
-            density: nextDensity === "compact" ? "Compact" : "Comfortable"
-          });
-          setNotice(`Density updated to ${nextDensity}.`);
-          await refresh();
+        onRestoreWidgets={() => save({hiddenWidgetIds: []}, "All widgets are visible.")}
+        onChangeDensity={nextDensity => {
+          const density = nextDensity === "compact" ? "Compact" : "Comfortable";
+          if (scope === "shared") {
+            setOverview({ ...overview, density });
+            return;
+          }
+          return save({density}, `Density updated to ${nextDensity}.`);
         }}
         onNavigate={onNavigate}
       />

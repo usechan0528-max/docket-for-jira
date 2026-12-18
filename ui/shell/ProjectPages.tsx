@@ -50,19 +50,26 @@ function useProject<T>(schema:z.ZodType<T>,action:string,key?:string,tab?:string
 function Requests({rows}:{rows:z.infer<typeof request>[]}) {
   return <ul className="docket-list">{rows.map(r=><li key={r.id}>
     <strong>{r.deliverable}</strong>
-    <p>{r.kind} · {r.state.replaceAll("_"," ")} · {r.replyLinked?"Reply linked":"No linked reply"}</p>
+    <div className="request-meta">
+      <span className="docket-scope">{r.state.replaceAll("_"," ")}</span>
+      <span>{r.kind}</span><span>{r.replyLinked?"Reply linked":"No linked reply"}</span>
+    </div>
     <p>Responders · {r.responderIds.join(", ") || "Unconfirmed"}</p>
-    {r.evidence?.map((e,i)=><blockquote key={i}>{e.quote}</blockquote>)}
+    {!!r.evidence?.length && <details><summary>Evidence ({r.evidence.length})</summary>
+      {r.evidence.map((e,i)=><blockquote key={i}>{e.quote}</blockquote>)}
+    </details>}
   </li>)}</ul>;
 }
 
 export function IssueResult({issueKey}:{issueKey:string}) {
   const {data,busy,run,feedback}=useProject(check,"completionCheck",issueKey);
   return <>{feedback}
-    {data?.jiraStatus && <p>Jira status · {data.jiraStatus.name}</p>}
-    {data?.label && <strong>{data.label}</strong>}
+    {data && <div className="check-summary">
+      {data.jiraStatus && <div><span>Jira status</span><strong>{data.jiraStatus.name}</strong></div>}
+      {data.label && <div><span>Docket assessment</span><strong>{data.label}</strong></div>}
+    </div>}
     {data?.sections?<Requests rows={Object.values(data.sections).flat()}/>:data && <p>{data.phase ?? "No current assessment"}</p>}
-    <button disabled={busy} onClick={()=>void run({action:"analysis.analyzeNow",issueKey})}>Analyze now</button>
+    <button className="docket-primary" disabled={busy} onClick={()=>void run({action:"analysis.analyzeNow",issueKey})}>Analyze now</button>
   </>;
 }
 
@@ -94,7 +101,7 @@ export function WaitingOn() {
   const {data,busy,run,feedback}=useProject(waiting,"waitingOn",undefined,tab);
   const rows=data?.flatMap(group=>group.requests);
   return <><h2>Waiting On</h2><div className="docket-tools">
-    {["others","me","team"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>select(t)}>{t==="others"?"Others":t==="me"?"Me":"Team"}</button>)}
+    {["others","me","team"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>select(t)}>{t==="others"?"Waiting on others":t==="me"?"Needs my reply":"Team requests"}</button>)}
     <button disabled={busy} onClick={()=>void run()}>Refresh requests</button></div>
     {feedback}{rows && (rows.length?<Requests rows={rows}/>:<StatusNote title="No visible requests">Check another tab or refresh after analysis.</StatusNote>)}</>;
 }
@@ -102,7 +109,7 @@ export function Activity() {
   const {data,busy,run,feedback}=useProject(activity,"activity");
   return <><h2>Agent Activity</h2>{feedback}
     {data?.items.length===0 && <p>No visible activity.</p>}
-    <ul>{data?.items.map((event,i)=><li key={i}>{event.change} · {event.requestId} {event.at}</li>)}</ul>
+    <ul className="docket-list">{data?.items.map((event,i)=><li key={i}>{event.change} · {event.requestId} {event.at}</li>)}</ul>
     <button disabled={busy} onClick={()=>void run()}>Refresh activity</button></>;
 }
 

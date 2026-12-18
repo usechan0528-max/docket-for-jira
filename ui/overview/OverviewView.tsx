@@ -2,7 +2,6 @@ import React from "react";
 import {
   AiBadge,
   ItemList,
-  StatusNote,
   WorkspaceShell,
   type Density
 } from "../components/Workspace";
@@ -12,6 +11,7 @@ import "./overview.css";
 export interface OverviewViewProps {
   readonly overview: OverviewViewModel;
   readonly onMoveWidget: (widgetId: string, direction: "up" | "down") => void;
+  readonly onRestoreWidgets?: () => void;
   readonly onToggleWidget: (widgetId: string) => void;
   readonly onChangeDensity: (density: Density) => void;
   readonly onNavigate: (route: string) => void;
@@ -22,22 +22,35 @@ function renderWidgetSummary(item: unknown): string {
     return String(item);
   }
   const rec = item as Record<string, unknown>;
-  const primary = rec["id"] ?? rec["issueKey"] ?? rec["name"] ?? rec["title"] ?? rec["reportId"] ?? "";
-  const secondary = rec["title"] ?? rec["status"] ?? rec["change"] ?? rec["severity"] ?? "";
-  if (primary && secondary && primary !== secondary) {
-    return `${String(primary)} — ${String(secondary)}`;
-  }
-  return String(primary || secondary || JSON.stringify(item));
+  if (typeof rec.myDayCount === "number" && typeof rec.waitingCount === "number")
+    return `${rec.myDayCount} today · ${rec.waitingCount} waiting`;
+  if (typeof rec.totalAccessible === "number" && typeof rec.analyzedCount === "number" && typeof rec.staleCount === "number")
+    return `${rec.analyzedCount} of ${rec.totalAccessible} analyzed · ${rec.staleCount} stale`;
+  const text = [rec.issueKey, rec.title, rec.name, rec.status, rec.change, rec.severity]
+    .filter((value): value is string => typeof value === "string" && !!value.trim());
+  return text.join(" · ") || "Details unavailable";
 }
+
+const empty: Record<string, string> = {
+  my_day: "Add a task in My Tasks to plan your day.",
+  ai_teams: "Open Studio to configure a team.",
+  waiting_on: "No open requests to show.",
+  approval_inbox: "No decisions waiting for you.",
+  top_risks: "No risks to show.",
+  reports: "No reports to show.",
+  agent_activity: "No recent activity to show."
+};
 
 export function OverviewView({
   overview,
   onMoveWidget,
   onToggleWidget,
+  onRestoreWidgets,
   onChangeDensity,
   onNavigate
 }: OverviewViewProps) {
   const density: Density = overview.density === "Compact" ? "compact" : "comfortable";
+  const [editing, setEditing] = React.useState(false);
   const isPersonal = overview.viewKind === "personal_workspace";
 
   return (
@@ -53,6 +66,10 @@ export function OverviewView({
             </span>
           </div>
           <div className="overview-actions">
+            {editing && onRestoreWidgets && <button onClick={onRestoreWidgets}>Show all widgets</button>}
+            {isPersonal && <button aria-pressed={editing} onClick={() => setEditing(!editing)}>
+              {editing ? "Done customizing" : "Customize"}
+            </button>}
             <button
               type="button"
               aria-pressed={density === "compact"}
@@ -65,6 +82,7 @@ export function OverviewView({
 
         <nav className="overview-nav" aria-label="Workspace navigation">
           {overview.navigationLinks.map((link) => (
+            link.id === "overview" ? <span key={link.id} aria-current="page">{link.label}</span> :
             <button key={link.id} type="button" onClick={() => onNavigate(link.route)}>
               {link.label}
             </button>
@@ -81,7 +99,7 @@ export function OverviewView({
                   <span className="docket-scope">{widget.count}</span>
                 </div>
                 {isPersonal && (
-                  <div className="overview-actions" role="group" aria-label={`Arrange ${widget.title}`}>
+                  <div hidden={!editing} className="overview-actions" role="group" aria-label={`Arrange ${widget.title}`}>
                     <button
                       type="button"
                       disabled={index === 0}
@@ -104,9 +122,7 @@ export function OverviewView({
               </header>
 
               {widget.items.length === 0 ? (
-                <StatusNote title="No accessible items">
-                  Items appear here only when you have current access.
-                </StatusNote>
+                <p className="empty-copy">{empty[widget.id] ?? "No items to show."}</p>
               ) : (
                 <ItemList label={`${widget.title} items`}>
                   {widget.items.map((item, idx) => (
@@ -118,16 +134,16 @@ export function OverviewView({
           ))}
         </div>
 
-        <section className="overview-commands" aria-label="Slash command shortcuts">
-          <h3>Commands ({overview.commands.length})</h3>
+        <details className="overview-commands" aria-label="Slash command shortcuts">
+          <summary>Commands ({overview.commands.length})</summary>
           <div className="overview-actions">
             {overview.commands.map((cmd) => (
               <span key={cmd.command} className="docket-scope" title={cmd.description}>
-                {cmd.command}
+                {cmd.command} · {cmd.description}
               </span>
             ))}
           </div>
-        </section>
+        </details>
       </section>
     </WorkspaceShell>
   );

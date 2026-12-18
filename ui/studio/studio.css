@@ -70,7 +70,17 @@
   gap: var(--ds-space-075, 6px);
 }
 
-@container (max-width: 959px) {
+@container (960px <= width < 1200px) {
+  .studio-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .studio-panel:last-child { grid-column: 2; }
+  .studio-panel:first-child { grid-row: span 2; }
+}
+@container (768px <= width < 960px) {
+  .studio-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .studio-panel:first-child { grid-column: 1 / -1; }
+  .studio-panel:first-child .docket-list { max-height: 12rem; }
+}
+@container (max-width: 767px) {
   .studio-grid {
     grid-template-columns: minmax(0, 1fr);
   }

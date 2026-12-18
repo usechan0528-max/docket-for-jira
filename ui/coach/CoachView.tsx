@@ -64,9 +64,13 @@ export function CoachView({
           )}
         </header>
 
-        {!consentActive || insights.status !== "ok" || !insights.metrics ? (
+        {!consentActive ? (
           <StatusNote title="Consent required">
             Personal work analysis runs only after your explicit consent. Docket never ranks or scores team members.
+          </StatusNote>
+        ) : insights.status !== "ok" || !insights.metrics ? (
+          <StatusNote title="No comparison available">
+            Work Insights is enabled. A comparison needs accessible work from the selected periods.
           </StatusNote>
         ) : (
           <div className="coach-grid">
