@@ -9,15 +9,27 @@
 3. `manifest.yml`의 `app.id`가 자리표시자이고 팀 앱이 없을 때만 등록 담당자가 [register](https://developer.atlassian.com/platform/forge/cli-reference/register/)를 한 번 실행한다. `npm run forge -- register "Docket for Jira"` 이후 발급된 ID를 대조한다. 기존 앱이면 팀의 등록 ID와 기여자 권한을 확인하고 재등록하지 않는다.
 4. 승인된 개발 사이트 호스트로 예시를 바꾸고 아래 순서로 [배포](https://developer.atlassian.com/platform/forge/cli-reference/deploy/)와 [설치](https://developer.atlassian.com/platform/forge/cli-reference/install/)를 진행한다. 권한 요청을 검토하고 예상 밖 쓰기 권한이 있으면 중단한다.
 
-```sh
-npm run forge -- lint
-npm run forge -- deploy -e development
-npm run forge -- install -e development -p Jira -s example.atlassian.net
+Forge 번들러가 NodeNext의 명시적 `.js` 경로를 찾도록 빌드된 서버와 UI를 임시 디렉터리에 모아 배포한다. 아래 PowerShell 예시는 최초 설치용이다. 기존 설치는 배포 후 `forge install list -e development`에서 업그레이드 필요 여부를 확인한다.
+
+```powershell
+npm.cmd run check
+if ($LASTEXITCODE) { throw 'Build or checks failed' }
+$forge = (Resolve-Path 'node_modules/.bin/forge.cmd').Path
+$bundle = node scripts/forge-package.mjs
+if ($LASTEXITCODE -or !$bundle) { throw 'Packaging failed' }
+Push-Location -LiteralPath $bundle -ErrorAction Stop
+try {
+    & $forge deploy -e development --non-interactive
+    if ($LASTEXITCODE) { throw 'Deployment failed' }
+    & $forge install -e development -p Jira -s example.atlassian.net
+} finally {
+    Pop-Location
+}
 ```
 
 ## 스토리지와 실행 점검
 
-- 현재 매니페스트에는 `read:jira-work`와 `storage:app`이 있다. 백그라운드 사용자 조회를 위해 [Forge 권한 명세](https://developer.atlassian.com/platform/forge/manifest-reference/permissions/)에 따라 read:jira-work에만 allowImpersonation을 설정했다. Jira 쓰기 권한은 요청하지 않는다. 시간별 `migration-hourly`가 `docket_state` 테이블을 생성한 뒤 저장을 확인한다. 재실행 시 기존 데이터가 유지되어야 한다.
+- 현재 매니페스트에는 `read:jira-work`와 `storage:app`이 있다. 백그라운드 사용자 조회를 위해 [Forge 권한 명세](https://developer.atlassian.com/platform/forge/manifest-reference/permissions/)에 따라 read:jira-work에만 allowImpersonation을 설정했다. Jira 쓰기 권한은 요청하지 않는다. 시간별 `migration-hourly` 실행 전에 읽기에서 `SQL_EXECUTION_ERROR`가 발생하면 `CREATE TABLE IF NOT EXISTS`를 실행하고 한 번만 다시 읽는다. 재실행 시 기존 데이터가 유지되어야 한다.
 - 프로젝트의 Private release team에서 개인 팀을 만든다. 재접속 및 다른 사용자로 조회했을 때 소유자만 대화를 볼 수 있어야 한다. 전역 Studio에서 개인 정의를 저장·게시한 뒤 다른 사용자 및 프로젝트 목록과 분리되는지 확인한다.
 - `docket-runs`에 같은 호출을 두 번 전달해 중복 실행이 없는지 확인한다. 현재 소비자는 오프라인 권한을 제공받지 못하면 `waiting-input`으로 보류한다. 재개 시에는 권한·승인·입력 버전·정지 세대와 예산을 다시 확인한다.
 
@@ -41,3 +53,12 @@ npm run forge -- install -e development -p Jira -s example.atlassian.net
 | 이슈 패널 | 현재 이슈 문맥만 표시하고 패널 버튼이 없는 읽기 전용 계정은 프로젝트 상세에서 접근권을 재검사한다 | 미실시 |
 | 권한 회수·미설정 | 새로 조회하면 이전 이슈·분석·집계가 남지 않는다 | 미실시 |
 | 모델 사전 점검 | 구성 여부와 한도 근거를 남기고 추론 호출은 0건이다 | 미실시 |
+
+## 2026-12-19 개발 사이트 검증 기록
+
+개발 전용 사이트 한 곳에서 `9ccf865`에 해당하는 Forge development 2.3.0을 확인했다. 위 표는 최초 기준이며 아래는 이번 시험 범위다.
+
+- 일반 계정으로 전역 Overview와 My Tasks, Studio, Skills, Knowledge, Coach, Approval Inbox, Messenger, Waiting On을 확인했다. Skills에서 release 검색은 57개 중 2개였다. Compact view 저장 후 재진입 시 유지됐고 원래 보기로 복원했다.
+- DEMO의 임시 Administrators 역할로 두 경로에서 Agent Settings를 확인했다. 역할 제거 후 사용자·그룹 목록이 다시 비었고 새로고침 시 설정 접근이 차단됐다.
+- 프로젝트에서 합성 이슈 DEMO-1 조회 시 Jira 상태는 미해결, Docket은 No current assessment였다. Analyze now는 Project analysis is off. 안내를 표시했다. Jira 이슈 자체의 앱 메뉴에는 설치 링크만 보여 직접 패널은 미검증이다.
+- 유료 추론, 실제 Jira 쓰기 기능, 다른 계정 간 격리 검증은 수행하지 않았다. 로컬 `npm run test:integration`의 가짜 서비스 시험과 실사이트 결과를 구분한다.
