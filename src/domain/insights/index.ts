@@ -67,6 +67,14 @@ export interface AiAssistanceMetrics {
 }
 
 export interface InsightsResult {
+  readonly provenance?: {
+    readonly source: "My Tasks";
+    readonly filter: "Created date";
+    readonly timeZone: "UTC";
+    readonly current: InsightsPeriod;
+    readonly previous: InsightsPeriod;
+    readonly updatedAtMs: number;
+  };
   readonly status: "ok" | "consent_required" | "not_available";
   readonly consentVersion: number;
   readonly metrics: {
@@ -239,7 +247,7 @@ export function computeInsights(
   consent: InsightsConsentContext,
   period: InsightsPeriod,
   samples: readonly WorkSampleItem[],
-  options?: { readonly minAiComparisonSamples?: number }
+  options?: { readonly minAiComparisonSamples?: number; readonly updatedAtMs?: number }
 ): InsightsResult {
   if (consent.viewerAccountId !== consent.ownerAccountId) {
     return { status: "not_available", consentVersion: consent.consentVersion, metrics: null };
@@ -279,6 +287,14 @@ export function computeInsights(
 
   return {
     status: "ok",
+    provenance: {
+      source: "My Tasks",
+      filter: "Created date",
+      timeZone: "UTC",
+      current: { startMs: period.startMs, endMs: period.endMs },
+      previous: previousPeriodWindow,
+      updatedAtMs: options?.updatedAtMs ?? Date.now()
+    },
     consentVersion: consent.consentVersion,
     metrics: {
       currentPeriod,

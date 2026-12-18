@@ -18,6 +18,11 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
   name:string,fields:Record<string,unknown>,browse:(id:string)=>Promise<boolean>) {
   const {deployments,skills,knowledgeMemory:km,workspaceData:work}=host;
   switch(name) {
+    case "studio.requests.search": {
+      if(scope.scopeType!=="personal") deny();
+      const a=z.strictObject({deploymentId:id,query:z.string().trim().max(255)}).parse(fields);
+      return host.searchTeamRequests(actor,a.deploymentId,a.query);
+    }
     case "studio.deployments":
       empty.parse(fields);
       return (await deployments.listDeployments(actor,scope)).map(r=>r.deployment);

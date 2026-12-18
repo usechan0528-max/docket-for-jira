@@ -529,6 +529,7 @@ export class StudioWorkspaceDataStore {
       jiraWaitMetricsByTaskId: options.jiraWaitMetricsByTaskId
     });
 
+    const cachedAt = this.nowIso();
     const computed = computeInsights(
       {
         ownerAccountId: normalized.ownerAccountId,
@@ -538,10 +539,9 @@ export class StudioWorkspaceDataStore {
       },
       period,
       samples,
-      { minAiComparisonSamples: options.minAiComparisonSamples }
+      { minAiComparisonSamples: options.minAiComparisonSamples, updatedAtMs: Date.parse(cachedAt) }
     );
 
-    const cachedAt = this.nowIso();
     return this.transition<StoredInsightsConsentState, InsightsResult>(
       normalized.storageScope,
       RESOURCE_INSIGHTS_CONSENT,
