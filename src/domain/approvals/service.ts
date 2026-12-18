@@ -169,6 +169,10 @@ export function approvalHandlers(ports: ApprovalPorts) {
           r.requirements.some(req => awaiting(r, req).includes(caller.accountId)))) continue;
       // Access is re-checked per item before counting.
       if (!(await canView(caller.accountId, r))) continue;
+      // A target that changed after the request can no longer be approved (decide() lapses it as
+      // superseded), so it is not awaiting anyone's decision. Reading never writes that lapse.
+      if (p.filter === "awaiting_me" &&
+          (await ports.targets.currentVersion(plainTarget(r.target))) !== r.target.sourceVersion) continue;
       items.push(toView(r, caller.accountId, at));
     }
     items.sort((a, b) => a.expiresAt - b.expiresAt || (a.id < b.id ? -1 : 1));
