@@ -177,3 +177,26 @@ test("personal overview derives project candidates from the user and rejects inc
   expect(JSON.stringify(result)).not.toContain("unavailable");
   expect(request.mock.calls.some(([p])=>p.includes("projectId=20"))).toBe(true);
 });
+
+test("inconsistent final project pages never turn missing evidence into empty totals",async()=>{
+  const {revisions}=setup();
+  for(const page of [{total:2,values:[]},{startAt:1,values:[]},{values:[{id:"20"},{id:"20"}]},
+    {values:Array.from({length:51},(_,i)=>({id:String(i+1)}))}]){
+    request.mockImplementation(async(path:string)=>({ok:true,json:async()=>path.includes("project/search")
+      ? {isLast:true,...page} : {permissions:{BROWSE_PROJECTS:{havePermission:true}}}}));
+    const result=await studioCall(revisions,ctx,"personal",{name:"overview.get",payload:{requestId:"get"}});
+    expect(result).toMatchObject({ok:true,data:{widgets:expect.arrayContaining([
+      expect.objectContaining({id:"waiting_on",items:[],unavailable:true})])}});
+  }
+});
+
+test("channel recovery exposes only server advice without assignments or directory contents",async()=>{
+  const {liveOperation}=await import("../src/forge/studio-live");
+  const safe={inSync:false,stateVersion:2,expectedChannelDirectoryVersion:2,actualChannelDirectoryVersion:3,
+    revocationEpoch:1,recoveryAction:"republish_authoritative_channels",recommendedAction:"retry_interrupted_revocation",
+    pendingRevocationDetected:true};
+  const host={deployments:{getChannelRecoveryStatus:async()=>({...safe,missingAssignmentIds:["private"],
+    authoritativeAssignments:[{id:"private"}]})}};
+  expect(await liveOperation(host as never,{} as never,{} as never,"studio.channels.status",{},async()=>true))
+    .toEqual(safe);
+});

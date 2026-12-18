@@ -130,12 +130,16 @@ export async function studioCall(revisions: RevisionStore, context: unknown,
             // A partial listing cannot establish totals. Do not accept caller-provided project IDs.
             const response=await api.asUser().requestJira(route`/rest/api/3/project/search?maxResults=50`);
             if(!response.ok) throw Error("NOT_AVAILABLE");
-            const page=z.object({isLast:z.literal(true),values:z.array(z.object({id:z.string().regex(/^[1-9]\d*$/)})).max(50)})
+            const page=z.object({isLast:z.literal(true),startAt:z.literal(0).optional(),
+              total:z.number().int().nonnegative().optional(),values:z.array(z.object({id:z.string().regex(/^[1-9]\d*$/)})).max(50)})
               .parse(await response.json());
-            return page.values.map(p=>p.id);
+            const ids=page.values.map(p=>p.id);
+            if(new Set(ids).size!==ids.length || (page.total!==undefined && page.total!==ids.length))
+              throw Error("NOT_AVAILABLE");
+            return ids;
           }
         },caller);
-        return result.ok ? result.data : null;
+        return result.ok && result.data.complete ? result.data : null;
       },
       isProjectMember:(user,target)=>user===accountId && target===projectId ? authorized(target,false):Promise.resolve(false)
     }});

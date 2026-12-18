@@ -35,10 +35,16 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
       const status = name === "studio.channels.status"
         ? await deployments.getChannelRecoveryStatus(actor,scope)
         : await deployments.reconcileChannelDirectory(actor,scope,browse);
-      const {inSync,stateVersion,expectedChannelDirectoryVersion,actualChannelDirectoryVersion,
-        revocationEpoch,recoveryAction}=status;
-      return {inSync,stateVersion,expectedChannelDirectoryVersion,actualChannelDirectoryVersion,
-        revocationEpoch,recoveryAction};
+      // Only project recovery advice. Never expose channel membership or missing assignment IDs.
+      return z.object({
+        inSync:z.boolean(),stateVersion:z.number().int().nonnegative(),
+        expectedChannelDirectoryVersion:z.number().int().nonnegative(),
+        actualChannelDirectoryVersion:z.number().int().nonnegative(),
+        revocationEpoch:z.number().int().nonnegative(),
+        recoveryAction:z.enum(["none","republish_authoritative_channels"]),
+        recommendedAction:z.enum(["none","retry_interrupted_revocation","republish_authoritative_channels"]).optional(),
+        pendingRevocationDetected:z.boolean().optional()
+      }).parse(status);
     }
     case "studio.participants.list":
     case "studio.participants": {

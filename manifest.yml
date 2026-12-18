@@ -1,7 +1,4 @@
 modules:
-  llm:
-    - key: docket-model
-      model: [ claude ]
   jira:globalPage:
     - key: docket-global
       title: Docket
@@ -91,6 +88,10 @@ resources:
   - key: shell
     path: ui/dist
 permissions:
+  external:
+    fetch:
+      backend:
+        - address: https://api.anthropic.com
   scopes:
     read:jira-work:
       allowImpersonation: true

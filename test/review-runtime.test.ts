@@ -120,7 +120,7 @@ test("a delayed duplicate closes a lost QA attempt once, without a new call or s
   expect(await release.putTask({...old!,updatedAt:new Date(now-1000).toISOString(),version:old!.version+1,
     stages:{...old!.stages,qa:{...old!.stages.qa,status:"running",attempts:1}}},old!.version)).toBe(true);
   expect(await run()).toBe("skipped");
-  expect(delayed).toHaveBeenCalledWith(ticket,expect.any(Number));
+  expect(delayed).toHaveBeenCalledWith(ticket,210);
   vi.useFakeTimers({toFake:["Date"]});
   vi.setSystemTime(now+245000);
   try {
@@ -141,7 +141,7 @@ test("a failed watchdog push leaves the initial ticket claimable by platform ret
   expect(qa).not.toHaveBeenCalled();
   const delayed=vi.fn(async()=>{});
   expect(await consumeReview(store,"install",ticket,async()=>grant,delayed)).toBe("processed");
-  expect(delayed).toHaveBeenCalledWith(ticket,expect.any(Number));
+  expect(delayed).toHaveBeenCalledWith(ticket,210);
   expect(qa).toHaveBeenCalledTimes(1);
 });
 

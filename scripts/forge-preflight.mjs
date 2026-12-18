@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from "node:util";
 import {readFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 import {resolve} from "node:path";
@@ -14,6 +15,9 @@ export function inspectBuild(manifest,loggedIn) {
   if(Object.keys(scopes).sort().join(",")!=="read:jira-work,storage:app" ||
     scopes["read:jira-work"]?.allowImpersonation!==true) failures.push("READ_ONLY_SCOPE_REQUIRED");
   const modules=manifest.modules;
+  const external={fetch:{backend:[{address:"https://api.anthropic.com"}]}};
+  if(modules.llm || !isDeepStrictEqual(manifest.permissions?.external,external))
+    failures.push("MODEL_BOUNDARY_REQUIRED");
   const routes={globalPage:"global",projectPage:"project",projectSettingsPage:"settings",issuePanel:"issue"};
   if(!Object.entries(routes).every(([kind,name])=>{
     const entries=modules["jira:"+kind];

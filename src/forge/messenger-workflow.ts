@@ -234,7 +234,15 @@ export class MessengerWorkflow {
         if (!prior?.result || !fresh.ledger?.budget.calls.some(c=>c.id===prior.callId && c.status==="settled")) deny();
         return {sourceId,text:JSON.stringify(prior.result)};
       });
-      return runtime.authority(job,facts);
+      const authority=await runtime.authority(job,facts);
+      if(!authority) return null;
+      // Model discovery may outlive a recipient grant. Reopen after the network round trip.
+      const latest=await this.open(actor,input);
+      const check=latest.refresh();
+      if(!check.enabled || !check.approvalValid || check.stopEpoch!==job.stopEpoch ||
+         check.accessVersion!==grant.accessVersion || !check.permitted(job.target,job.sourceRefs) ||
+         latest.message.text!==fresh.message.text) return null;
+      return authority;
     });
     if (operation==="enqueue") return worker.enqueue(intentId);
     if (operation==="consume") return worker.consume(intentId);
