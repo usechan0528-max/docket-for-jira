@@ -22,6 +22,7 @@ export interface Meter {
 interface Reservation {
   meter?: Meter;
   confirmedCost?: number;
+  evidence?: {receiptHash:string; statementHash:string; currency:string};
   id: string;
   scopes: string[];
   at: number;

@@ -30,7 +30,8 @@ export async function executionControl(store:RevisionStore,installationId:string
 /** Server-only reconciliation from verified billing records in ledger micro-units.
  * Never pass a browser-supplied amount or a model response as a receipt. */
 export async function confirmBilling(store:RevisionStore,installationId:string,callId:string,
-  receipt:(installationId:string,callId:string)=>Promise<number|null>) {
+  receipt:(installationId:string,callId:string)=>Promise<number|null>,
+  proof?:{receiptHash:string;statementHash:string;currency:string;model:string}) {
   const amount=await receipt(installationId,callId);
   if (amount===null || !Number.isSafeInteger(amount) || amount<0) throw Error("INVALID_RECEIPT");
   const now=Date.now();
@@ -38,9 +39,18 @@ export async function confirmBilling(store:RevisionStore,installationId:string,c
     const call=state.budget.calls.find(c=>c.id===callId);
     if (!call || call.status==="reserved") throw Error("NOT_AVAILABLE");
     if (call.confirmedCost!==undefined && call.confirmedCost!==amount) throw Error("ALREADY_CONFIRMED");
+    if (proof) {
+      if (call.meter && call.meter.model!==proof.model) throw Error("INVALID_RECEIPT");
+      if (call.evidence?.statementHash===proof.statementHash) throw Error("DUPLICATE_RECEIPT");
+      if (call.evidence || state.budget.calls.some(c=>c.evidence && (
+          c.evidence.receiptHash===proof.receiptHash || c.evidence.currency!==proof.currency)))
+        throw Error("INVALID_RECEIPT");
+    }
     const settled=settleCall(state.budget,callId,call.actualCost??amount,now);
     if (!settled.ok) throw Error("INVALID_RECEIPT");
-    const calls=settled.state.calls.map(c=>c.id===callId ? {...c,confirmedCost:amount} : c);
+    const evidence=proof ? {receiptHash:proof.receiptHash,statementHash:proof.statementHash,currency:proof.currency}
+      : call.evidence;
+    const calls=settled.state.calls.map(c=>c.id===callId ? {...c,confirmedCost:amount,evidence} : c);
     return {state:{...state,budget:{calls}},result:undefined};
   });
 }

@@ -32,8 +32,15 @@ export async function processReleaseReview(deps: ReleaseTeamDeps, job: ReleaseRe
   const team = await deps.store.getTeamById(task.installationId, task.teamId);
   if (!team || team.ownerAccountId !== task.ownerAccountId) return;
   const limits = limitsOf(deps);
-  // Another delivery of this job owns a running stage; never run a stage twice.
-  if (task.stages.qa.status === "running" || task.stages.pm.status === "running") return;
+  const running = task.stages.qa.status === "running" ? "qa" : task.stages.pm.status === "running" ? "pm" : null;
+  if (running) {
+    // Another delivery owns the running stage; never run a stage twice. Once its lease is over
+    // the owner is presumed dead: close the stage for an explicit user retry, never re-run it here.
+    if (Date.parse(deps.clock.now()) - Date.parse(task.updatedAt) > stageLeaseMs(limits)) {
+      await closeInterrupted(deps, task, running, limits);
+    }
+    return;
+  }
 
   if (task.stages.qa.status !== "done") {
     task = await runQaStage(deps, team, task, limits);
@@ -42,6 +49,28 @@ export async function processReleaseReview(deps: ReleaseTeamDeps, job: ReleaseRe
   if (task.stages.qa.status === "done" && task.stages.pm.status !== "done") {
     await runPmStage(deps, team, task, limits);
   }
+}
+
+/** How long a stage may stay "running" before its worker is presumed dead: one model timeout twice over plus writes. */
+export function stageLeaseMs(limits: ReleaseReviewLimits): number {
+  return limits.timeoutMs * 2 + 60_000;
+}
+
+/**
+ * Closes a stage whose worker died. The lost attempt may already have called (and been billed by)
+ * the model, so it counts toward the per-root call cap; the user decides whether to retry.
+ */
+async function closeInterrupted(deps: ReleaseTeamDeps, task: ReleaseTask, stage: "qa" | "pm",
+  limits: ReleaseReviewLimits): Promise<void> {
+  const closed = failed(task.stages[stage], "interrupted", limits);
+  const stages = stage === "qa"
+    ? { qa: closed, pm: { ...task.stages.pm, status: "blocked" as const } }
+    : { qa: task.stages.qa, pm: closed };
+  const done = await commit(deps, task, { modelCalls: task.modelCalls + 1, state: "partial", stages });
+  if (!done) return;
+  await say(deps, done, "pm", "progress", stage === "qa"
+    ? `QA did not finish the check for ${task.issueKey}: ${FAILURE_TEXT.interrupted}. Retry to run it again.`
+    : `PM could not finish the report for ${task.issueKey}: ${FAILURE_TEXT.interrupted}. The QA result is kept.`);
 }
 
 async function commit(deps: ReleaseTeamDeps, task: ReleaseTask, change: Partial<ReleaseTask>): Promise<ReleaseTask | null> {
@@ -76,7 +105,7 @@ async function runQaStage(deps: ReleaseTeamDeps, team: ReleaseTeam, task: Releas
   if (!delegated && !delegationAllowed(task.delegationPath, "qa", limits.maxDelegationDepth)) return null;
   const path = delegated ? task.delegationPath : [...task.delegationPath, "qa" as const];
   const attempt = task.stages.qa.attempts + 1;
-  const running = await commit(deps, task, {
+  let running = await commit(deps, task, {
     delegationPath: path,
     stages: { qa: { status: "running", attempts: attempt }, pm: { status: "pending", attempts: task.stages.pm.attempts } }
   });
@@ -99,6 +128,11 @@ async function runQaStage(deps: ReleaseTeamDeps, team: ReleaseTeam, task: Releas
       failure = "not_available";
     } else {
       const policy = await deps.reader.effectivePolicy(task.installationId, task.projectId);
+      // Fence: if this worker stalled past its lease and the stage was recovered, stop before any model call.
+      // The commit also renews the lease for the call itself.
+      const fenced = await commit(deps, running, {});
+      if (!fenced) return null;
+      running = fenced;
       basis = sourceBasis(facts, policy.version);
       // No cache and no previous assessment: the personal team never reuses shared-team results.
       const result = await analyzeIssue(facts, policy, {
@@ -145,7 +179,7 @@ async function runPmStage(deps: ReleaseTeamDeps, team: ReleaseTeam, task: Releas
   const qa = task.qa;
   if (!qa) return;
   const attempt = task.stages.pm.attempts + 1;
-  const running = await commit(deps, task, { stages: { qa: task.stages.qa, pm: { status: "running", attempts: attempt } } });
+  let running = await commit(deps, task, { stages: { qa: task.stages.qa, pm: { status: "running", attempts: attempt } } });
   if (!running) return;
 
   let failure: StageFailure | null = null;
@@ -155,6 +189,12 @@ async function runPmStage(deps: ReleaseTeamDeps, team: ReleaseTeam, task: Releas
   // Access may be revoked after QA finished; never synthesise from evidence the owner lost.
   const visible = await deps.reader.canBrowseProject(task.ownerAccountId, task.installationId, task.projectId)
     && await deps.reader.canViewIssue(task.ownerAccountId, task.installationId, task.issueId);
+  if (visible) {
+    // Fence before the model call (see runQaStage): a recovered stage must not be run by a late worker.
+    const fenced = await commit(deps, running, {});
+    if (!fenced) return;
+    running = fenced;
+  }
   if (!visible) {
     failure = "not_available";
   } else if (modelCalls >= limits.maxModelCalls) {

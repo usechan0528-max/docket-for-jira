@@ -143,6 +143,53 @@ export interface RedeployResult extends DeploymentMutationResult {
   readonly previousAssignmentId: string;
 }
 
+export interface ParticipantUpdateResult extends DeploymentMutationResult {
+  readonly humans: readonly ChannelHumanInput[];
+}
+
+export interface ChannelRecoveryStatus {
+  readonly scope: LibraryScope;
+  readonly inSync: boolean;
+  readonly stateVersion: number;
+  readonly expectedChannelDirectoryVersion: number;
+  readonly actualChannelDirectoryVersion: number;
+  readonly revocationEpoch: number;
+  readonly authoritativeAssignments: readonly TeamAssignment[];
+  readonly recoveryAction: "none" | "republish_authoritative_channels";
+  readonly recoveryExpectation: string;
+}
+
+export type CrossScopeExchangeKind =
+  | "auto_delegation"
+  | "private_material"
+  | "memory_transfer"
+  | "knowledge_share";
+
+export interface CrossScopeExchangeDecision {
+  readonly allowed: boolean;
+  readonly code?: "CROSS_SCOPE_EXCHANGE_BLOCKED";
+  readonly reason?: string;
+}
+
+/**
+ * Enforces P12/P19 isolation: personal and shared teams (or distinct personal/project scopes)
+ * never auto-delegate to each other or exchange private material.
+ */
+export function assertNoCrossScopeExchange(
+  sourceScope: LibraryScope,
+  targetScope: LibraryScope,
+  kind: CrossScopeExchangeKind
+): CrossScopeExchangeDecision {
+  if (libraryScopeKey(sourceScope) === libraryScopeKey(targetScope)) {
+    return { allowed: true };
+  }
+  return {
+    allowed: false,
+    code: "CROSS_SCOPE_EXCHANGE_BLOCKED",
+    reason: `Blocked ${kind} across isolated scopes (${sourceScope.scopeType} -> ${targetScope.scopeType}).`
+  };
+}
+
 function initialState(): StudioDeploymentState {
   return {
     stateVersion: 0,
@@ -1073,6 +1120,166 @@ export class StudioDeploymentStore {
       previousAssignmentId: previous.assignmentId,
       channelDirectoryVersion: nextChannelDirectoryVersion,
       stateVersion: nextState.stateVersion
+    };
+  }
+
+  /**
+   * Updates authorized human participant grants (canSend / canPin) for a deployment
+   * and republishes the full authoritative channel directory to Track A.
+   */
+  async updateParticipants(
+    actor: StudioDeploymentActor,
+    scope: LibraryScope,
+    deploymentId: string,
+    expectedVersion: number,
+    humansInput: readonly ChannelHumanInput[]
+  ): Promise<ParticipantUpdateResult> {
+    const channelScope = assertScopeAccess(actor, scope, true);
+    const prevState = await this.readState(channelScope);
+    const index = prevState.deployments.findIndex((item) => item.deployment.deploymentId === deploymentId);
+    const existing = index >= 0 ? prevState.deployments[index] : undefined;
+    if (!existing) {
+      throw new DeploymentDomainError("NOT_AVAILABLE", "Deployment not found in this scope.");
+    }
+    if (existing.deployment.deploymentVersion !== expectedVersion) {
+      throw new DeploymentDomainError(
+        "VERSION_CONFLICT",
+        `Deployment version mismatch (expected ${expectedVersion}, actual ${existing.deployment.deploymentVersion}).`
+      );
+    }
+
+    const aiMemberIds = new Set(
+      existing.deployment.members.filter((m) => !m.isHuman).map((m) => m.agentId)
+    );
+    const humans = resolveHumans(actor, scope, humansInput, aiMemberIds);
+    const updatedDeployment: TeamDeployment = {
+      ...existing.deployment,
+      deploymentVersion: existing.deployment.deploymentVersion + 1,
+      updatedAt: this.clock()
+    };
+    const updatedRecord: PersistedDeploymentRecord = {
+      ...existing,
+      deployment: updatedDeployment,
+      humans
+    };
+
+    const nextDeployments = prevState.deployments.map((item, i) => (i === index ? updatedRecord : item));
+    let nextChannelDirectoryVersion = prevState.channelDirectoryVersion;
+    if (updatedDeployment.status === "Active") {
+      nextChannelDirectoryVersion = await publishTeamChannels(
+        this.revisions,
+        channelScope,
+        actor,
+        prevState.channelDirectoryVersion,
+        buildActiveAssignments(nextDeployments)
+      );
+    }
+
+    const nextState: StudioDeploymentState = {
+      ...prevState,
+      stateVersion: prevState.stateVersion + 1,
+      channelDirectoryVersion: nextChannelDirectoryVersion,
+      deployments: nextDeployments
+    };
+    await this.persistState(channelScope, prevState.stateVersion, nextState);
+
+    return {
+      record: updatedRecord,
+      deployment: updatedDeployment,
+      assignmentId: updatedRecord.assignmentId,
+      humans,
+      channelDirectoryVersion: nextChannelDirectoryVersion,
+      stateVersion: nextState.stateVersion
+    };
+  }
+
+  /**
+   * Compares Studio's persisted deployment state with Track A's messenger:deployments
+   * directory version so partial-failure drift is observable and recoverable.
+   */
+  async getChannelRecoveryStatus(
+    actor: StudioDeploymentActor,
+    scope: LibraryScope
+  ): Promise<ChannelRecoveryStatus> {
+    const channelScope = assertScopeAccess(actor, scope, false);
+    const state = await this.readState(channelScope);
+    const directory = await this.revisions.read<unknown>(channelScope, "messenger:deployments");
+    const actualChannelDirectoryVersion = directory?.version ?? 0;
+    const authoritativeAssignments = buildActiveAssignments(state.deployments);
+    const inSync = state.channelDirectoryVersion === actualChannelDirectoryVersion;
+
+    return {
+      scope,
+      inSync,
+      stateVersion: state.stateVersion,
+      expectedChannelDirectoryVersion: state.channelDirectoryVersion,
+      actualChannelDirectoryVersion,
+      revocationEpoch: state.revocationEpoch,
+      authoritativeAssignments,
+      recoveryAction: inSync ? "none" : "republish_authoritative_channels",
+      recoveryExpectation: inSync
+        ? "Deployment state and Messenger channel directory versions match."
+        : "Re-read both versions and call reconcileChannelDirectory to republish active assignments without reusing revoked assignment IDs."
+    };
+  }
+
+  /**
+   * Idempotently reconciles Track A's messenger:deployments directory with Studio's
+   * authoritative active deployments after a partial conditional-save failure.
+   */
+  async reconcileChannelDirectory(
+    actor: StudioDeploymentActor,
+    scope: LibraryScope,
+    canBrowse?: (projectId:string)=>Promise<boolean>
+  ): Promise<ChannelRecoveryStatus> {
+    const channelScope = assertScopeAccess(actor, scope, true);
+    const prevState = await this.readState(channelScope);
+    const directory = await this.revisions.read<unknown>(channelScope, "messenger:deployments");
+    const actualChannelDirectoryVersion = directory?.version ?? 0;
+    const authoritativeAssignments = buildActiveAssignments(prevState.deployments);
+
+    if (prevState.channelDirectoryVersion === actualChannelDirectoryVersion) {
+      return {
+        scope,
+        inSync: true,
+        stateVersion: prevState.stateVersion,
+        expectedChannelDirectoryVersion: prevState.channelDirectoryVersion,
+        actualChannelDirectoryVersion,
+        revocationEpoch: prevState.revocationEpoch,
+        authoritativeAssignments,
+        recoveryAction: "none",
+        recoveryExpectation: "Deployment state and Messenger channel directory versions match."
+      };
+    }
+
+    const projects = new Set(authoritativeAssignments.flatMap(item=>item.deployment.connectedProjectIds));
+    for (const project of projects) {
+      if (!canBrowse || !await canBrowse(project)) throw Error("NOT_AVAILABLE");
+    }
+    const nextChannelDirectoryVersion = await publishTeamChannels(
+      this.revisions,
+      channelScope,
+      actor,
+      actualChannelDirectoryVersion,
+      authoritativeAssignments
+    );
+    const nextState: StudioDeploymentState = {
+      ...prevState,
+      stateVersion: prevState.stateVersion + 1,
+      channelDirectoryVersion: nextChannelDirectoryVersion
+    };
+    await this.persistState(channelScope, prevState.stateVersion, nextState);
+
+    return {
+      scope,
+      inSync: true,
+      stateVersion: nextState.stateVersion,
+      expectedChannelDirectoryVersion: nextChannelDirectoryVersion,
+      actualChannelDirectoryVersion: nextChannelDirectoryVersion,
+      revocationEpoch: nextState.revocationEpoch,
+      authoritativeAssignments,
+      recoveryAction: "none",
+      recoveryExpectation: "Reconciled Messenger channel directory with Studio authoritative active deployments."
     };
   }
 }

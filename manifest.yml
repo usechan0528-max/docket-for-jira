@@ -35,6 +35,11 @@ modules:
     - key: docket-sql
       engine: mysql
   trigger:
+    - key: initialize-storage
+      function: migrate-storage
+      events:
+        - avi:forge:installed:app
+        - avi:forge:upgraded:app
     - key: jira-project-events
       function: project-event
       events:
@@ -54,6 +59,9 @@ modules:
       function: migrate-storage
       interval: hour
   consumer:
+    - key: messenger-worker
+      queue: docket-workflows
+      function: process-workflow
     - key: release-review-worker
       queue: docket-reviews
       function: process-review
@@ -61,6 +69,8 @@ modules:
       queue: docket-runs
       function: process-run
   function:
+    - key: process-workflow
+      handler: workflow.consume
     - key: process-review
       handler: review.consume
     - key: project-event

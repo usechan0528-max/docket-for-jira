@@ -85,7 +85,9 @@ test("scheduled sends still recheck permission before publishing", async () => {
     const blocked = vi.fn(async () => false).mockResolvedValueOnce(true);
     expect(await channelSnapshot(store, scope, actor, blocked)).toBeNull();
     const check = vi.fn(async () => true);
-    const confirmed = await channelSnapshot(store, scope, actor, check);
+    const access = vi.fn(async (_subject:{accountId:string}) => true);
+    const confirmed = await channelSnapshot(store, scope, actor, check, {access});
+    expect(access.mock.calls.map(([recipient])=>recipient.accountId)).toEqual(assignment.humans.map(h=>h.id));
     expect(confirmed?.rooms[0]?.messages).toHaveLength(1);
     expect(check.mock.calls.length).toBeGreaterThan(2);
   } finally { now.mockRestore(); db.close(); }

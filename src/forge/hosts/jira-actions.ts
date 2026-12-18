@@ -11,8 +11,11 @@ import {
 } from "../../domain/conversion/index.js";
 import {
   actionApprovalAfter, createApprovalVerifier, createPolicyDecider, createPrivateTaskLinker, createPrivateTaskReader,
-  createSafetyGate, policyActionKind, type ActionTargetResolver
+  createSafetyGate, JIRA_WRITE_WINDOW_MS, policyActionKind, type ActionTargetResolver, type WriteVolumeGate,
+  type WriteVolumeLedger
 } from "../../domain/integration/index.js";
+
+export { JIRA_WRITE_WINDOW_MS };
 import { approvalHandlers } from "../../domain/approvals/index.js";
 import type { ControlStore } from "../../domain/safety-center/index.js";
 import type { Workspace } from "../../domain/workspace/index.js";
@@ -53,6 +56,53 @@ export interface JiraActionsHostDeps {
   fields?: CurrentFieldReader;
   /** Defaults to RevisionDispatchStore over `revisions`. */
   dispatches?: (installationId: string) => DispatchStore;
+  /** Per-project Jira change window (P16.3). Defaults to RevisionWriteVolume over `revisions`. */
+  volume?: WriteVolumeLedger;
+}
+
+// ---- per-project Jira change window over Track A RevisionStore ----
+
+interface VolumeRow { entries: { id: string; at: number }[] }
+
+/**
+ * WriteVolumeLedger on the project scope. One row per project keeps the dispatch IDs sent in
+ * the current window; reserve() prunes, checks and appends in a single RevisionStore transition,
+ * so concurrent confirmations cannot pass the limit together.
+ */
+export class RevisionWriteVolume implements WriteVolumeLedger {
+  constructor(private readonly revisions: RevisionStore) {}
+
+  private scope(installationId: string, projectId: string): Scope {
+    if (!installationId.trim() || !projectId.trim()) throw Error("NOT_AVAILABLE");
+    return { installationId, area: "project", projectId };
+  }
+
+  async reserve(input: Parameters<WriteVolumeLedger["reserve"]>[0]): Promise<boolean> {
+    const scope = this.scope(input.installationId, input.projectId);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.revisions.transition<VolumeRow, boolean>(scope, "jira-write-volume", { entries: [] }, row => {
+          const live = row.entries.filter(e => e.at > input.at - input.windowMs);
+          // Prune against the oldest clock in play, so one skewed-ahead caller cannot erase live entries.
+          const newest = row.entries.reduce((m, e) => Math.max(m, e.at), -Infinity);
+          const cutoff = Math.min(input.at, newest) - input.windowMs;
+          const kept = row.entries.filter(e => e.at > cutoff);
+          if (live.some(e => e.id === input.dispatchId)) return { state: { entries: kept }, result: true };
+          if (live.length >= input.max) return { state: { entries: kept }, result: false };
+          return { state: { entries: [...kept, { id: input.dispatchId, at: input.at }] }, result: true };
+        });
+      } catch (error) {
+        // Two first reservations raced on the insert; the transition re-reads on the next try.
+        if (attempt < 3 && duplicateInsert(error)) continue;
+        throw error;
+      }
+    }
+  }
+
+  async count(installationId: string, projectId: string, at: number, windowMs: number): Promise<number> {
+    const row = await this.revisions.read<VolumeRow | null>(this.scope(installationId, projectId), "jira-write-volume");
+    return (row?.value?.entries ?? []).filter(e => e.at > at - windowMs).length;
+  }
 }
 
 // ---- dispatch ledger over Track A RevisionStore ----
@@ -199,6 +249,17 @@ export async function changeOf(payload: ActionPayload, caller: Caller, fields?: 
   }
 }
 
+/** The user's current maxJiraWritesPerWindow for a project, from the same policy loader as decisions. */
+function writeLimit(deps: JiraActionsHostDeps): WriteVolumeGate["limit"] {
+  return async (installationId, projectId, accountId) => {
+    const loaded = await deps.approvals.ports.policy.load(installationId, { projectId }, { kind: "user", userId: accountId });
+    const max = loaded?.policy?.limits?.maxJiraWritesPerWindow;
+    return typeof max === "number" && Number.isFinite(max) ? max : null;
+  };
+}
+
+const volumeOf = (deps: JiraActionsHostDeps) => deps.volume ?? new RevisionWriteVolume(deps.revisions);
+
 /** Executor ports for one target: policy, approval and safety adapters bound to the target's project scope. */
 async function actionDeps(deps: JiraActionsHostDeps, caller: Caller, target: TargetRef): Promise<ActionDeps | null> {
   const resolved = await deps.resolver.resolve(caller.installationId, target);
@@ -210,9 +271,22 @@ async function actionDeps(deps: JiraActionsHostDeps, caller: Caller, target: Tar
     store: deps.dispatches?.(caller.installationId) ?? new RevisionDispatchStore(deps.revisions, caller.installationId),
     policy: createPolicyDecider({ ...ports, resolver }),
     approvals: createApprovalVerifier({ ...ports, resolver }),
-    safety: createSafetyGate({ controls: deps.controls, resolver }),
+    safety: createSafetyGate({
+      controls: deps.controls, resolver, volume: { ledger: volumeOf(deps), limit: writeLimit(deps), windowMs: JIRA_WRITE_WINDOW_MS }
+    }),
     clock: { now: () => new Date(ports.clock.now()).toISOString() }
   };
+}
+
+/** Whether the project's change window is already full for this user (preview only; the gate reserves). */
+async function limitReached(deps: JiraActionsHostDeps, caller: Caller, target: TargetRef): Promise<boolean> {
+  const resolved = await deps.resolver.resolve(caller.installationId, target);
+  if (!resolved) return true;
+  const max = await writeLimit(deps)(caller.installationId, resolved.projectId, caller.accountId).catch(() => null);
+  if (max === null || max < 1) return true;
+  const used = await volumeOf(deps).count(caller.installationId, resolved.projectId,
+    deps.approvals.ports.clock.now(), JIRA_WRITE_WINDOW_MS);
+  return used >= max;
 }
 
 function toActionDraft(d: StoredDraft): ActionDraft {
@@ -458,10 +532,11 @@ async function preview(deps: JiraActionsHostDeps, caller: Caller, actionId: stri
   });
   const { before, after } = await changeOf(p, caller, deps.fields);
   const writesEnabled = deps.gates.jiraWrites === true;
+  const full = await limitReached(deps, caller, target);
   return ok({
     draft: await draftView(deps, caller, d), before, after, stale, permitted, mode, writesEnabled,
-    approvalRequired: mode === "require_approval",
-    canConfirm: writesEnabled && !stale && permitted && (mode === "automatic" || mode === "require_approval")
+    approvalRequired: mode === "require_approval", limitReached: full,
+    canConfirm: writesEnabled && !stale && permitted && !full && (mode === "automatic" || mode === "require_approval")
   });
 }
 

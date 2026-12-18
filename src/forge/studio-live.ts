@@ -29,6 +29,32 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
       if(!team || team.kind!=="team" || team.status!=="Active" || team.publishedVersion!==team.version) deny();
       return (await deployments.deploy(actor,scope,team,{overrides:{projectIds}})).deployment;
     }
+    case "studio.channels.status":
+    case "studio.channels.reconcile": {
+      empty.parse(fields);
+      const status = name === "studio.channels.status"
+        ? await deployments.getChannelRecoveryStatus(actor,scope)
+        : await deployments.reconcileChannelDirectory(actor,scope,browse);
+      const {inSync,stateVersion,expectedChannelDirectoryVersion,actualChannelDirectoryVersion,
+        revocationEpoch,recoveryAction}=status;
+      return {inSync,stateVersion,expectedChannelDirectoryVersion,actualChannelDirectoryVersion,
+        revocationEpoch,recoveryAction};
+    }
+    case "studio.participants.list":
+    case "studio.participants": {
+      if(scope.scopeType!=="shared" || !actor.canManageProject) deny();
+      if(name==="studio.participants.list"){
+        const {deploymentId}=z.strictObject(target).parse(fields);
+        const row=(await deployments.listDeployments(actor,scope)).find(r=>
+          r.deployment.deploymentId===deploymentId && r.deployment.deploymentVersion===fields.expectedVersion);
+        if(!row) deny();
+        return row.humans;
+      }
+      const a=z.strictObject({...target,humans:z.array(z.strictObject({
+        id,name:id,canSend:z.boolean(),canPin:z.boolean()
+      })).max(100)}).parse(fields);
+      return (await deployments.updateParticipants(actor,scope,a.deploymentId,a.expectedVersion,a.humans)).deployment;
+    }
     case "studio.leadership": {
       const a=z.strictObject({...target,patch:z.strictObject({
         leaderMode:z.enum(["user_leader","ai_leader","leaderless"]),
@@ -84,6 +110,15 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
       if(name==="knowledge.list") { empty.parse(fields); return docs; }
       const {keywords}=z.strictObject({keywords:z.array(id).max(30)}).parse(fields);
       return km.searchKnowledge(scope,{keywords,hasSourceAccess:source=>docs.some(d=>d.sourceId===source)});
+    }
+    case "knowledge.verifyCitations": {
+      const {citations}=z.strictObject({citations:z.array(z.strictObject({
+        sourceId:id,citedRevision:id
+      })).max(100)}).parse(fields);
+      const docs=new Set((await km.listSources(scope)).filter(s=>s.sourceId.startsWith("doc-") &&
+        s.syncStatus!=="revoked").map(s=>s.sourceId));
+      const result=await km.verifyCitations(scope,citations,{hasSourceAccess:source=>docs.has(source)});
+      return {...result,items:result.items.map(item=>({...item,quote:null}))};
     }
     case "knowledge.connect":
       return host.connectKnowledgeText(scope,z.strictObject({title:id,content,

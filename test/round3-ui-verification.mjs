@@ -1,0 +1,349 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+import { readFile } from "node:fs/promises";
+import { resolveSurface } from "../dist/surface.js";
+import { buildOverview, DEFAULT_PERSONAL_WIDGET_ORDER } from "../dist/domain/overview/index.js";
+import { computeInsights } from "../dist/domain/insights/index.js";
+import { planCoaching } from "../dist/domain/coach/index.js";
+import { StudioResolverService } from "../dist/forge/studio-resolvers.js";
+
+const LONG_BILINGUAL_QUOTE =
+  "결제 배포(PAY-42) 전 QA 회귀 검증 및 롤백 시나리오 확인 완료했습니다 — Verified checkout billing idempotency, webhook retry backoff, and database rollback safety across staging clusters before Friday 09:00 KST cutoff.";
+
+const browser = await chromium.launch({ channel: "chrome" });
+try {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  const pageErrors = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+
+  const project = { id: "10", key: "PAY" };
+  const issue = { id: "15", key: "PAY-42" };
+  let admin = true;
+  let moduleKey = "docket-global";
+  let coachConsent = false;
+  let coachAllowed = true;
+  const studio = new StudioResolverService();
+  const connectedSources = [
+    {
+      sourceId: "doc-bilingual-1",
+      scope: { installationId: "install", scopeType: "personal", ownerAccountId: "viewer" },
+      sourceType: "jira_comment",
+      title: "PAY-42 QA Sign-Off (Bilingual)",
+      referenceMode: "Pinned",
+      revision: "rev-2",
+      syncStatus: "synced",
+      connectedAt: "2026-12-19T00:00:00.000Z",
+      updatedAt: "2026-12-19T00:00:00.000Z"
+    }
+  ];
+
+  await page.exposeFunction("lookup", (payload) =>
+    resolveSurface(
+      {
+        moduleKey,
+        accountId: "viewer",
+        cloudId: "site",
+        installContext: "ari:cloud:jira::site/site",
+        extension: { project, issue }
+      },
+      payload,
+      {
+        project: async () => ({ ...project, canManage: admin }),
+        issue: async () => ({ ...issue, projectId: project.id })
+      }
+    )
+  );
+
+  await page.exposeFunction("studio", ({ name, payload }) => {
+    const reqId = payload.requestId;
+    if (name === "insights.get") {
+      if (!coachAllowed) return { ok: false, requestId: reqId };
+      const nowMs = Date.parse("2026-12-19T02:00:00.000Z");
+      const consent = { ownerAccountId: "viewer", active: coachConsent, consentVersion: coachConsent ? 1 : 0 };
+      const samples = coachConsent
+        ? [
+            {
+              taskId: "t1",
+              ownerAccountId: "viewer",
+              createdAtMs: nowMs - 2 * 86400000,
+              completedAtMs: nowMs - 86400000,
+              planned: true,
+              initialDueMs: nowMs,
+              currentDueMs: nowMs,
+              aiAssisted: true,
+              loggedIntervals: [{ startMs: nowMs - 7200000, endMs: nowMs - 3600000 }]
+            }
+          ]
+        : [];
+      const insights = computeInsights(
+        { ...consent, viewerAccountId: "viewer" },
+        { startMs: nowMs - 30 * 86400000, endMs: nowMs },
+        samples
+      );
+      const coachingPlan = planCoaching(consent, { sampleIds: ["t1"], overdueCount: 0 }, []);
+      return {
+        ok: true,
+        requestId: reqId,
+        data: { consentActive: coachConsent, insights, coachingPlan, goals: [] }
+      };
+    }
+    if (name === "insights.consent") {
+      coachConsent = Boolean(payload.active);
+      return { ok: true, requestId: reqId, data: { active: coachConsent, version: coachConsent ? 1 : 2 } };
+    }
+    if (name === "studio.deployments" || name === "skills.list") {
+      return { ok: true, requestId: reqId, data: [] };
+    }
+    if (name === "knowledge.list") {
+      return { ok: true, requestId: reqId, data: connectedSources };
+    }
+    if (name === "knowledge.search") {
+      return {
+        ok: true,
+        requestId: reqId,
+        data: {
+          chunks: [
+            {
+              chunkId: "doc-bilingual-1@rev-2#1",
+              sourceId: "doc-bilingual-1",
+              sourceTitle: "PAY-42 QA Sign-Off (Bilingual)",
+              sourceType: "jira_comment",
+              referenceMode: "Pinned",
+              revision: "rev-2",
+              locator: { commentId: "c-pub" },
+              quote: LONG_BILINGUAL_QUOTE,
+              claimType: "fact",
+              untrustedData: true,
+              executableInstruction: false,
+              containsDirectivePattern: false
+            }
+          ],
+          conflicts: [],
+          excludedUnauthorizedCount: 0
+        }
+      };
+    }
+    if (name === "memory.list") {
+      return { ok: true, requestId: reqId, data: { proposals: [], memories: [] } };
+    }
+    if (name === "overview.get") {
+      return {
+        ok: true,
+        requestId: reqId,
+        data: buildOverview(
+          { hasResourceAccess: (id) => id !== "HIDDEN-99" },
+          moduleKey === "docket-project"
+            ? { scopeType: "shared", installationId: "install", projectId: "10" }
+            : { scopeType: "personal", installationId: "install", ownerAccountId: "viewer" },
+          { density: "Comfortable", widgetOrder: DEFAULT_PERSONAL_WIDGET_ORDER, hiddenWidgetIds: [] },
+          {
+            myDayTasks: [{ id: "t1", title: LONG_BILINGUAL_QUOTE }],
+            aiTeams: [{ name: "Release Review Team", status: "Active" }],
+            waitingOn: [{ issueKey: "PAY-42" }, { issueKey: "HIDDEN-99" }],
+            risks: [{ issueKey: "PAY-42", severity: "High" }]
+          }
+        )
+      };
+    }
+    if (name === "overview.save") {
+      return { ok: true, requestId: reqId, data: { density: payload.density ?? "Comfortable" } };
+    }
+    return studio.invoke(
+      name,
+      {
+        accountId: "viewer",
+        cloudId: "site",
+        installContext: "ari:cloud:jira::site/site",
+        installation: { ari: { installationId: "install" } }
+      },
+      payload
+    );
+  });
+
+  await page.addInitScript(() => {
+    window.__bridge = {
+      callBridge: async (name, args) => {
+        if (name === "invoke" && args.functionKey === "resolveSurface") return window.lookup(args.payload);
+        if (name === "invoke" && args.functionKey === "studio.call") return window.studio(args.payload);
+        if (name === "invoke" && args.functionKey === "project.call") {
+          const { action } = args.payload;
+          if (action === "settings.view") {
+            return { ok: true, data: { enabled: false, paused: false, version: 1, mode: "manual", canEdit: true } };
+          }
+          if (action === "completionCheck") {
+            return { ok: true, data: { label: "0/1 fulfilled", jiraStatus: { name: "In Review" }, sections: { waiting: [] } } };
+          }
+          return { ok: true, data: [] };
+        }
+        if (name === "invoke" && args.functionKey === "workspace.call") {
+          return { ok: true, data: { items: [] } };
+        }
+        if (name === "invoke" && args.functionKey === "approval.call") {
+          return { ok: true, data: { items: [], total: 0 } };
+        }
+        return { ok: false };
+      }
+    };
+  });
+
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== "https://docket.test" || !/^\/(index\.html|assets\/[\w.-]+)$/.test(url.pathname)) {
+      return route.abort();
+    }
+    const body = await readFile("ui/dist" + url.pathname);
+    const contentType = url.pathname.endsWith(".js")
+      ? "text/javascript"
+      : url.pathname.endsWith(".css")
+        ? "text/css"
+        : "text/html";
+    return route.fulfill({ body, contentType });
+  });
+
+  const open = () => page.goto("https://docket.test/index.html");
+  const button = (name) => page.getByRole("button", { name });
+  const checkViewports = async (label) => {
+    for (const width of [1200, 960, 768, 480, 320]) {
+      await page.setViewportSize({ width, height: 850 });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.ok(overflow <= 0, `${label} overflowed horizontally by ${overflow}px at ${width}px`);
+    }
+    await page.setViewportSize({ width: 1200, height: 850 });
+  };
+  const checkLightAndDark = async (label) => {
+    // Light theme default check
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty("--ds-surface");
+      document.documentElement.style.removeProperty("--ds-text");
+    });
+    const lightText = await page.locator("body").evaluate((el) => getComputedStyle(el).color);
+    assert.ok(lightText.startsWith("rgb"), `${label} light theme missing color`);
+
+    // Dark theme ADS token swap check
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty("--ds-surface", "#191a20");
+      document.documentElement.style.setProperty("--ds-text", "#f1f2f4");
+    });
+    const darkText = await page.locator(".docket").first().evaluate((el) => getComputedStyle(el).color);
+    assert.equal(darkText, "rgb(241, 242, 244)", `${label} dark theme token not applied`);
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty("--ds-surface");
+      document.documentElement.style.removeProperty("--ds-text");
+    });
+  };
+
+  // 1. Global Page (Personal Workspace + Overview + Studio + Skills + Knowledge + Coach chart table)
+  moduleKey = "docket-global";
+  await open();
+  await page.getByRole("heading", { name: "My Workspace" }).waitFor();
+  await checkViewports("jira:globalPage");
+  await checkLightAndDark("jira:globalPage");
+
+  // Density Compact/Comfortable + Keyboard dialog Escape focus restoration
+  const mainShell = page.getByRole("main");
+  assert.equal(await mainShell.getAttribute("data-density"), "comfortable");
+  await button("Compact view").click();
+  assert.equal(await mainShell.getAttribute("data-density"), "compact");
+  await button("Compact view").click();
+  assert.equal(await mainShell.getAttribute("data-density"), "comfortable");
+
+  const detailsBtn = button("About this view");
+  await detailsBtn.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog").waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.equal(await detailsBtn.evaluate((el) => document.activeElement === el), true, "Dialog Escape did not restore focus");
+
+  // Overview: long bilingual text + inaccessible HIDDEN-99 excluded
+  await button("Overview").click();
+  await page.getByRole("heading", { name: "My Workspace Overview" }).waitFor();
+  await checkViewports("globalPage/Overview");
+  const overviewText = await page.locator("body").innerText();
+  assert.ok(overviewText.includes("결제 배포(PAY-42)"), "Long Korean quote missing in Overview");
+  assert.doesNotMatch(overviewText, /HIDDEN-99/, "Inaccessible issue leaked in Overview");
+  await button("Back to workspace").click();
+
+  // Knowledge: search long bilingual quote verbatim across all viewports
+  await button("Knowledge").click();
+  await page.locator("#km-search").fill("QA");
+  await button("Search").click();
+  await page.getByText(/결제 배포\(PAY-42\)/).waitFor();
+  await checkViewports("globalPage/Knowledge (bilingual quote)");
+  await button("Back to workspace").click();
+
+  // Studio & Skills empty states
+  await button("Studio").click();
+  await page.getByText("No teams deployed").waitFor();
+  await checkViewports("globalPage/Studio (empty deployments)");
+  await button("Back to workspace").click();
+
+  await button("Skills").click();
+  await page.getByText("No custom skills saved").waitFor();
+  await checkViewports("globalPage/Skills (empty saved skills)");
+  await button("Back to workspace").click();
+
+  // Coach: Opt-in -> accessible chart table (<table class="coach-table"> with th scope="col"/"row") -> Error state on denial
+  await button("Coach").click();
+  await button("Opt in to Work Insights").click();
+  const coachTable = page.locator("table.coach-table");
+  await coachTable.waitFor();
+  assert.ok((await coachTable.locator('thead th[scope="col"]').count()) >= 2, "Accessible table missing col headers");
+  assert.ok((await coachTable.locator('tbody th[scope="row"]').count()) >= 1, "Accessible table missing row headers");
+  await checkViewports("globalPage/Coach (accessible table)");
+  await button("Back to workspace").click();
+
+  coachAllowed = false;
+  await button("Coach").click();
+  await page.getByRole("alert").waitFor();
+  assert.equal(await page.locator("table.coach-table").count(), 0, "Denied Coach leaked previous chart table");
+  await button("Back to workspace").click();
+
+  // 2. Project Page (Shared AI Team + Overview)
+  moduleKey = "docket-project";
+  await open();
+  await page.getByRole("heading", { name: "Project AI Team" }).waitFor();
+  await checkViewports("jira:projectPage");
+  await checkLightAndDark("jira:projectPage");
+
+  // 3. Project Settings Page (Admin vs denied AccessError)
+  moduleKey = "docket-settings";
+  admin = false;
+  await open();
+  await page.getByRole("alert").waitFor();
+  admin = true;
+  await button("Try again").click();
+  await page.getByRole("heading", { name: "Agent Settings" }).waitFor();
+  await checkViewports("jira:projectSettingsPage");
+  await checkLightAndDark("jira:projectSettingsPage");
+
+  // 4. Issue Panel (including 320px narrow width)
+  moduleKey = "docket-issue";
+  await open();
+  await page.getByRole("heading", { name: "Completion Check" }).waitFor();
+  await checkViewports("jira:issuePanel");
+  await checkLightAndDark("jira:issuePanel");
+
+  assert.deepEqual(pageErrors, []);
+  const evidence = {
+    environment: "local_browser_harness_fake_bridge",
+    liveJiraSiteVerified: false,
+    t09Status: "excluded_codegeist_2026",
+    t09FabricatedParticipants: 0,
+    entryPointsVerified: ["jira:globalPage", "jira:projectPage", "jira:projectSettingsPage", "jira:issuePanel"],
+    viewportsVerified: [1200, 960, 768, 480, 320],
+    themesVerified: ["light", "dark"],
+    densitiesVerified: ["comfortable", "compact"],
+    checksPassed: [
+      "keyboard_dialog_escape_focus_restore",
+      "long_bilingual_korean_english_quote_no_overflow",
+      "empty_states_studio_skills",
+      "error_states_access_denied_clears_stale_ui",
+      "accessible_chart_table_col_row_headers"
+    ]
+  };
+  console.log(JSON.stringify(evidence));
+} finally {
+  await browser.close();
+}

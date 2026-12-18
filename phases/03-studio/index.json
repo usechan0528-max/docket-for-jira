@@ -7,7 +7,7 @@
       "step": 0,
       "name": "agent-team-library",
       "status": "pending",
-      "offline_summary": "Round 2 persistent library complete in src/domain/library + TrackCPersistentHost (src/forge/track-c-host.ts) backed by Track A RevisionStore, with full PM-QA RELEASE_REVIEW_PRESET bidirectional compatibility (src/domain/playground/releasePresetCompat.ts) and connected React ADS UI (ui/studio/ConnectedStudio.tsx). Awaiting Track A src/index.ts mount and live Forge site check.",
+      "offline_summary": "Round 3 verified: persistent library mounted via TrackCPersistentHost in studio-host.ts with legacy studio:library-events:v1 migration, full PM-QA RELEASE_REVIEW_PRESET bidirectional compatibility, and connected UI in StudioRoutes.tsx (test/round3-studio-channels.test.ts). Awaiting live Forge two-site read-only verification.",
       "requirements": [
         "P01",
         "P02",
@@ -20,7 +20,7 @@
       "step": 1,
       "name": "deployments",
       "status": "pending",
-      "offline_summary": "Round 2 persistent deployments complete in src/forge/studio-deployments.ts (StudioDeploymentStore on RevisionStore): deploys & revokes publish/withdraw full verified channel directories via Track A publishTeamChannels with rotated non-dep-N assignmentId, Work Coach consent gating, max 15 AI cap, single-level groups, 1 shared team per project, and restart persistence (test/round2-deployments-preset.test.ts). Awaiting Track A studio-host.ts swap and live Forge SQL check.",
+      "offline_summary": "Round 3 complete in StudioDeploymentStore: added updateParticipants (shared admin-only human grant updates + immediate channel revocation), getChannelRecoveryStatus & reconcileChannelDirectory (partial-failure drift detection & idempotent authoritative channel recovery without reusing revoked assignmentIds), and assertNoCrossScopeExchange private/shared isolation guard (test/round3-studio-channels.test.ts). Awaiting Track A resolver wiring for studio.participants/studio.channels.reconcile and live Forge SQL check.",
       "requirements": [
         "P01",
         "P02",
@@ -34,7 +34,7 @@
       "step": 2,
       "name": "leadership",
       "status": "pending",
-      "offline_summary": "Round 2 persistent leadership/autonomy/routing transitions complete in StudioDeploymentStore.updateLeadership (zero approval inheritance via handleLeaderReplacement, effective permission intersection, non-delegating cross-boundary checks) and Track A runs.ts advanceRun dispatch. Awaiting Track A studio-host.ts mount and live collaboration verification.",
+      "offline_summary": "Round 3 verified: StudioDeploymentStore.updateLeadership enforces zero approval inheritance (revalidationRequiredApprovalIds), zero auto-executions, non-bypassable execution policy intersection, and strict private/shared non-delegation (test/round3-studio-channels.test.ts). Awaiting live Forge collaboration verification.",
       "requirements": [
         "P03",
         "P04",
@@ -47,7 +47,7 @@
       "step": 3,
       "name": "playground",
       "status": "pending",
-      "offline_summary": "Round 2 connected Agent/Team Builder + Playground complete in ui/studio/ConnectedStudio.tsx & TrackCWorkspace.tsx with PM-QA RELEASE_REVIEW_PRESET zero-write preview (src/domain/playground/releasePresetCompat.ts), restricted-comment exclusion, and Track A P17 reserveCall/settleCall budget integration. Awaiting Track A StudioRoutes.tsx swap from Preview-only fieldset and live @forge/llm verification.",
+      "offline_summary": "Round 3 verified: Playground and PM-QA RELEASE_REVIEW_PRESET preview connected in StudioRoutes.tsx with restricted-comment exclusion, zero live writes/delegations/memory writes, and Track A P17 BudgetState accounting (test/round3-studio-channels.test.ts). Awaiting live @forge/llm verification.",
       "requirements": [
         "P01",
         "P02",

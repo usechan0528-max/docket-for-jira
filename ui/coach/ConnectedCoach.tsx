@@ -32,6 +32,7 @@ export function ConnectedCoach({ density, client, initialState }: ConnectedCoach
       planCoaching({ ownerAccountId: "", active: false, consentVersion: 0 }, { sampleIds: [] }, [])
   );
   const [goals, setGoals] = useState<readonly CoachingGoal[]>(initialState?.goals ?? []);
+  const [evidence,setEvidence]=useState<{waiting:number;approvals:number;risks:number}|null>();
   const [exported, setExported] = useState<string>("");
   const [status, setStatus] = useState<"loading" | "ready" | "error">(initialState ? "ready" : "loading");
   const [notice, setNotice] = useState<string>("");
@@ -44,6 +45,7 @@ export function ConnectedCoach({ density, client, initialState }: ConnectedCoach
       setInsights(data.insights);
       setCoachingPlan(data.coachingPlan);
       setGoals(data.goals);
+      setEvidence(data.evidenceSummary);
       setStatus("ready");
     } catch {
       setStatus("error");
@@ -59,6 +61,10 @@ export function ConnectedCoach({ density, client, initialState }: ConnectedCoach
 
   return (
     <div className="coach-connected">
+      {consentActive && evidence!==undefined && <StatusNote title="Current Jira context">
+        {evidence ? `${evidence.waiting} waiting · ${evidence.approvals} approvals · ${evidence.risks} risks`
+                  : "Jira evidence unavailable."}
+      </StatusNote>}
       {notice && <StatusNote title="Work Coach">{notice}</StatusNote>}
 
       {consentActive && (

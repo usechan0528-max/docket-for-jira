@@ -17,8 +17,9 @@ test("all four Docket entry points use the same Custom UI and server-bound read-
   assert.equal(manifest.resources.find(r=>r.key==="shell").path,"ui/dist");
   assert.equal(manifest.modules.sql[0].engine,"mysql");
   assert.ok(manifest.modules.function.some(f=>f.handler==="database.migrate"));
-  assert.deepEqual(manifest.modules.consumer.map(c=>c.queue).sort(),["docket-reviews","docket-runs"]);
+  assert.deepEqual(manifest.modules.consumer.map(c=>c.queue).sort(),["docket-reviews","docket-runs","docket-workflows"]);
   assert.ok(manifest.modules.function.some(f=>f.handler==="consumer.consume"));
+  assert.ok(manifest.modules.function.some(f=>f.handler==="workflow.consume"));
   assert.ok(manifest.modules.scheduledTrigger.some(t=>t.function==="deliver-messages" && t.interval==="fiveMinute"));
   assert.ok(manifest.modules.function.some(f=>f.key==="deliver-messages" && f.handler==="delivery.tick"));
   const html = readFileSync("ui/dist/index.html","utf8");
@@ -42,4 +43,16 @@ test("issue sidebar uses the same issue-bound handler when the toolbar panel is 
   assert.equal(sidebar.resource, panel.resource);
   assert.deepEqual(sidebar.resolver, panel.resolver);
   assert.equal(sidebar.label, panel.title);
+});
+
+test("OpenAI deployments do not grant a secondary LLM provider",()=>{
+  const {modules}=parse(readFileSync("manifest.yml","utf8"));
+  assert.equal(modules.llm,undefined);
+});
+
+test("installation and upgrade initialize the SQL schema without waiting for the hourly repair",()=>{
+  const {modules}=parse(readFileSync("manifest.yml","utf8"));
+  const migration=modules.trigger.find(t=>t.function==="migrate-storage");
+  assert.deepEqual(migration?.events,["avi:forge:installed:app","avi:forge:upgraded:app"]);
+  assert.ok(modules.scheduledTrigger.some(t=>t.function==="migrate-storage"));
 });

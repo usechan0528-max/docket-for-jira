@@ -96,7 +96,7 @@ export function OverviewView({
                 <div className="overview-actions">
                   {widget.id === "ai_teams" && <AiBadge />}
                   <h3>{widget.title}</h3>
-                  <span className="docket-scope">{widget.count}</span>
+                  <span className="docket-scope">{widget.unavailable ? "Unavailable" : widget.count}</span>
                 </div>
                 {isPersonal && (
                   <div hidden={!editing} className="overview-actions" role="group" aria-label={`Arrange ${widget.title}`}>
@@ -121,7 +121,9 @@ export function OverviewView({
                 )}
               </header>
 
-              {widget.items.length === 0 ? (
+              {widget.unavailable ? (
+                <p className="empty-copy">Jira evidence could not be verified. Try again later.</p>
+              ) : widget.items.length === 0 ? (
                 <p className="empty-copy">{empty[widget.id] ?? "No items to show."}</p>
               ) : (
                 <ItemList label={`${widget.title} items`}>

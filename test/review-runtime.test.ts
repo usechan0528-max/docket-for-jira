@@ -89,3 +89,75 @@ test("a late QA response cannot create a report or start PM after emergency stop
   expect(task?.reportId).toBeUndefined();
   expect((await ledger())?.value.budget.calls[0]?.status).toBe("unknown");
 });
+
+test("a metered review reserves token ceilings and bills usage rather than the domain estimate",async()=>{
+  const {store,grant,ticket,ledger}=await setup();
+  const measured={...grant,quote:12000,meter:()=>({model:"approved",inputTokens:21,outputTokens:8}),
+    price:{inputRate:1,outputRate:2}};
+  expect(await consumeReview(store,"install",ticket,async()=>measured)).toBe("processed");
+  const row=await ledger();
+  expect(row?.value.budget.calls).toHaveLength(2);
+  for(const call of row!.value.budget.calls)
+    expect(call).toMatchObject({status:"settled",actualCost:37,maxCost:12000,meter:measured.meter()});
+});
+test("missing provider usage never becomes a synthetic receipt",async()=>{
+  const {store,grant,ticket,ledger}=await setup();
+  const unknown={...grant,quote:12000,meter:()=>undefined,price:{inputRate:1,outputRate:2}};
+  await consumeReview(store,"install",ticket,async()=>unknown);
+  expect((await ledger())?.value.budget.calls[0]).toMatchObject({status:"unknown",maxCost:12000});
+});
+
+test("a delayed duplicate closes a lost QA attempt once, without a new call or settlement",async()=>{
+  const {store,grant,ticket,qa,pm,ledger}=await setup();
+  const release=new ReleaseTeamStore(store,actor);
+  const delayed=vi.fn(async(_ticket:unknown,_delay:number)=>{});
+  const run=()=>consumeReview(store,"install",ticket,async()=>grant,delayed);
+  const old=await release.getTask("install","task-id");
+  const now=Date.now();
+  await store.transition<any,void>(scope,"review-ticket:"+(ticket as {key:string}).key,null,value=>({
+    state:{...value,status:"claimed",claimedAt:now-240000},result:undefined
+  }));
+  expect(await release.putTask({...old!,updatedAt:new Date(now-1000).toISOString(),version:old!.version+1,
+    stages:{...old!.stages,qa:{...old!.stages.qa,status:"running",attempts:1}}},old!.version)).toBe(true);
+  expect(await run()).toBe("skipped");
+  expect(delayed).toHaveBeenCalledWith(ticket,expect.any(Number));
+  vi.useFakeTimers({toFake:["Date"]});
+  vi.setSystemTime(now+245000);
+  try {
+    expect((await Promise.all([run(),run()])).sort()).toEqual(["processed","skipped"]);
+    expect(await run()).toBe("skipped");
+    expect(await release.getTask("install","task-id")).toMatchObject({state:"partial",modelCalls:1,
+      stages:{qa:{failure:"interrupted"}}});
+    expect(qa).not.toHaveBeenCalled();
+    expect(pm).not.toHaveBeenCalled();
+    expect(await ledger()).toBeFalsy();
+  } finally {vi.useRealTimers();}
+});
+
+test("a failed watchdog push leaves the initial ticket claimable by platform retry",async()=>{
+  const {store,grant,ticket,qa}=await setup();
+  await expect(consumeReview(store,"install",ticket,async()=>grant,async()=>{throw Error("transport");}))
+    .rejects.toThrow("transport");
+  expect(qa).not.toHaveBeenCalled();
+  const delayed=vi.fn(async()=>{});
+  expect(await consumeReview(store,"install",ticket,async()=>grant,delayed)).toBe("processed");
+  expect(delayed).toHaveBeenCalledWith(ticket,expect.any(Number));
+  expect(qa).toHaveBeenCalledTimes(1);
+});
+
+test("recovery cannot close or publish a stage after project access was withdrawn",async()=>{
+  const {store,grant,ticket,qa,pm}=await setup();
+  const release=new ReleaseTeamStore(store,actor);
+  const old=await release.getTask("install","task-id");
+  const stale=Date.now()-240000;
+  await store.transition<any,void>(scope,"review-ticket:"+(ticket as {key:string}).key,null,value=>({
+    state:{...value,status:"claimed",claimedAt:stale},result:undefined
+  }));
+  await release.putTask({...old!,updatedAt:new Date(stale).toISOString(),version:old!.version+1,
+    stages:{...old!.stages,qa:{...old!.stages.qa,status:"running",attempts:1}}},old!.version);
+  const denied={...grant,reader:{...grant.reader,canBrowseProject:async()=>false}};
+  expect(await consumeReview(store,"install",ticket,async()=>denied)).toBe("parked");
+  expect((await release.getTask("install","task-id"))?.state).toBe("working");
+  expect(qa).not.toHaveBeenCalled();
+  expect(pm).not.toHaveBeenCalled();
+});

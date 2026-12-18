@@ -2,8 +2,8 @@ import {createHash,randomUUID} from "node:crypto";
 import {isDeepStrictEqual} from "node:util";
 import {z} from "zod";
 import {advanceRun,initialLedger,type Ledger,type Gate} from "../domain/runs";
-import type {BudgetLimit} from "../domain/budget";
-import type {JiraReader,ReleaseTask} from "../domain/release-team";
+import {quoteCost,type BudgetLimit,type Meter} from "../domain/budget";
+import {DEFAULT_LIMITS,stageLeaseMs,type JiraReader,type ReleaseTask} from "../domain/release-team";
 import {admit} from "../domain/safety-center/controls";
 import type {Caller} from "./hosts/common";
 import {releaseReviewWorker,type BudgetLedger,type ReviewJob,type ReviewQueue,type ReviewModelPort,type WorkerOutcome} from "./hosts/release-review";
@@ -14,7 +14,7 @@ export const REVIEW_QUEUE="docket-reviews";
 const ticketSchema=z.strictObject({key:z.string().regex(/^[a-f0-9]{64}$/),version:z.number().int().positive()});
 type Ticket=z.infer<typeof ticketSchema>;
 type Entry={job:ReviewJob;projectId:string;teamId:string;version:number;epoch:number;created:number;deadline:number;
-  status:"queued"|"claimed"|"parked"|"done"};
+  claimedAt?:number;status:"queued"|"claimed"|"parked"|"done"};
 type Actor=Pick<Caller,"installationId"|"accountId"|"projectId">;
 const scope=(installationId:string)=>({installationId,area:"execution" as const});
 const keyOf=(actor:Actor,id:string)=>createHash("sha256").update(JSON.stringify([
@@ -22,9 +22,9 @@ const keyOf=(actor:Actor,id:string)=>createHash("sha256").update(JSON.stringify(
 ])).digest("hex");
 const resource=(key:string)=>"review-ticket:"+key;
 const reject=():never=>{throw Error("NOT_AVAILABLE");};
-async function publish(ticket:Ticket){
+export async function publishReview(ticket:Ticket,delayInSeconds=0){
   const {Queue}=await import("@forge/events");
-  await new Queue({key:REVIEW_QUEUE}).push({body:ticket,concurrency:{key:"docket-execution",limit:2}});
+  await new Queue({key:REVIEW_QUEUE}).push({body:ticket,delayInSeconds,concurrency:{key:"docket-execution",limit:2}});
 }
 function permitted(ledger:Ledger,entry:Entry){
   if(ledger.safety.stopped || ledger.safety.stopEpoch!==entry.epoch || entry.deadline<=Date.now()) return false;
@@ -37,16 +37,16 @@ function permitted(ledger:Ledger,entry:Entry){
   ].every(area=>admit(controls,{area,agentId,taskId,teamId:entry.teamId,enqueuedAt:entry.created}).ok));
 }
 
-async function mark(store:RevisionStore,site:string,ticket:Ticket,status:Entry["status"]){
+async function mark(store:RevisionStore,site:string,ticket:Ticket,status:Entry["status"],claimedAt?:number){
   return store.transition<Entry|null,Entry>(scope(site),resource(ticket.key),null,current=>{
-    if(!current || current.version!==ticket.version || (current.status!=="claimed" &&
+    if(!current || current.claimedAt!==claimedAt || current.version!==ticket.version || (current.status!=="claimed" &&
       !(current.status==="queued" && status==="parked"))) return reject();
     const state={...current,status};
     return {state,result:state};
   });
 }
 
-export function reviewQueue(store:RevisionStore,caller:Actor,send=publish):ReviewQueue {
+export function reviewQueue(store:RevisionStore,caller:Actor,send=publishReview):ReviewQueue {
   const {installationId:site,accountId,projectId}=caller;
   const read=async(id:string)=>(await store.read<Entry>(scope(site),resource(keyOf(caller,id))))?.value;
   async function issue(job:ReviewJob,status:"queued"|"parked"){
@@ -80,6 +80,9 @@ export interface ReviewGrant {
   model:ReviewModelPort;
   limits:BudgetLimit[];
   unitCost:number;
+  quote?:number;
+  price?:{inputRate:number;outputRate:number};
+  meter?:(role:string)=>Meter|undefined;
   current():boolean;
 }
 
@@ -113,7 +116,7 @@ function sharedBudget(store:RevisionStore,entry:Entry,grant:ReviewGrant,task:Rel
             const previous=current.budget.calls.find(c=>c.id===call.id);
             if(previous && isDeepStrictEqual(previous,call)) continue;
             const gate:Gate={area:{kind:"personal",installationId:site,ownerAccountId},inputVersion,
-              now:call.at,authorized:true,approvalValid:true,maxCost:call.maxCost,limits};
+              now:call.at,authorized:true,approvalValid:true,maxCost:grant.quote ?? call.maxCost,limits};
             const callId=call.id;
             if(!previous){
               if(call.status!=="reserved" || !permitted(current,entry) || !grant.current()) return reject();
@@ -130,9 +133,12 @@ function sharedBudget(store:RevisionStore,entry:Entry,grant:ReviewGrant,task:Rel
               gate.now=Date.now();
               gate.authorized=permitted(state,entry) && grant.current();
               // A release after timeout is not proof that the provider did not bill.
-              state=advanceRun(state,call.actualCost ? {type:"finish",callId,cost:call.actualCost,result:{
+              const meter=grant.meter?.(job.target);
+              const cost=grant.quote===undefined ? (call.actualCost || null) : meter && grant.price ?
+                quoteCost(meter.inputTokens,meter.outputTokens,grant.price.inputRate,grant.price.outputRate) : null;
+              state=advanceRun(state,cost!==null ? {type:"finish",callId,cost,meter,result:call.actualCost ? {
                 conclusion:"Review stage returned",uncertainty:"See the validated report",nextAction:"Review results",sourceIds:[task.issueId]
-              }} : {type:"fail",callId,cost:null,reason:"unknown"},gate);
+              } : null} : {type:"fail",callId,cost:null,reason:"unknown"},gate);
             }
           }
           return {state,result:true};
@@ -143,32 +149,62 @@ function sharedBudget(store:RevisionStore,entry:Entry,grant:ReviewGrant,task:Rel
 }
 
 export async function consumeReview(store:RevisionStore,site:string,input:unknown,
-  resolve?:(task:ReleaseTask)=>Promise<ReviewGrant|null>):Promise<WorkerOutcome>{
+  resolve?:(task:ReleaseTask)=>Promise<ReviewGrant|null>,
+  defer?:(ticket:Ticket,delayInSeconds:number)=>Promise<void>):Promise<WorkerOutcome>{
   const parsed=ticketSchema.safeParse(input);
   if(!parsed.success) return "invalid";
   const ticket=parsed.data;
+  const previous=(await store.read<Entry>(scope(site),resource(ticket.key)))?.value;
+  if(!previous || previous.version!==ticket.version || previous.job.installationId!==site ||
+     (previous.status!=="queued" && previous.status!=="claimed")) return "skipped";
+  const recovery=previous.status==="claimed";
+  const lease=stageLeaseMs(DEFAULT_LIMITS);
+  const now=Date.now();
+  if(recovery && now<=(previous.claimedAt ?? previous.created)+lease) return "skipped";
+  // Enqueue before claiming. If Forge rejects the push, its delivery can retry this same ticket.
+  // The watchdog carries no task data and is a no-op after a successful completion.
+  if(previous.deadline>now) await defer?.(ticket,Math.ceil(lease/1000)+30);
+  const actor={installationId:site,accountId:previous.job.ownerAccountId,projectId:previous.projectId};
+  const release=new ReleaseTeamStore(store,actor);
+  if(recovery && previous.deadline>now) {
+    const task=await release.getTask(site,previous.job.taskId);
+    // A stage can renew its own lease after the ticket was claimed.
+    if(task?.state==="working" && now-Date.parse(task.updatedAt)<=lease) return "skipped";
+  }
   const skipped=Symbol();
   let entry:Entry;
   try {
     entry=await store.transition<Entry|null,Entry>(scope(site),resource(ticket.key),null,old=>{
-      if(!old || old.version!==ticket.version || old.status!=="queued" || old.job.installationId!==site) throw skipped;
-      const state={...old,status:"claimed" as const};
+      if(!old || !isDeepStrictEqual(old,previous)) throw skipped;
+      const state={...old,claimedAt:now,status:"claimed" as const};
       return {state,result:state};
     });
   } catch(error){if(error===skipped) return "skipped";throw error;}
-  const actor={installationId:site,accountId:entry.job.ownerAccountId,projectId:entry.projectId};
-  const release=new ReleaseTeamStore(store,actor);
-  async function park(){await mark(store,site,ticket,"parked");return "parked" as const;}
+  const owns=async()=>{
+    const current=(await store.read<Entry>(scope(site),resource(ticket.key)))?.value;
+    return current?.status==="claimed" && current.version===ticket.version && current.claimedAt===now;
+  };
+  async function park(){
+    if(!await owns()) return "skipped" as const;
+    await mark(store,site,ticket,"parked",now);
+    return "parked" as const;
+  }
   try {
     const task=await release.getTask(site,entry.job.taskId);
-    if(!task || task.state!=="working" || task.version!==ticket.version || task.projectId!==entry.projectId ||
+    if(!task || task.state!=="working" || (recovery ? task.version<ticket.version : task.version!==ticket.version) ||
+       task.ownerAccountId!==actor.accountId || task.projectId!==entry.projectId ||
        task.teamId!==entry.teamId || task.rootTaskId!==entry.job.rootTaskId || !resolve) return park();
-    const enabled=async()=>permitted((await store.read<Ledger>(scope(site),"ledger"))?.value ?? initialLedger(),entry);
+    // Only the original stage, or its continuation after QA, can use the old delivery.
+    if(task.version!==ticket.version && task.stages.qa.status!=="running" && task.stages.pm.status!=="running" &&
+       !(task.stages.qa.status==="done" && task.stages.pm.status==="pending")) return park();
+    const enabled=async()=>await owns() && permitted((await store.read<Ledger>(scope(site),"ledger"))?.value ?? initialLedger(),entry);
     if(!await enabled()) return park();
     const grant=await resolve(task);
     if(!grant?.current() || !Number.isSafeInteger(grant.unitCost) || grant.unitCost<=0) return park();
     const check=async()=>{
-      if(!grant.current() || !await enabled() || !await grant.reader.canViewIssue(actor.accountId,site,task.issueId)) reject();
+      if(!grant.current() || !await enabled() ||
+         !await grant.reader.canBrowseProject(actor.accountId,site,actor.projectId) ||
+         !await grant.reader.canViewIssue(actor.accountId,site,task.issueId)) reject();
     };
     const model:ReviewModelPort={
       qaModelVersion:grant.model.qaModelVersion,pmModelVersion:grant.model.pmModelVersion,
@@ -198,7 +234,7 @@ export async function consumeReview(store:RevisionStore,site:string,input:unknow
     const result=await releaseReviewWorker({store:()=>bound,backgroundAccess:async()=>grant.reader,
       model,budget:sharedBudget(store,entry,grant,task),queue:{...queue,unpark:async()=>check()},
       clock:{now:()=>new Date().toISOString()},ids:{next:prefix=>prefix+"-"+randomUUID()}},entry.job);
-    await mark(store,site,ticket,"done");
+    await mark(store,site,ticket,"done",now);
     return result;
   } catch{return park();}
 }

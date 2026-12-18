@@ -137,6 +137,7 @@ export interface PersonalOverviewFeeds {
   readonly reviewService?: ProjectReviewService;
   readonly reviewServices?: readonly ProjectReviewService[];
   readonly waitingOn?: readonly { readonly requestId: string; readonly issueKey: string; readonly route: string }[];
+  readonly approvals?: readonly { readonly approvalId:string; readonly issueKey:string; readonly route:string }[];
   readonly approvalStore?: Pick<ApprovalStorePort, "list">;
   readonly approvalStores?: readonly Pick<ApprovalStorePort, "list">[];
   readonly risks?: readonly { readonly riskId: string; readonly issueKey: string; readonly severity: string }[];
@@ -1074,6 +1075,13 @@ export class StudioWorkspaceDataStore {
           issueKey,
           route: `/approvals/${record.id}`
         });
+      }
+    }
+
+    for (const item of feeds.approvals ?? []) {
+      if (!seenApprovalIds.has(item.approvalId) && viewer.hasResourceAccess(item.issueKey)) {
+        approvals.push(item);
+        seenApprovalIds.add(item.approvalId);
       }
     }
 

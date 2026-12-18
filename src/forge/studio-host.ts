@@ -1,4 +1,9 @@
-import {interactive} from "./interactive";
+import { studioChannelStore } from "./channel-commit";
+import {interactive,rulesOnly} from "./interactive";
+import {liveApprovals} from "./action-policy";
+import {forgePermissions} from "./permissions";
+import {projectEvidence} from "./project-evidence";
+import {personalEvidenceFeed} from "./hosts/evidence-feed";
 import { createHash } from "node:crypto";
 import api, { route } from "@forge/api";
 import { z } from "zod";
@@ -101,8 +106,37 @@ export async function studioCall(revisions: RevisionStore, context: unknown,
 
     const library:LibraryScope = projectId ? {scopeType:"shared",projectId,installationId}
       : {scopeType:"personal",ownerAccountId:accountId,installationId};
-    const host = new TrackCPersistentHost(revisions,{ports:{
+    const linkedProjects = new Set<string>();
+    const checkedStore = studioChannelStore(revisions,async () => {
+      if (!await authorized(projectId,writing)) return false;
+      for (const target of linkedProjects) if (!await authorized(target,false)) return false;
+      return true;
+    }, name === "studio.channels.reconcile" ? "reconcile" : "normal");
+    const host = new TrackCPersistentHost(checkedStore,{ports:{
       ...studioFeedPorts(revisions,context),
+      evidenceSnapshot:async actor=>{
+        if(projectId || actor.accountId!==accountId || actor.installationId!==installationId) return null;
+        const caller={...identity,moduleKey:"docket-global"};
+        const permissions=forgePermissions(accountId);
+        const result=await personalEvidenceFeed({
+          project:{...rulesOnly,revisions,permissions:{...permissions,project:async(user,id)=>{
+            const result=await permissions.project(user,id);
+            if(!result) throw Error("NOT_AVAILABLE");
+            return result;
+          }},
+            jira:(_,id)=>projectEvidence({installationId,projectId:id})},
+          approvals:liveApprovals(revisions,caller),
+          projects:async()=>{
+            // A partial listing cannot establish totals. Do not accept caller-provided project IDs.
+            const response=await api.asUser().requestJira(route`/rest/api/3/project/search?maxResults=50`);
+            if(!response.ok) throw Error("NOT_AVAILABLE");
+            const page=z.object({isLast:z.literal(true),values:z.array(z.object({id:z.string().regex(/^[1-9]\d*$/)})).max(50)})
+              .parse(await response.json());
+            return page.values.map(p=>p.id);
+          }
+        },caller);
+        return result.ok ? result.data : null;
+      },
       isProjectMember:(user,target)=>user===accountId && target===projectId ? authorized(target,false):Promise.resolve(false)
     }});
     let collection=(await revisions.read<PersistedDefinitionCollection>(scope,definitions))?.value;
@@ -157,7 +191,11 @@ export async function studioCall(revisions: RevisionStore, context: unknown,
     } else {
       if (credential.test(JSON.stringify(fields))) throw Error();
       data=await liveOperation(host,library,{installationId,accountId,canManageProject:!!projectId && writing},
-        name,fields,projectId=>authorized(projectId,false));
+        name,fields,async target => {
+          if (!await authorized(target,false)) return false;
+          linkedProjects.add(target);
+          return true;
+        });
     }
     return await authorized(projectId,writing) ? {ok:true,requestId,data:data ?? null} : error(requestId);
   } catch (cause) {

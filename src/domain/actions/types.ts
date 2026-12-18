@@ -116,6 +116,8 @@ export interface ApprovalVerifier {
 export interface SafetyGate {
   admit(input: {
     installationId: string; accountId: AccountId; actionId: string; kind: ActionKind; target: TargetRef; at: string;
+    /** The claimed dispatch about to be sent; a change-volume reservation is keyed by it so a replay is not counted twice. */
+    dispatchId?: string;
   }): Promise<{ ok: true } | { ok: false; code: "STOPPED" | "LIMIT_REACHED" }>;
 }
 

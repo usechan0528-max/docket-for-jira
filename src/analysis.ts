@@ -1,3 +1,4 @@
+import {reconcileConfiguredBilling} from "./forge/billing-evidence";
 import {getAppContext} from "@forge/api";
 import {revisions} from "./forge/database";
 import {automaticGrant,rulesOnly} from "./forge/interactive";
@@ -14,5 +15,6 @@ export async function intake(event:unknown) {
     await processEvent(event);
 }
 export async function reconcile() {
-  await processEvent({type:"reconcile"});
+  await Promise.all([processEvent({type:"reconcile"}),
+    reconcileConfiguredBilling(revisions,getAppContext().installationAri.installationId)]);
 }

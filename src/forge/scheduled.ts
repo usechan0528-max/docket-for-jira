@@ -1,11 +1,13 @@
 import { index, queue, type Ticket } from "./schedule-index";
 import type { RevisionStore } from "./storage";
-import { channelSnapshot } from "./channels";
+import { channelSnapshot, type ChannelPorts } from "./channels";
 
+type Sources=NonNullable<ChannelPorts["sources"]>;
 type Subject = {installationId:string;accountId:string;projectId:string};
 export async function dispatchDue(store:RevisionStore,installationId:string,
   access:(subject:Subject)=>Promise<boolean>,
-  accountAccess:(subject:Omit<Subject,"projectId">)=>Promise<boolean>=async()=>false) {
+  accountAccess:(subject:Omit<Subject,"projectId">)=>Promise<boolean>=async()=>false,
+  sources?:(...args:[...Parameters<Sources>,Ticket["scope"]])=>ReturnType<Sources>) {
   const scope=queue(installationId);
   const items=(await store.read<Ticket[]>(scope,index))?.value ?? [];
   const done=new Set<string>();
@@ -21,10 +23,11 @@ export async function dispatchDue(store:RevisionStore,installationId:string,
     const {accountId,roomId,scopeKey,epoch}=ticket;
     try {
       const result=await channelSnapshot(store,ticket.scope,{installationId,accountId},
-        async()=>ticket.scope.area==="project" || accountAccess({installationId,accountId}),{roomId,scopeKey,epoch,access});
+        async()=>ticket.scope.area==="project" || accountAccess({installationId,accountId}),{roomId,scopeKey,epoch,access,ticketId:ticket.id,
+          sources:sources && ((actor,room)=>sources(actor,room,ticket.scope))});
       if (result) {
         count+=result.delivered;
-        done.add(ticket.id);
+        if (!result.pendingDelivery) done.add(ticket.id);
       }
     } catch { /* Leave uncertain deliveries pending for a fresh permission check. */ }
   }

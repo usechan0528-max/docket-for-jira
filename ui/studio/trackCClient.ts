@@ -47,6 +47,34 @@ export interface TrackCBridgeClient {
     deploymentId: string,
     expectedVersion: number
   ): Promise<TeamDeployment>;
+  listParticipants?(scope:"shared",deploymentId:string,expectedVersion:number):Promise<
+    readonly { id:string; name:string; canSend:boolean; canPin:boolean }[]>;
+  verifyCitations?(scope:"personal",citations:readonly {sourceId:string;citedRevision:string}[]):Promise<{
+    items:readonly {sourceId:string;citedRevision:string;status:"valid"|"stale"|"denied"|"revoked"}[]
+  }>;
+  updateParticipants?(
+    scope: "personal" | "shared",
+    deploymentId: string,
+    expectedVersion: number,
+    humans: readonly { id: string; name: string; canSend: boolean; canPin: boolean }[]
+  ): Promise<TeamDeployment>;
+  getChannelRecoveryStatus?(
+    scope: "personal" | "shared"
+  ): Promise<{
+    readonly inSync: boolean;
+    readonly stateVersion: number;
+    readonly expectedChannelDirectoryVersion: number;
+    readonly actualChannelDirectoryVersion: number;
+    readonly revocationEpoch: number;
+    readonly recoveryAction: "none" | "republish_authoritative_channels";
+  }>;
+  reconcileChannelDirectory?(
+    scope: "personal" | "shared"
+  ): Promise<{
+    readonly inSync: boolean;
+    readonly expectedChannelDirectoryVersion: number;
+    readonly actualChannelDirectoryVersion: number;
+  }>;
   previewDefinition(
     scope: "personal" | "shared",
     definitionId: string,
@@ -89,6 +117,7 @@ export interface TrackCBridgeClient {
     readonly consentActive: boolean;
     readonly insights: InsightsResult;
     readonly coachingPlan: CoachingPlanResult;
+    readonly evidenceSummary?: {waiting:number;approvals:number;risks:number} | null;
     readonly goals: readonly CoachingGoal[];
   }>;
   setInsightsConsent(active: boolean): Promise<{ readonly active: boolean; readonly version: number }>;

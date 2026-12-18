@@ -4,9 +4,13 @@ import {randomUUID} from "node:crypto";
 import {z} from "zod";
 import {callerFrom,fail,guarded,ok,type Caller} from "./hosts/common";
 import {projectHost,ProjectRecords,runtimeSettings,type ProjectHostDeps} from "./hosts/project";
-import {workspaceHost,type WorkspaceHostDeps} from "./hosts/workspace";
+import {workspaceFor,workspaceHost,type WorkspaceHostDeps} from "./hosts/workspace";
+import {liveApprovals} from "./action-policy";
+import {jiraActionsHost} from "./hosts/jira-actions";
+import {FIRST_INTEGRATION_GATES} from "./hosts/common";
+import {revisionControlStore} from "./hosts/safety";
 import {approvalsHost} from "./hosts/approvals";
-import {forgeJiraWorkPort,forgeTargetVersion} from "./hosts/jira-write-forge";
+import {forgeJiraWorkPort,forgeJiraGateway,forgeTargetResolver,forgeCurrentFields,forgeCreateMeta} from "./hosts/jira-write-forge";
 import {reviewQueue} from "./review-runtime";
 import {releaseReviewHost} from "./hosts/release-review";
 import {ReleaseTeamStore} from "./release-store";
@@ -112,14 +116,18 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
     }
     if(routeName==="workspace.call" && global)
       return workspaceHost(workspaceDeps(store,caller),caller,input);
+    if(routeName==="jira.actions" && global) {
+      if(action!=="draft" && action!=="preview") return fail("DISABLED");
+      return jiraActionsHost({
+        gates:FIRST_INTEGRATION_GATES,revisions:store,jira:forgeJiraGateway(caller),
+        resolver:forgeTargetResolver(caller),fields:forgeCurrentFields,createMeta:forgeCreateMeta,
+        controls:revisionControlStore(store),approvals:liveApprovals(store,caller),
+        tasks:owner=>workspaceFor(workspaceDeps(store,owner),owner)
+      },caller,input);
+    }
     if(routeName==="approval.call" && (global || moduleKey==="docket-project")) {
       if(!z.strictObject({action:z.literal("list")}).safeParse(input).success || (!global && !projectId)) return fail();
-      // Never display a linked task or evidence without the corresponding live source grant.
-      return approvalsHost({revisions:store,access:()=>({accountId,current:(record,op)=>op==="read" &&
-        !record.evidence.length && !record.links.taskId && !record.links.conversationId}),
-        ports:{clock:{now:Date.now},ids:{next:randomUUID},targets:{currentVersion:forgeTargetVersion},
-          policy:{load:disabled},permissions:{jiraPermission:async()=>"denied",isEligibleApprover:async()=>false,
-            canViewTarget:async(id,target)=>id===accountId && await forgeTargetVersion(target)?"granted":"denied"}}},
+      return approvalsHost(liveApprovals(store,caller),
         global?{...caller,projectId:undefined}:caller,input);
     }
     if(!projectId || !["docket-project","docket-settings","docket-issue"].includes(moduleKey)) return fail();

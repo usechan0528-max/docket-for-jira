@@ -161,3 +161,19 @@ test("live personal document, skill, insights and overview calls cannot supply a
   expect(await call("overview.get")).toMatchObject({ok:true});
   expect(await call("insights.get")).toMatchObject({data:{consentActive:false}});
 });
+
+test("personal overview derives project candidates from the user and rejects incomplete listings", async()=>{
+  const {revisions}=setup();
+  const get=()=>studioCall(revisions,ctx,"personal",{name:"overview.get",payload:{requestId:"get"}});
+  request.mockResolvedValue({ok:true,json:async()=>({isLast:false,values:[{id:"10"}]})});
+  expect(await get()).toMatchObject({ok:true,data:{widgets:expect.arrayContaining([
+    expect.objectContaining({id:"waiting_on",unavailable:true})])}});
+  expect(request).toHaveBeenCalledWith(expect.stringContaining("/rest/api/3/project/search"));
+  request.mockImplementation(async(path:string)=>({ok:true,json:async()=>path.includes("project/search")
+    ? {isLast:true,values:[{id:"20"}]} : {permissions:{BROWSE_PROJECTS:{havePermission:true}}}}));
+  const result=await get();
+  expect(result).toMatchObject({ok:true,data:{widgets:expect.arrayContaining([
+    expect.objectContaining({id:"waiting_on",count:0})])}});
+  expect(JSON.stringify(result)).not.toContain("unavailable");
+  expect(request.mock.calls.some(([p])=>p.includes("projectId=20"))).toBe(true);
+});

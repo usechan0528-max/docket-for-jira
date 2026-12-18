@@ -15,8 +15,8 @@
         "P07"
       ],
       "track": "A",
-      "offline_summary": "3f0438c: All 13 commands routed. Tested Chrome navigation, server reference grants, scheduled ticks, duplicate delivery and stop fencing.",
-      "blocked_reason": "Deployment channels and read-only approval lists are connected locally. Forge installation, linked-source grants and approval execution remain pending."
+      "offline_summary": "cc593bd: Tested command routing, scheduled index repair, fresh recipient and issue visibility, and partial channel publication failures.",
+      "blocked_reason": "Channel status verified on two development sites. Multi-user revocation, live failure recovery and approval execution remain pending."
     },
     {
       "step": 1,
@@ -34,8 +34,8 @@
         "P19"
       ],
       "track": "A",
-      "offline_summary": "3f0438c: Tested thread-bound tasks, controls, queue claims, metering and collection under fake authority.",
-      "blocked_reason": "Task access and deployment grants are connected locally. Live delegation, authorized model execution and billing verification remain pending."
+      "offline_summary": "cc593bd: Tested scoped grants, task binding, failed dispatch recovery, owner-only proposals, metering and signed settlement.",
+      "blocked_reason": "Live delegation requires approved grants, prices and billing evidence."
     },
     {
       "step": 2,
@@ -50,8 +50,8 @@
         "P17"
       ],
       "track": "A",
-      "offline_summary": "3f0438c: Tested agenda types, meeting modes, guarded interventions and independent opinions with fake models.",
-      "blocked_reason": "Awaiting integrated participants, policy, model and approval providers."
+      "offline_summary": "cc593bd: Tested meeting modes, participant consent, independent opinions and guarded draft collection with fake providers.",
+      "blocked_reason": "Live meetings require integrated participants, policy, model and approval providers."
     },
     {
       "step": 3,
@@ -65,8 +65,8 @@
         "P17"
       ],
       "track": "A",
-      "offline_summary": "3f0438c: Tested severity routing, hold, cancellation and metered draft collection. No external publication.",
-      "blocked_reason": "Awaiting live recipient and policy providers, billing and approved delivery."
+      "offline_summary": "cc593bd: Tested severity routing, holds, cancellation and private draft collection without publication.",
+      "blocked_reason": "Live recipient checks, billing and approved delivery remain pending."
     }
   ]
 }
