@@ -24,7 +24,38 @@ export interface ProjectRuntimeOptions {
   dailyLimit?: number;
 }
 
-interface Tracked {
+/**
+ * Durable project settings that drive the runtime. Owned by the settings record; the runtime
+ * only reads them when it is restored for an invocation.
+ */
+export interface RuntimeSettings {
+  enabled: boolean;
+  paused: boolean;
+  mode: "automatic" | "manual";
+  excludedLabels: readonly string[];
+  policy: RequestPolicy;
+  dailyLimit: number | null;
+}
+
+/**
+ * Durable per-project tracking state, restored for every invocation (resolver, event or
+ * schedule). It holds ids, phases and counters only — never Jira text or model output.
+ */
+export interface RuntimeRecord {
+  issues: Tracked[];
+  seenEvents: string[];
+  discovery: { cursor: string | null; done: boolean; passSeen: string[] };
+  lastCheckedAt: string | null;
+  sequence: number;
+  dailyCalls: Record<string, number>;
+  /** Settings the phases above were last derived from; a difference is re-applied on restore. */
+  applied: { enabled: boolean; mode: "automatic" | "manual"; excludedLabels: string[]; policyVersion: string } | null;
+}
+
+const MAX_SEEN_EVENTS = 2000;
+const MAX_CACHED_PER_ISSUE = 2;
+
+export interface Tracked {
   issueId: string;
   statusCategory: StatusCategory;
   updatedAt: string;
@@ -51,7 +82,8 @@ const MAX_AUTOMATIC_RETRIES = 2;
 export class ProjectRuntime {
   private readonly issues = new Map<string, Tracked>();
   private readonly seenEvents = new Set<string>();
-  private readonly cache = new Map<string, Interpretation>();
+  /** Validated interpretations per issue, so they are dropped together with the issue. */
+  private readonly cache = new Map<string, Map<string, Interpretation>>();
   private readonly dailyCalls = new Map<string, number>();
   private readonly background: Promise<unknown>[] = [];
   private enabled = false;
@@ -68,6 +100,79 @@ export class ProjectRuntime {
   constructor(private readonly options: ProjectRuntimeOptions) {
     this.policy = options.policy;
     this.dailyLimit = options.dailyLimit;
+  }
+
+  // ── Persistence ───────────────────────────────────────────────────────────
+
+  /**
+   * Rebuilds a runtime for one invocation from the durable settings and tracking record.
+   * Settings changed since the record was written are applied with their normal effects
+   * (enable re-verifies everything, a new policy re-queues analysed issues, exclusions and
+   * mode are re-evaluated), so a lost record update can never leave stale results current.
+   */
+  static restore(options: Omit<ProjectRuntimeOptions, "policy" | "dailyLimit">, settings: RuntimeSettings,
+    record: RuntimeRecord | null, cache?: Readonly<Record<string, ReadonlyArray<[string, Interpretation]>>>): ProjectRuntime {
+    const runtime = new ProjectRuntime({
+      ...options, policy: settings.policy, ...(settings.dailyLimit !== null ? { dailyLimit: settings.dailyLimit } : {})
+    });
+    for (const [issueId, entries] of Object.entries(cache ?? {})) {
+      if (record?.issues.some(issue => issue.issueId === issueId)) runtime.cache.set(issueId, new Map(entries));
+    }
+    const applied = record?.applied ?? null;
+    if (record) {
+      for (const issue of record.issues) runtime.issues.set(issue.issueId, { ...issue, labels: [...issue.labels] });
+      for (const id of record.seenEvents) runtime.seenEvents.add(id);
+      runtime.discovery = { cursor: record.discovery.cursor, done: record.discovery.done, passSeen: new Set(record.discovery.passSeen) };
+      runtime.lastCheckedAt = record.lastCheckedAt;
+      runtime.sequence = record.sequence;
+      for (const [day, calls] of Object.entries(record.dailyCalls)) runtime.dailyCalls.set(day, calls);
+    }
+    runtime.mode = applied?.mode ?? settings.mode;
+    runtime.excludedLabels = new Set(applied?.excludedLabels ?? settings.excludedLabels);
+    runtime.paused = settings.paused;
+    if (settings.enabled && applied?.enabled !== true) {
+      runtime.enable();
+    } else {
+      runtime.enabled = settings.enabled;
+    }
+    if (applied && settings.enabled && applied.policyVersion !== settings.policy.version) runtime.applyPolicy(settings.policy);
+    const labels = [...settings.excludedLabels].sort();
+    if (JSON.stringify(labels) !== JSON.stringify([...runtime.excludedLabels].sort())) runtime.setExcludedLabels(labels);
+    if (runtime.mode !== settings.mode) runtime.setMode(settings.mode);
+    return runtime;
+  }
+
+  /** Tracking state to persist after the invocation. */
+  exportRecord(): RuntimeRecord {
+    const seen = [...this.seenEvents];
+    return {
+      issues: [...this.issues.values()].map(issue => ({ ...issue, labels: [...issue.labels] })),
+      seenEvents: seen.slice(Math.max(0, seen.length - MAX_SEEN_EVENTS)),
+      discovery: { cursor: this.discovery.cursor, done: this.discovery.done, passSeen: [...this.discovery.passSeen] },
+      lastCheckedAt: this.lastCheckedAt,
+      sequence: this.sequence,
+      dailyCalls: Object.fromEntries(this.dailyCalls),
+      applied: { enabled: this.enabled, mode: this.mode, excludedLabels: [...this.excludedLabels], policyVersion: this.policy.version }
+    };
+  }
+
+  /**
+   * Validated interpretations reusable by later invocations (P19), newest last and bounded
+   * per issue. Issues no longer tracked (deleted, moved, unreadable) have none.
+   */
+  interpretations(perIssue = MAX_CACHED_PER_ISSUE): Record<string, Array<[string, Interpretation]>> {
+    const out: Record<string, Array<[string, Interpretation]>> = {};
+    for (const [issueId, entries] of this.cache) {
+      if (!this.issues.has(issueId) || entries.size === 0) continue;
+      out[issueId] = [...entries.entries()].slice(-perIssue);
+    }
+    return out;
+  }
+
+  private cacheFor(issueId: string): Map<string, Interpretation> {
+    let entries = this.cache.get(issueId);
+    if (!entries) this.cache.set(issueId, entries = new Map());
+    return entries;
   }
 
   // ── Settings ──────────────────────────────────────────────────────────────
@@ -251,7 +356,7 @@ export class ProjectRuntime {
       interpreter: this.options.interpreter,
       budget: this.limitedBudget(),
       rootTaskId: `project:${this.options.projectId}:${issueId}`,
-      cache: this.cache,
+      cache: this.cacheFor(issueId),
       ...(this.options.roles ? { roles: this.options.roles } : {})
     }, stored?.assessment);
 
@@ -312,7 +417,7 @@ export class ProjectRuntime {
       if (!stored || fetched.kind !== "facts") continue;
       const result = await analyzeIssue(fetched.facts, policy, {
         interpreter: this.options.interpreter, budget: this.limitedBudget(),
-        rootTaskId: `preview:${this.options.projectId}:${issue.issueId}`, cache: this.cache,
+        rootTaskId: `preview:${this.options.projectId}:${issue.issueId}`, cache: this.cacheFor(issue.issueId),
         ...(this.options.roles ? { roles: this.options.roles } : {})
       }, stored.assessment);
       if (result.assessment.status === "held") {
@@ -377,6 +482,11 @@ export class ProjectRuntime {
   isShown(issueId: string): boolean {
     const issue = this.issues.get(issueId);
     return this.enabled && issue !== undefined && issue.phase !== "excluded";
+  }
+
+  /** Processing phase of one tracked issue; callers check the viewer's access first. */
+  phase(issueId: string): IssuePhase | null {
+    return this.enabled ? this.issues.get(issueId)?.phase ?? null : null;
   }
 
   pendingIssueIds(): string[] {
@@ -465,6 +575,7 @@ export class ProjectRuntime {
 
   private async remove(issueId: string): Promise<void> {
     this.issues.delete(issueId);
+    this.cache.delete(issueId);
     await this.options.store.remove(issueId);
   }
 

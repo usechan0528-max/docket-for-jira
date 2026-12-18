@@ -1,0 +1,152 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import type { BudgetPort, Interpreter, RequestPolicy } from "../../domain/requests/types.js";
+import { ProjectRuntime } from "../project/runtime.js";
+import type { ProjectJiraPort, RefreshSignals, RuntimeEvent } from "../project/types.js";
+import type { RevisionStore } from "../storage.js";
+import { fencedStore, ProjectRecords, runtimeSettings, type ParkedEvent } from "./project.js";
+
+/**
+ * Jira product events and the scheduled reconcile for shared project analysis (P02, P14,
+ * P16, P17, P19 · MVP M03, T06).
+ *
+ * Events carry no trust: only the issue and project ids are taken, and the runtime re-reads
+ * the content through the background grant. Every intake (event, parked replay, schedule)
+ * goes through one path: restore → intake → settle → reconcile → runPending → save.
+ * Without an offline grant the event is parked as ids only: no Jira read, no model call and
+ * no result. Disabled projects do nothing and write nothing. There is no Jira write path.
+ */
+
+/** Offline, project-scoped read access for background work. Null when none is provisioned. */
+export interface BackgroundGrant {
+  jira: ProjectJiraPort;
+}
+
+export interface ProjectEventDeps {
+  /** Server-derived from the Forge invocation context, never from the event payload. */
+  installationId: string;
+  revisions: RevisionStore;
+  backgroundGrant(projectId: string): Promise<BackgroundGrant | null>;
+  /** Execution-gated interpreter and the shared P17 budget. */
+  interpreter: Interpreter;
+  budget: BudgetPort;
+  clock: () => string;
+  signals?: RefreshSignals;
+  defaultPolicy?: RequestPolicy;
+  limits?: { maxPages?: number; maxAnalyses?: number };
+}
+
+export type ProjectEventOutcome =
+  | { projectId: string; outcome: "processed" | "duplicate" | "parked" | "ignored" }
+  | { projectId: null; outcome: "invalid" };
+
+const RETRY_PASS = 10;
+const jiraId = z.string().regex(/^[1-9]\d{0,17}$/);
+const stamp = z.union([z.string().max(64), z.number()]).optional();
+const EVENT_TYPES = [
+  "avi:jira:created:issue", "avi:jira:updated:issue", "avi:jira:deleted:issue",
+  "avi:jira:commented:issue", "avi:jira:deleted:comment"
+] as const;
+const productEvent = z.object({
+  eventType: z.enum(EVENT_TYPES),
+  issue: z.object({
+    id: jiraId,
+    fields: z.object({ project: z.object({ id: jiraId }).optional(), updated: stamp }).passthrough().optional()
+  }).passthrough(),
+  comment: z.object({ id: jiraId, updated: stamp }).passthrough().optional(),
+  changelog: z.object({ id: z.union([jiraId, z.number()]).optional() }).passthrough().optional(),
+  timestamp: stamp
+}).passthrough();
+const scheduled = z.object({ type: z.literal("reconcile"), projectId: jiraId.optional() }).strict();
+
+const kindOf = (type: (typeof EVENT_TYPES)[number]): RuntimeEvent["type"] =>
+  type === "avi:jira:deleted:issue" ? "issue_deleted"
+    : type === "avi:jira:commented:issue" || type === "avi:jira:deleted:comment" ? "comment_changed" : "issue_updated";
+
+/** Stable id for redelivered copies of the same product event (ids and timestamps only). */
+function eventId(event: z.output<typeof productEvent>): string {
+  const parts = [event.eventType, event.issue.id, event.comment?.id ?? "", String(event.comment?.updated ?? ""),
+    String(event.issue.fields?.updated ?? ""), String(event.changelog?.id ?? ""), String(event.timestamp ?? "")];
+  return "jira:" + createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
+}
+
+/** Forge trigger entry for product events and the scheduled reconcile. */
+export async function projectEventHandler(deps: ProjectEventDeps, input: unknown): Promise<ProjectEventOutcome[]> {
+  const reconcile = scheduled.safeParse(input);
+  if (reconcile.success) {
+    const projects = reconcile.data.projectId
+      ? [reconcile.data.projectId]
+      : await ProjectRecords.indexed(deps.revisions, deps.installationId);
+    const outcomes: ProjectEventOutcome[] = [];
+    for (const projectId of projects) {
+      // One failing project must not stop the others; it is retried on the next schedule.
+      try { outcomes.push(await runProject(deps, projectId, null, true)); } catch { outcomes.push({ projectId, outcome: "ignored" }); }
+    }
+    return outcomes;
+  }
+  const parsed = productEvent.safeParse(input);
+  if (!parsed.success) return [{ projectId: null, outcome: "invalid" }];
+  const event = parsed.data;
+  const intake: RuntimeEvent = { eventId: eventId(event), type: kindOf(event.eventType), issueId: event.issue.id };
+  const projectId = event.issue.fields?.project?.id;
+  if (projectId) return [await runProject(deps, projectId, intake, false)];
+  // Deletions may arrive without fields: route to enabled projects that track the issue.
+  const outcomes: ProjectEventOutcome[] = [];
+  for (const candidate of await ProjectRecords.indexed(deps.revisions, deps.installationId)) {
+    const tracking = await new ProjectRecords(deps.revisions, deps.installationId, candidate).tracking();
+    if (tracking.value.runtime?.issues.some(issue => issue.issueId === intake.issueId)) {
+      outcomes.push(await runProject(deps, candidate, intake, false));
+    }
+  }
+  return outcomes;
+}
+
+async function runProject(deps: ProjectEventDeps, projectId: string, intake: RuntimeEvent | null,
+  reconcile: boolean): Promise<ProjectEventOutcome> {
+  const records = new ProjectRecords(deps.revisions, deps.installationId, projectId);
+  const settings = await records.settings(deps.clock, deps.defaultPolicy);
+  if (!settings.value.enabled) return { projectId, outcome: "ignored" };
+  const tracking = await records.tracking();
+
+  const grant = await deps.backgroundGrant(projectId);
+  if (!grant) {
+    if (!intake) return { projectId, outcome: "parked" };
+    const parked: ParkedEvent = { issueId: intake.issueId, kind: intake.type === "issue_deleted" ? "removed" : "changed" };
+    const list = tracking.value.parked.filter(p => !(p.issueId === parked.issueId && p.kind === parked.kind));
+    await records.saveTracking(tracking, { ...tracking.value, parked: [...list, parked] });
+    return { projectId, outcome: "parked" };
+  }
+
+  const cache = await records.cache();
+  const runtime = ProjectRuntime.restore({
+    installationId: deps.installationId, projectId, jira: grant.jira, interpreter: deps.interpreter, budget: deps.budget,
+    clock: deps.clock, store: fencedStore(records, settings.value, deps.clock, { allowRemove: true }),
+    ...(deps.signals ? { signals: deps.signals } : {})
+  }, runtimeSettings(settings.value), tracking.value.runtime, cache.value);
+
+  // Parked ids are replayed through the same intake; replay ids never collide with Jira ids.
+  const consumed = [...tracking.value.parked];
+  const replayAt = deps.clock();
+  consumed.forEach((p, i) => runtime.handleEvent({
+    eventId: `parked:${replayAt}:${i}:${p.issueId}`, issueId: p.issueId,
+    type: p.kind === "removed" ? "issue_deleted" : "issue_updated"
+  }));
+  let outcome: "processed" | "duplicate" = "processed";
+  if (intake && runtime.handleEvent(intake) === "duplicate") outcome = "duplicate";
+  if (outcome === "duplicate" && consumed.length === 0) return { projectId, outcome };
+
+  await runtime.settle();
+  if (reconcile) await runtime.reconcile({ maxPages: deps.limits?.maxPages ?? 20 });
+  await runtime.runPending({ max: deps.limits?.maxAnalyses ?? 50 });
+  // A commit that lost a storage race to a concurrent invocation is re-queued; retry it once here.
+  // Not after a stop fence: pause, disable or a new policy since the start means no more work here.
+  if (runtime.pendingIssueIds().length > 0) {
+    const now = (await records.settings(deps.clock, deps.defaultPolicy)).value;
+    if (now.enabled && !now.paused && now.generation === settings.value.generation) await runtime.runPending({ max: RETRY_PASS });
+  }
+
+  const next = runtime.exportRecord();
+  await records.saveTracking(tracking, { runtime: next, parked: [] }, consumed);
+  await records.saveCache(cache, runtime.interpretations(), next.issues.map(i => i.issueId));
+  return { projectId, outcome };
+}

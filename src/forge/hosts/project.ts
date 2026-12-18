@@ -1,0 +1,501 @@
+import { z } from "zod";
+import type { BudgetPort, Interpreter, RequestPolicy } from "../../domain/requests/types.js";
+import { ProjectRuntime } from "../project/runtime.js";
+import type { RuntimeRecord, RuntimeSettings } from "../project/runtime.js";
+import { ProjectReviewService } from "../project/surfaces.js";
+import type {
+  DirectoryPort, PolicyVersionRecord, ReviewAccessPort, ReviewState, ReviewerActivityRow, Decision, Report
+} from "../project/surfaces.js";
+import type { IssuePhase, ProjectJiraPort, RefreshSignals, ResultStore } from "../project/types.js";
+import { ProjectResultStore } from "../project-results.js";
+import type { RevisionStore, Scope } from "../storage.js";
+import { command, fail, guarded, ids, ok, type Caller, type HostCode, type HostResult, type PermissionPort } from "./common.js";
+
+/**
+ * Project page, project settings page and issue panel host (P02, P05, P08, P10, P12, P14).
+ *
+ * Every invocation rebuilds the shared runtime and review service from durable records, so a
+ * later invocation (or the event handler) sees the same settings, decisions, reports and policy
+ * history. Identity and project come only from the Forge context; admin and browse rights are
+ * asked from the PermissionPort on every invocation. There is no Jira write path here.
+ */
+
+// ── Durable records ──────────────────────────────────────────────────────────
+
+export interface ProjectSettingsRecord {
+  enabled: boolean;
+  paused: boolean;
+  mode: "automatic" | "manual";
+  excludedLabels: string[];
+  dailyLimit: number | null;
+  reviewers: string[];
+  settingsVersion: number;
+  /** Stop generation: bumped by enable, disable, pause, resume and policy publish. */
+  generation: number;
+  versions: PolicyVersionRecord[];
+}
+
+export interface ProjectReviewRecord {
+  decisions: Decision[];
+  reviewerRows: ReviewerActivityRow[];
+  reports: Report[];
+  counter: number;
+}
+
+export interface PersonalProjectRecord {
+  hidden: string[];
+  previews: Record<string, { key: string; baseVersion: number }>;
+  pendingRestore: { key: string; from: number } | null;
+}
+
+/** Ids only. "removed" entries are re-verified (and removed if unreadable) once a grant exists. */
+export interface ParkedEvent { issueId: string; kind: "changed" | "removed" }
+
+export interface TrackingRecord {
+  runtime: RuntimeRecord | null;
+  parked: ParkedEvent[];
+}
+
+export type InterpretationCache = ReturnType<ProjectRuntime["interpretations"]>;
+
+export const PROJECT_RESOURCES = {
+  settings: "project-settings-v1",
+  review: "project-review-v1",
+  tracking: "project-tracking-v1",
+  cache: "project-interpretations-v1",
+  index: "project-automation-index-v1",
+  personal: (projectId: string) => "project-personal-v1:" + projectId
+} as const;
+
+export const DEFAULT_POLICY: RequestPolicy = Object.freeze({ version: "policy-1" });
+
+interface Envelope<T> { rev: number; data: T | null }
+export interface Loaded<T> { rev: number; value: T; stored: boolean }
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/**
+ * Versioned project records over RevisionStore. Saves are compare-and-set against the
+ * revision that was loaded; a merge function, when given, folds concurrent changes in.
+ */
+export class ProjectRecords {
+  readonly project: Extract<Scope, { area: "project" }>;
+
+  constructor(readonly revisions: RevisionStore, readonly installationId: string, readonly projectId: string) {
+    this.project = { installationId, area: "project", projectId };
+  }
+
+  personalScope(accountId: string): Scope {
+    return { installationId: this.installationId, area: "personal", ownerId: accountId };
+  }
+
+  async load<T>(scope: Scope, resource: string, initial: () => T): Promise<Loaded<T>> {
+    const row = await this.revisions.read<Envelope<T>>(scope, resource);
+    const data = row?.value.data ?? null;
+    return { rev: row?.value.rev ?? 0, value: data ?? initial(), stored: data !== null };
+  }
+
+  /** Returns false when nothing changed (no write). Throws VERSION_CONFLICT without merge. */
+  async save<T>(scope: Scope, resource: string, loaded: Loaded<T>, next: T, merge?: (latest: T | null) => T): Promise<boolean> {
+    if (loaded.stored && same(loaded.value, next)) return false;
+    if (!loaded.stored && same(loaded.value, next)) return false;
+    await this.revisions.transition<Envelope<T>, void>(scope, resource, { rev: 0, data: null }, state => {
+      if (state.rev === loaded.rev) return { state: { rev: state.rev + 1, data: next }, result: undefined };
+      if (!merge) throw Error("VERSION_CONFLICT");
+      return { state: { rev: state.rev + 1, data: merge(state.data) }, result: undefined };
+    });
+    return true;
+  }
+
+  settings(clock: () => string, policy: RequestPolicy = DEFAULT_POLICY) {
+    return this.load<ProjectSettingsRecord>(this.project, PROJECT_RESOURCES.settings, () => defaultSettings(clock, policy));
+  }
+
+  tracking() {
+    return this.load<TrackingRecord>(this.project, PROJECT_RESOURCES.tracking, () => ({ runtime: null, parked: [] }));
+  }
+
+  cache() {
+    return this.load<InterpretationCache>(this.project, PROJECT_RESOURCES.cache, () => ({}));
+  }
+
+  saveTracking(loaded: Loaded<TrackingRecord>, next: TrackingRecord, consumed: readonly ParkedEvent[] = []) {
+    return this.save(this.project, PROJECT_RESOURCES.tracking, loaded, next,
+      latest => mergeTracking(loaded.value, next, latest, consumed));
+  }
+
+  saveCache(loaded: Loaded<InterpretationCache>, next: InterpretationCache, tracked: readonly string[]) {
+    return this.save(this.project, PROJECT_RESOURCES.cache, loaded, next, latest => {
+      const merged: InterpretationCache = {};
+      for (const id of tracked) {
+        const entry = same(loaded.value[id], next[id]) ? latest?.[id] ?? next[id] : next[id];
+        if (entry) merged[id] = entry;
+      }
+      return merged;
+    }).catch(cause => {
+      // The cache is an optimisation (P19); a full record never blocks analysis results.
+      if (cause instanceof Error && cause.message === "CAPACITY_HELD") return false;
+      throw cause;
+    });
+  }
+
+  /** Installation-wide list of enabled projects for the scheduled reconcile. */
+  async setIndexed(enabled: boolean): Promise<void> {
+    const scope: Scope = { installationId: this.installationId, area: "execution" };
+    const loaded = await this.load<string[]>(scope, PROJECT_RESOURCES.index, () => []);
+    const apply = (list: string[] | null) => {
+      const set = new Set(list ?? []);
+      if (enabled) set.add(this.projectId); else set.delete(this.projectId);
+      return [...set].sort();
+    };
+    await this.save(scope, PROJECT_RESOURCES.index, loaded, apply(loaded.value), apply);
+  }
+
+  static async indexed(revisions: RevisionStore, installationId: string): Promise<string[]> {
+    const row = await revisions.read<Envelope<string[]>>({ installationId, area: "execution" }, PROJECT_RESOURCES.index);
+    return row?.value.data ?? [];
+  }
+}
+
+export function defaultSettings(clock: () => string, policy: RequestPolicy = DEFAULT_POLICY): ProjectSettingsRecord {
+  return {
+    enabled: false, paused: false, mode: "automatic", excludedLabels: [], dailyLimit: null, reviewers: [],
+    settingsVersion: 1, generation: 0,
+    versions: [{ number: 1, policy, draft: { text: "", rules: { ...(policy.rules ?? {}) } }, publishedBy: null, at: clock() }]
+  };
+}
+
+export function runtimeSettings(record: ProjectSettingsRecord): RuntimeSettings {
+  return {
+    enabled: record.enabled, paused: record.paused, mode: record.mode, excludedLabels: record.excludedLabels,
+    policy: record.versions.at(-1)!.policy, dailyLimit: record.dailyLimit
+  };
+}
+
+/** Folds this invocation's tracking changes into a record another invocation changed meanwhile. */
+export function mergeTracking(base: TrackingRecord, mine: TrackingRecord, latest: TrackingRecord | null,
+  consumed: readonly ParkedEvent[] = []): TrackingRecord {
+  if (!latest) return mine;
+  const parkKey = (p: ParkedEvent) => p.issueId + ":" + p.kind;
+  const used = new Set(consumed.map(parkKey));
+  const parked = new Map<string, ParkedEvent>();
+  for (const p of [...latest.parked, ...mine.parked]) if (!used.has(parkKey(p)) || mine.parked.some(m => parkKey(m) === parkKey(p))) parked.set(parkKey(p), p);
+  return { runtime: mergeRuntime(base.runtime, mine.runtime, latest.runtime), parked: [...parked.values()] };
+}
+
+function mergeRuntime(base: RuntimeRecord | null, mine: RuntimeRecord | null, latest: RuntimeRecord | null): RuntimeRecord | null {
+  if (!latest || !mine) return mine ?? latest;
+  const byId = (r: RuntimeRecord | null) => new Map((r?.issues ?? []).map(i => [i.issueId, i]));
+  const b = byId(base), m = byId(mine), l = byId(latest);
+  const requeue = latest.applied?.mode === "manual" ? "stale" : "pending";
+  const issues: RuntimeRecord["issues"] = [];
+  for (const id of new Set([...l.keys(), ...m.keys(), ...b.keys()])) {
+    const bi = b.get(id), mi = m.get(id), li = l.get(id);
+    if (same(bi, mi)) { if (li) issues.push(li); continue; }
+    if (same(bi, li)) { if (mi) issues.push(mi); continue; }
+    // Both invocations changed it. A removal wins; otherwise keep the latest and re-check it.
+    if (!mi || !li) continue;
+    const both = li.phase === "current" && mi.phase === "current";
+    issues.push(both || li.phase === "excluded" ? li : { ...li, phase: requeue as IssuePhase });
+  }
+  const seen = [...new Set([...latest.seenEvents, ...mine.seenEvents])];
+  const days = new Set([...Object.keys(latest.dailyCalls), ...Object.keys(mine.dailyCalls)]);
+  const dailyCalls: Record<string, number> = {};
+  for (const day of days) {
+    dailyCalls[day] = (latest.dailyCalls[day] ?? 0) + Math.max(0, (mine.dailyCalls[day] ?? 0) - (base?.dailyCalls[day] ?? 0));
+  }
+  return {
+    issues, seenEvents: seen.slice(Math.max(0, seen.length - 2000)),
+    discovery: same(base?.discovery, mine.discovery) ? latest.discovery : mine.discovery,
+    lastCheckedAt: [latest.lastCheckedAt, mine.lastCheckedAt].filter((v): v is string => v !== null).sort().at(-1) ?? null,
+    sequence: Math.min(latest.sequence, mine.sequence),
+    dailyCalls,
+    applied: same(base?.applied, mine.applied) ? latest.applied : mine.applied
+  };
+}
+
+/**
+ * Result store for one invocation. A commit is refused unless the project is still enabled,
+ * not paused, on the same stop generation and policy as when the invocation started — this
+ * carries the runtime's in-memory stop fence across invocations. Removal is allowed only
+ * for the background (offline grant) path: one viewer's access failure must never delete a
+ * shared result.
+ */
+export function fencedStore(records: ProjectRecords, start: ProjectSettingsRecord, clock: () => string,
+  options: { allowRemove: boolean }): ResultStore {
+  const inner = new ProjectResultStore(records.revisions, records.project);
+  const policyVersion = start.versions.at(-1)!.policy.version;
+  return {
+    get: id => inner.get(id),
+    async commit(input) {
+      const now = (await records.settings(clock)).value;
+      if (!now.enabled || now.paused || now.generation !== start.generation ||
+          now.versions.at(-1)!.policy.version !== policyVersion) return { ok: false, reason: "version_conflict" };
+      return inner.commit(input);
+    },
+    async remove(id) {
+      if (!options.allowRemove) throw Error("NOT_AVAILABLE");
+      await inner.remove(id);
+    },
+    list: () => inner.list(),
+    activity: () => inner.activity()
+  };
+}
+
+// ── Host ─────────────────────────────────────────────────────────────────────
+
+export interface ProjectHostDeps {
+  revisions: RevisionStore;
+  permissions: PermissionPort;
+  /** Caller-scoped (asUser) read-only Jira port for the project. */
+  jira: (caller: Caller, projectId: string) => ProjectJiraPort;
+  interpreter: Interpreter;
+  budget: BudgetPort;
+  clock: () => string;
+  directory?: DirectoryPort;
+  signals?: RefreshSignals;
+  defaultPolicy?: RequestPolicy;
+}
+
+const issueId = z.string().regex(/^[1-9]\d{0,17}$/);
+const requestId = z.string().trim().min(1).max(256);
+const reason = z.string().trim().min(1).max(1000);
+const label = z.string().trim().min(1).max(255);
+const accountId = z.string().trim().min(1).max(128);
+const draft = z.object({
+  text: z.string().max(4000),
+  rules: z.object({ requireLinkFor: z.array(z.string().max(40)).max(20).optional() }).strict()
+}).strict();
+const mode = z.enum(["automatic", "manual", "Automatic", "Manual"]).transform(m => m.toLowerCase() as "automatic" | "manual");
+
+const payload = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("settings.view") }),
+  z.object({
+    action: z.literal("settings.update"), expectedVersion: ids.version,
+    enabled: z.boolean().optional(), mode: mode.optional(), paused: z.boolean().optional(),
+    excludedLabels: z.array(label).max(50).optional(), dailyLimit: z.number().int().min(0).max(100_000).nullable().optional(),
+    reviewers: z.array(accountId).max(50).optional()
+  }).strict(),
+  z.object({ action: z.literal("analysis.status"), issueId: issueId.optional() }),
+  z.object({ action: z.literal("analysis.analyzeNow"), issueId }),
+  z.object({ action: z.literal("waitingOn"), tab: z.enum(["others", "me", "team"]), timeZone: z.string().min(1).max(64).optional() }),
+  z.object({ action: z.literal("completionCheck"), issueId: issueId.optional() }),
+  z.object({
+    action: z.literal("activity"),
+    filters: z.object({
+      issueId: issueId.optional(), change: z.string().max(40).optional(), actor: z.enum(["agent", "reviewer"]).optional()
+    }).strict().optional(),
+    cursor: z.string().regex(/^\d{1,6}$/).nullable().optional()
+  }),
+  z.object({ action: z.literal("policy.preview"), draft }),
+  z.object({ action: z.literal("policy.publish"), draft, baseVersion: ids.version, previewToken: z.string().min(1).max(200) }),
+  z.object({ action: z.literal("policy.restore"), version: ids.version }),
+  z.object({ action: z.literal("policy.history") }),
+  z.object({ action: z.literal("report"), requestId, reason }),
+  z.object({
+    action: z.literal("correct"), requestId, decision: z.enum(["exclude", "restore", "set_waiting"]), reason,
+    expectedVersion: ids.version
+  }),
+  z.object({ action: z.literal("hide"), requestId }),
+  z.object({ action: z.literal("unhide"), requestId })
+]);
+export type ProjectHostPayload = z.input<typeof payload>;
+
+const codes: Record<string, HostCode> = {
+  FORBIDDEN: "NOT_AVAILABLE", NOT_AVAILABLE: "NOT_AVAILABLE", VERSION_CONFLICT: "VERSION_CONFLICT",
+  INVALID_INPUT: "INVALID_INPUT", UNSAFE_INSTRUCTION: "INVALID_INPUT", PREVIEW_REQUIRED: "CONFIRMATION_REQUIRED",
+  STOPPED: "STOPPED", BUDGET_HELD: "BUDGET_HELD", SOURCE_CHANGED: "STALE_DRAFT"
+};
+const failed = (code: string) => fail(codes[code] ?? "NOT_AVAILABLE");
+
+/** Actions whose only durable effect is on project records may be retried after a lost CAS race. */
+const MAX_ATTEMPTS = 3;
+
+export async function projectHost(deps: ProjectHostDeps, caller: Caller | null, input: unknown): Promise<HostResult<unknown>> {
+  return guarded(async () => {
+    const parsed = command(payload, input);
+    if (!parsed) return fail("INVALID_INPUT");
+    if (!caller?.projectId) return fail();
+    const projectId = caller.projectId;
+    const project = await deps.permissions.project(caller.accountId, projectId);
+    if (!project?.browse) return fail();
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await invoke(deps, caller, projectId, project.admin, parsed);
+      } catch (cause) {
+        if (attempt < MAX_ATTEMPTS && cause instanceof Error && cause.message === "RETRY") continue;
+        if (cause instanceof Error && cause.message === "RETRY") return fail("VERSION_CONFLICT");
+        throw cause;
+      }
+    }
+  });
+}
+
+type Parsed = z.output<typeof payload>;
+
+async function invoke(deps: ProjectHostDeps, caller: Caller, projectId: string, admin: boolean, input: Parsed): Promise<HostResult<unknown>> {
+  const viewer = caller.accountId;
+  const records = new ProjectRecords(deps.revisions, caller.installationId, projectId);
+  const personalScope = records.personalScope(viewer);
+  const personalResource = PROJECT_RESOURCES.personal(projectId);
+  const [settings, review, personal, tracking, cache] = await Promise.all([
+    records.settings(deps.clock, deps.defaultPolicy),
+    records.load<ProjectReviewRecord>(records.project, PROJECT_RESOURCES.review,
+      () => ({ decisions: [], reviewerRows: [], reports: [], counter: 0 })),
+    records.load<PersonalProjectRecord>(personalScope, personalResource, () => ({ hidden: [], previews: {}, pendingRestore: null })),
+    records.tracking(),
+    records.cache()
+  ]);
+
+  // Per-invocation memo of fresh permission answers; nothing is cached across invocations.
+  const readable = new Map<string, Promise<boolean>>();
+  const access: ReviewAccessPort = {
+    canReadIssue(account, id) {
+      if (account !== viewer) return Promise.resolve(false);
+      let answer = readable.get(id);
+      if (!answer) {
+        answer = deps.permissions.issue(account, id).then(p => !!p && p.browse && p.projectId === projectId);
+        readable.set(id, answer);
+      }
+      return answer;
+    },
+    isProjectAdmin: async account => account === viewer && admin
+  };
+
+  const userJira = deps.jira(caller, projectId);
+  const runtime = ProjectRuntime.restore({
+    installationId: caller.installationId, projectId, clock: deps.clock, interpreter: deps.interpreter, budget: deps.budget,
+    store: fencedStore(records, settings.value, deps.clock, { allowRemove: false }),
+    ...(deps.signals ? { signals: deps.signals } : {}),
+    jira: {
+      listIssues: () => Promise.reject(Error("NOT_AVAILABLE")),
+      getIssue: id => userJira.getIssue(id)
+    }
+  }, runtimeSettings(settings.value), tracking.value.runtime, cache.value);
+  const baseline = { tracking: runtime.exportRecord(), cache: runtime.interpretations() };
+
+  const s = settings.value;
+  const state: ReviewState = {
+    ...review.value,
+    versions: s.versions, reviewers: s.reviewers, settingsVersion: s.settingsVersion, dailyLimit: s.dailyLimit,
+    hidden: { [viewer]: personal.value.hidden },
+    previews: Object.fromEntries(Object.entries(personal.value.previews).map(([t, p]) => [t, { ...p, actor: viewer }])),
+    pendingRestore: personal.value.pendingRestore
+  };
+  const service = new ProjectReviewService({
+    runtime, access, clock: deps.clock, state, ...(deps.directory ? { directory: deps.directory } : {})
+  });
+
+  const result = await act(deps, caller, input, runtime, service, access);
+  if (!result.ok) return result;
+
+  // Persist: settings (CAS on the loaded revision), shared review state, personal state, tracking, cache.
+  const out = service.exportState();
+  const rs = runtime.settings();
+  const policyChanged = out.versions.at(-1)!.policy.version !== s.versions.at(-1)!.policy.version;
+  const nextSettings: ProjectSettingsRecord = {
+    enabled: rs.enabled, paused: rs.paused, mode: rs.mode, excludedLabels: rs.excludedLabels, dailyLimit: out.dailyLimit,
+    reviewers: out.reviewers, settingsVersion: out.settingsVersion, versions: out.versions,
+    generation: s.generation + (rs.enabled !== s.enabled || rs.paused !== s.paused || policyChanged ? 1 : 0)
+  };
+  try {
+    await records.save(records.project, PROJECT_RESOURCES.settings, settings, nextSettings);
+    await records.save(records.project, PROJECT_RESOURCES.review, review,
+      { decisions: out.decisions, reviewerRows: out.reviewerRows, reports: out.reports, counter: out.counter });
+  } catch (cause) {
+    if (cause instanceof Error && cause.message === "VERSION_CONFLICT") {
+      // Settings carry their own expectedVersion; anything else is re-run on fresh state.
+      if (input.action === "settings.update" || input.action === "policy.publish") return fail("VERSION_CONFLICT");
+      throw Error("RETRY");
+    }
+    throw cause;
+  }
+  if (nextSettings.enabled !== s.enabled) await records.setIndexed(nextSettings.enabled);
+  const previews = Object.fromEntries(Object.entries(out.previews)
+    .filter(([, p]) => p.actor === viewer).map(([t, p]) => [t, { key: p.key, baseVersion: p.baseVersion }]));
+  const nextPersonal: PersonalProjectRecord = { hidden: out.hidden[viewer] ?? [], previews, pendingRestore: out.pendingRestore };
+  await records.save(personalScope, personalResource, personal, nextPersonal, () => nextPersonal);
+  // Tracking and cache are written only when this action changed them (a preview writes nothing).
+  const after = runtime.exportRecord();
+  if (!same(after, baseline.tracking)) await records.saveTracking(tracking, { runtime: after, parked: tracking.value.parked });
+  const interpretations = runtime.interpretations();
+  if (!same(interpretations, baseline.cache)) await records.saveCache(cache, interpretations, after.issues.map(i => i.issueId));
+  return result;
+}
+
+async function act(deps: ProjectHostDeps, caller: Caller, input: Parsed, runtime: ProjectRuntime,
+  service: ProjectReviewService, access: ReviewAccessPort): Promise<HostResult<unknown>> {
+  const viewer = caller.accountId;
+  const admin = await access.isProjectAdmin(viewer);
+  switch (input.action) {
+    case "settings.view":
+      return ok(await service.settingsView(viewer));
+    case "settings.update": {
+      const { action: _action, ...changes } = input;
+      const result = await service.updateSettings(viewer, changes);
+      return result.ok ? ok({ version: result.version }) : failed(result.code);
+    }
+    case "analysis.status": {
+      const status = runtime.status();
+      const base = { state: status.state, reasons: status.reasons, discovering: status.discovering };
+      if (input.issueId) {
+        if (!(await access.canReadIssue(viewer, input.issueId))) return fail();
+        return ok({ ...base, issue: runtime.phase(input.issueId) });
+      }
+      // Project-wide counts are admin-only; other viewers see the operating state.
+      return ok(admin ? { ...base, counts: status.counts, targetTotal: status.targetTotal,
+        complete: status.complete, lastCheckedAt: status.lastCheckedAt } : base);
+    }
+    case "analysis.analyzeNow": {
+      if (!(await access.canReadIssue(viewer, input.issueId))) return fail();
+      if (!runtime.settings().enabled) return fail("DISABLED");
+      const { outcome } = await runtime.analyzeNow(input.issueId);
+      if (outcome === "stopped") return fail("STOPPED");
+      if (outcome === "held") return fail("BUDGET_HELD");
+      if (outcome === "removed") return fail();
+      return ok({ outcome, phase: runtime.phase(input.issueId) });
+    }
+    case "waitingOn":
+      return ok(await service.waitingOn(viewer, input.tab, input.timeZone ? { timeZone: input.timeZone } : {}));
+    case "completionCheck": {
+      const id = caller.issueId ?? input.issueId;
+      if (!id) return fail("INVALID_INPUT");
+      const result = await service.completionCheck(viewer, id);
+      return result.ok ? ok({ ...result, phase: runtime.phase(id) }) : failed(result.code);
+    }
+    case "activity":
+      return ok(await service.activity(viewer, { ...(input.filters ?? {}), cursor: input.cursor ?? null }));
+    case "policy.preview": {
+      const result = await service.previewPolicy(viewer, input.draft);
+      return result.ok ? ok(result) : failed(result.code);
+    }
+    case "policy.publish": {
+      const result = await service.publishPolicy(viewer, input);
+      return result.ok ? ok({ version: result.version }) : failed(result.code);
+    }
+    case "policy.restore": {
+      const result = await service.restorePolicy(viewer, input.version);
+      return result.ok ? ok(result) : failed(result.code);
+    }
+    case "policy.history":
+      return admin ? ok(service.policyHistory()) : fail();
+    case "report": {
+      const result = await service.report(viewer, input);
+      return result.ok ? ok(result) : failed(result.code);
+    }
+    case "correct": {
+      const result = await service.correct(viewer, {
+        requestId: input.requestId, action: input.decision, reason: input.reason, expectedVersion: input.expectedVersion
+      });
+      return result.ok ? ok(result) : failed(result.code);
+    }
+    case "hide":
+    case "unhide": {
+      // Only requests the viewer can currently read may be hidden.
+      const issue = input.requestId.split("/")[0] ?? "";
+      if (!(await access.canReadIssue(viewer, issue))) return fail();
+      await (input.action === "hide" ? service.hide(viewer, input.requestId) : service.unhide(viewer, input.requestId));
+      return ok({ hidden: input.action === "hide" });
+    }
+  }
+}
