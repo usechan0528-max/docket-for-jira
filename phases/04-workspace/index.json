@@ -69,7 +69,7 @@
       ],
       "track": "B",
       "summary": "src/domain/actions: user-context Jira writes behind hash, confirmation, policy, approval, target version, permission and stop gates; unknown results reconciled by dispatch marker, never resent. Verified only with fake Jira, model, budget and in-memory stores (npm run check).",
-      "blocked_reason": "Host layer in src/forge/hosts (docs/handoff/track-b-round-2.md); verified only with fake Jira, model, budget and SQLite stores (npm run check). jiraActionsHost: draft/preview/confirm/reconcile with latest permission, confirmation, draft hash/version, edit lock and single claim; writes DISABLED by FIRST_INTEGRATION_GATES. Real asUser writes, entity properties and JQL property search unverified."
+      "blocked_reason": "Host layer in src/forge/hosts (docs/handoff/track-b-round-2.md); verified only with fake Jira, model, budget and SQLite stores (npm run check). jiraActionsHost: draft/preview/confirm/reconcile with latest permission, confirmation, draft hash/version, edit lock and single claim; writes DISABLED by FIRST_INTEGRATION_GATES. Real asUser writes, entity properties and JQL property search unverified. Round 3 (docs/handoff/round-3-b-results.md): per-project Jira change window reserved atomically right before each write (mock only)."
     },
     {
       "step": 5,
