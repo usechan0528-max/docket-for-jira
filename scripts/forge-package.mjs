@@ -13,7 +13,7 @@ export function stage(openAITrial=false) {
   if (openAITrial) {
     const path = resolve(dir,"manifest.yml");
     const manifest = parse(readFileSync(path,"utf8"));
-    manifest.permissions.external = {fetch:{backend:["https://api.openai.com"]}};
+    manifest.permissions.external = {fetch:{backend:[{address:"https://api.openai.com"}]}};
     writeFileSync(path,stringify(manifest));
   }
   return dir;

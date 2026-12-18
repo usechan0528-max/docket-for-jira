@@ -3,7 +3,7 @@ import {approvedReview} from "../src/forge/review-grant";
 import type {ReleaseTask} from "../src/domain/release-team";
 const mock=vi.hoisted(()=>({getIssue:vi.fn(),check:vi.fn(),settings:vi.fn(),list:vi.fn(),chat:vi.fn()}));
 vi.mock("@forge/api",()=>({default:{asUser:()=>({})}}));
-vi.mock("@forge/llm",()=>({list:mock.list,chat:mock.chat}));
+vi.mock("../src/forge/sol-transport",()=>({list:mock.list,chat:mock.chat}));
 vi.mock("../src/forge/jira-evidence",()=>({backgroundProjectAccess:mock.check,reader:()=>({})}));
 vi.mock("../src/forge/project-evidence",()=>({projectEvidence:()=>({getIssue:mock.getIssue})}));
 vi.mock("../src/forge/hosts/project",()=>({

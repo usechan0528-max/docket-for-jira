@@ -3,7 +3,7 @@ import {createHash} from "node:crypto";
 import {workflowRuntime} from "../src/forge/workflow-runtime";
 import type {Job} from "../src/domain/runs";
 const sdk=vi.hoisted(()=>({list:vi.fn(),chat:vi.fn()}));
-vi.mock("@forge/llm",()=>sdk);
+vi.mock("../src/forge/sol-transport",()=>sdk);
 const actor={installationId:"site",accountId:"owner"};
 const scope={area:"personal" as const,installationId:"site",ownerId:"owner"};
 const location={scopeKey:"key",roomId:"room",messageId:"msg"};

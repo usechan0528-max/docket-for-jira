@@ -18,5 +18,6 @@ test("Forge receives compiled handlers with resolvable NodeNext imports and the 
 test("OpenAI egress requires explicit trial packaging",()=>{
   const permissions = trial => parse(readFileSync(stage(trial)+"/manifest.yml","utf8")).permissions;
   assert.equal(permissions(false).external,undefined);
-  assert.deepEqual(permissions(true).external,{fetch:{backend:["https://api.openai.com"]}});
+  assert.equal(permissions(true).scopes["read:jira-work"].allowImpersonation,true);
+  assert.deepEqual(permissions(true).external,{fetch:{backend:[{address:"https://api.openai.com"}]}});
 });

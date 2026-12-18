@@ -20,6 +20,7 @@ import { fencedStore, ProjectRecords, runtimeSettings, type ParkedEvent } from "
 /** Offline, project-scoped read access for background work. Null when none is provisioned. */
 export interface BackgroundGrant {
   jira: ProjectJiraPort;
+  model?: { interpreter: Interpreter; budget: BudgetPort };
 }
 
 export interface ProjectEventDeps {
@@ -119,7 +120,7 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
 
   const cache = await records.cache();
   const runtime = ProjectRuntime.restore({
-    installationId: deps.installationId, projectId, jira: grant.jira, interpreter: deps.interpreter, budget: deps.budget,
+    installationId: deps.installationId, projectId, jira: grant.jira, interpreter: grant.model?.interpreter ?? deps.interpreter, budget: grant.model?.budget ?? deps.budget,
     clock: deps.clock, store: fencedStore(records, settings.value, deps.clock, { allowRemove: true }),
     ...(deps.signals ? { signals: deps.signals } : {})
   }, runtimeSettings(settings.value), tracking.value.runtime, cache.value);

@@ -7,7 +7,7 @@ import type {
 const TEST_WORDS = /\b(qa|test|tests|testing|security|verification|regression)\b/i;
 
 /** Jira link to the issue or to one comment, relative to the site so it opens in Jira. */
-export function sourceLink(issueKey: string, sourceId?: string, kind?: "description" | "comment"): string {
+export function sourceLink(issueKey: string, sourceId?: string, kind?: "description" | "comment" | "title"): string {
   const base = `/browse/${encodeURIComponent(issueKey)}`;
   return sourceId && kind === "comment" ? `${base}?focusedCommentId=${encodeURIComponent(sourceId)}` : base;
 }

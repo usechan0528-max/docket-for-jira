@@ -12,7 +12,7 @@ React Custom UI → Bridge → Resolver → 도메인 서비스 → 저장소·J
 | 상태·입력 | TanStack Query는 서버 상태, Table은 목록, Zustand는 화면 상태, React Hook Form과 Zod는 폼·계약 검증 |
 | 콘텐츠 | Recharts, Tiptap, react-markdown, date-fns, Motion. 신뢰하지 않는 HTML과 URL을 필터링 |
 | Forge | Node.js 26 대상, TypeScript Resolver, Async Events, Scheduled Trigger, Jira REST v3, 선택적 Confluence 연결 |
-| 실행 | [자체 상태 기계](AGENT_ENGINE.md), 정책·비용 검사, Forge LLMs(@forge/llm) 어댑터. 외부 서버·사용자 모델 키에 의존하지 않음 |
+| 실행 | [자체 상태 기계](AGENT_ENGINE.md), 정책·비용 검사, OpenAI Responses API의 GPT-6.2 Sol 어댑터. Forge 서버의 암호화 키와 승인된 외부 전송 권한 사용 |
 | 데이터 | [Forge SQL, KVS, Object Store](DATA_MODEL.md), 필요 시 조건부 원자성 검증을 거친 Custom Entity Store |
 | 자료 처리 | pdfjs-dist, mammoth, remark 등으로 출처 위치 보존. 파일 형식별 크기·시간·파서 호환성 시험 |
 | 검증 | 기존 Node test와 pytest, UI용 Vitest·Testing Library, 흐름용 Playwright. 가짜 Jira·모델·시계와 실제 설치 시험 분리 |
@@ -53,4 +53,4 @@ React Custom UI → Bridge → Resolver → 도메인 서비스 → 저장소·J
 - 실제 Forge 환경에서 백그라운드 읽기 범위, 제한 댓글 식별, 페이지 대조, 원자적 쓰기, 호출 비용과 실행 시간을 검증한다. 확인하지 못한 권한은 거부한다. 합성 데이터 테스트에 실계정이나 유료 모델을 연결하지 않는다.
 - 원문 전체를 장기 저장하지 않는다. 활동은 근거 참조와 당시 규칙 버전을 사용한다. 비활성화 시 노출과 예약을 중단한다. 설치 제거와 데이터 삭제·만료 정책을 실사용 전 문서화하고 검증한다.
 
-실제 설치에서 사용자 문맥·백그라운드 권한, 패널 진입, SQL 동시성, 첨부 처리, 모델 사용 자격·429·비용을 확인한다. [Forge LLMs 가격표](https://developer.atlassian.com/platform/forge/runtime-reference/forge-llms-api-pricing/)의 검증 시점과 실제 계정 한도를 기록한다. 고정 무료 사용량을 가정하지 않는다.
+실제 설치에서 사용자 문맥·백그라운드 권한, 패널 진입, SQL 동시성, 첨부 처리, 모델 사용 자격·429·비용을 확인한다. [GPT-6.2 Sol 가격표](https://developers.openai.com/api/docs/models/gpt-6.2-sol)의 검증 시점과 실제 계정 한도를 기록한다. 고정 무료 사용량을 가정하지 않는다.

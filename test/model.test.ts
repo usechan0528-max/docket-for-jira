@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import { activeModels, callModel, selectModel, type ModelPolicy } from "../src/forge/model";
 
 const sdk = vi.hoisted(() => ({ chat: vi.fn(), list: vi.fn() }));
-vi.mock("@forge/llm", () => sdk);
+vi.mock("../src/forge/sol-transport", () => sdk);
 
 const fast: ModelPolicy = {
   model: "example-fast", mode: "Fast", inputRate: 1, outputRate: 3,
