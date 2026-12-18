@@ -1,7 +1,9 @@
+import type { ControlState, Area } from "./safety-center/types";
+import { scopeKey } from "./safety-center/controls";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { checkExecution, failExecution, initialSafety, setStopped, type SafetyInput } from "./safety";
-import { initialBudget, reserveCall, settleCall, type BudgetLimit } from "./budget";
+import { initialBudget, reserveCall, settleCall, type Meter, type BudgetLimit } from "./budget";
 
 const id = z.string().min(1).max(255);
 const jobSchema = z.strictObject({
@@ -22,6 +24,7 @@ interface RecordState extends Job {
   result?:z.infer<typeof proposal>;
 }
 export interface Gate {
+  area?:Area;
   now:number;
   authorized:boolean;
   approvalValid:boolean;
@@ -33,6 +36,8 @@ export interface Gate {
   safetyLimits?:SafetyInput["limits"];
 }
 export interface Ledger {
+  controls?:ControlState;
+  admissions?:{callId:string;enqueuedAt:number;area?:Area}[];
   safety:ReturnType<typeof initialSafety>;
   budget:ReturnType<typeof initialBudget>;
   jobs:RecordState[];
@@ -45,13 +50,55 @@ export type Event =
   | {type:"stop"} | {type:"resume"}
   | {type:"start"|"continue"|"cancel";callId:string}
   | {type:"hold";callId:string;phase:Hold}
-  | {type:"finish";callId:string;cost:number|null;result:unknown}
+  | {type:"finish";callId:string;cost:number|null;meter?:Meter;result:unknown}
   | {type:"fail";callId:string;cost:number|null;reason:"transient"|"permanent"|"unknown"};
 
+export function sameArea(state:Ledger,id:string,area?:Area) {
+  const saved=state.admissions?.find(a=>a.callId===id)?.area;
+  return saved ? !!area && scopeKey({kind:"area",area:saved})===scopeKey({kind:"area",area})
+    : area===undefined;
+}
+
+export function admitted(state:Ledger,job:Job,enqueuedAt?:number,area?:Area) {
+  if (!state.controls) return true;
+  const saved=state.admissions?.find(a=>a.callId===job.callId);
+  const at=saved?.enqueuedAt ?? enqueuedAt ?? 0;
+  const scope=saved?.area ?? area;
+  return Object.values(state.controls.scopes).every(control=>{
+    const target=control.target;
+    // Installation stops already fence every submission by the durable safety epoch.
+    if (target.kind==="installation") return true;
+    if (target.kind==="task" && target.taskId!==job.taskId && target.taskId!==job.rootTaskId) return true;
+    if (target.kind==="team" && target.teamId!==job.teamId) return true;
+    if (target.kind==="agent" && target.agentId!==job.target) return true;
+    // Legacy work without an area cannot prove it is outside an area stop.
+    if (target.kind==="area" && scope && scopeKey(target)!==scopeKey({kind:"area",area:scope})) return true;
+    return control.state==="active" && (control.stoppedAt===null || at>control.stoppedAt);
+  });
+}
+
 function check(state:Ledger,job:Job,gate:Gate,checkpoint:SafetyInput["checkpoint"],resultFingerprint?:string) {
+  if (checkpoint!=="enqueue" && !sameArea(state,job.callId,gate.area))
+    return {ok:false,state:state.safety,reason:"ACCESS_DENIED"};
+  if (!admitted(state,job,checkpoint==="enqueue"?gate.now:undefined,gate.area))
+    return {ok:false,state:state.safety,reason:"STOPPED"};
   return checkExecution(state.safety,{...job,checkpoint,now:gate.now,
     authorized:gate.authorized && gate.inputVersion===job.inputVersion,
     approvalValid:gate.approvalValid,limits:gate.safetyLimits,appEvent:gate.appEvent,resultFingerprint});
+}
+
+/** A lost worker must not block concurrency forever. Preserve the entire quote
+ * until a late metered response or verified receipt resolves the unknown bill. */
+export function expireRunning(state:Ledger,now:number) {
+  let next=state;
+  for (const job of state.jobs) {
+    if (job.phase!=="running" || job.deadline>now) continue;
+    const bill=settleCall(next.budget,job.callId,null,now);
+    if (!bill.ok) continue;
+    next={...next,budget:bill.state,safety:failExecution(next.safety,job.callId,now,"unknown"),
+      jobs:next.jobs.map(item=>item===job ? {...item,phase:"failed" as const} : item)};
+  }
+  return next;
 }
 
 // A trusted server supplies the gate. Apply the whole transition in one storage CAS.
@@ -65,15 +112,24 @@ export function advanceRun(state:Ledger, event:Event, gate:Gate):Ledger {
     if (job.path.at(-1)!==job.target) throw Error("INVALID_ROUTE");
     const family=state.jobs.filter(j=>j.rootTaskId===job.rootTaskId);
     const root=family[0];
-    if (root && (job.deadline>root.deadline || root.teamId!==job.teamId)) throw Error("ROOT_MISMATCH");
-    if (job.taskId!==job.rootTaskId && !family.some(j=>j.taskId===job.parentTaskId)) throw Error("INVALID_PARENT");
+    if (root && (job.deadline>root.deadline || root.teamId!==job.teamId || !sameArea(state,root.callId,gate.area))) throw Error("ROOT_MISMATCH");
+    const existing=family.find(j=>j.taskId===job.taskId);
+    if ((existing && existing.parentTaskId!==job.parentTaskId) ||
+        (job.taskId===job.rootTaskId && job.parentTaskId!==undefined)) throw Error("INVALID_PARENT");
+    let ancestor=job;
+    for (let depth=0;ancestor.taskId!==job.rootTaskId;depth++) {
+      const parent=family.find(j=>j.taskId===ancestor.parentTaskId);
+      if (!parent || depth>=3 || ancestor.deadline>parent.deadline) throw Error("INVALID_PARENT");
+      ancestor=parent;
+    }
     if (new Set([...family.map(j=>j.taskId),job.taskId]).size>9) throw Error("CHILD_LIMIT");
     if (new Set([...family.map(j=>j.agentRunId),job.agentRunId]).size>10) throw Error("AGENT_LIMIT");
     if (family.some(j=>j.agentRunId===job.agentRunId && (j.target!==job.target || j.taskId!==job.taskId)))
       throw Error("AGENT_MISMATCH");
     const queued=check(state,job,gate,"enqueue");
     if (!queued.ok) throw Error(queued.reason);
-    return {...state,safety:queued.state,jobs:[...state.jobs,{...job,phase:"queued"}]};
+    return {...state,safety:queued.state,admissions:[...(state.admissions??[]),
+      {callId:job.callId,enqueuedAt:gate.now,area:gate.area}],jobs:[...state.jobs,{...job,phase:"queued"}]};
   }
 
   const job=state.jobs.find(j=>j.callId===event.callId);
@@ -81,11 +137,16 @@ export function advanceRun(state:Ledger, event:Event, gate:Gate):Ledger {
   const move=(phase:RecordState["phase"],result?:RecordState["result"]) =>
     state.jobs.map(j=>j===job?{...j,phase,...(result?{result}:{})}:j);
   if (event.type==="finish" || event.type==="fail") {
-    if (job.phase!=="running" && job.phase!=="cancelled") throw Error("INVALID_TRANSITION");
+    const expired=job.phase==="failed" && job.deadline<=gate.now &&
+      state.budget.calls.some(call=>call.id===job.callId && call.status==="unknown");
+    if (!expired && job.phase!=="running" && job.phase!=="cancelled") throw Error("INVALID_TRANSITION");
     const settled=settleCall(state.budget,job.callId,event.cost,gate.now);
     if (!settled.ok) throw Error(settled.reason);
-    const next={...state,budget:settled.state};
-    if (job.phase==="cancelled") return next;
+    const meter=event.type==="finish" ? event.meter : undefined;
+    const budget=meter ? {calls:settled.state.calls.map(call=>call.id===job.callId ?
+      {...call,meter} : call)} : settled.state;
+    const next={...state,budget};
+    if (expired || job.phase==="cancelled") return next;
     const parsed=proposal.safeParse(event.type==="finish"?event.result:null);
     const output=parsed.success?parsed.data:null;
     const fingerprint=output?createHash("sha256").update(JSON.stringify(output)).digest("hex"):undefined;
@@ -112,7 +173,7 @@ export function advanceRun(state:Ledger, event:Event, gate:Gate):Ledger {
   const reserved=reserveCall(state.budget,{rootTaskId:job.rootTaskId,callId:job.callId,
     limits:gate.limits,maxCost:gate.maxCost,now:gate.now,lowPriority:gate.lowPriority,guardian:job.kind==="guardian"});
   if (!reserved.ok) throw Error(reserved.reason);
-  return {jobs:move("running"),safety:start.state,budget:reserved.state};
+  return {...state,jobs:move("running"),safety:start.state,budget:reserved.state};
 }
 
 export function runStatus(ledger:Ledger,runId:string) {

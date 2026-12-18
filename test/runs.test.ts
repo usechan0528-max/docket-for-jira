@@ -90,3 +90,18 @@ test("agent and model ceilings apply across branches and different run IDs",()=>
   state=send(send(state,branch(10)),branch(11));
   expect(()=>send(state,branch(12))).toThrow("MODEL_LIMIT");
 });
+test("a child cannot reset its lineage, extend a parent deadline, or switch project",()=>{
+  const area={installationId:"site",kind:"project" as const,projectId:"1"};
+  const policy={...gate,area};
+  const child={...job,taskId:"a",parentTaskId:"r",callId:"1",action:"brief",agentRunId:"b",deadline:10000};
+  let state=send(send(initialLedger(),job,policy),child,policy);
+  const next={...child,taskId:"b",parentTaskId:"a",callId:"2",action:"follow",agentRunId:"c"};
+  expect(()=>send(state,{...next,deadline:15000},policy)).toThrow("INVALID_PARENT");
+  expect(()=>send(state,next,{...policy,area:{...area,projectId:"2"}})).toThrow("ROOT_MISMATCH");
+  state=send(state,next,policy);
+  const third={...next,taskId:"c",parentTaskId:"b",callId:"3",action:"check",agentRunId:"d"};
+  state=send(state,third,policy);
+  expect(()=>send(state,{...third,taskId:"d",parentTaskId:"c",callId:"4",agentRunId:"e",action:"last"},policy))
+    .toThrow("INVALID_PARENT");
+  expect(()=>start(state,"call",{...policy,area:{...area,projectId:"2"}})).toThrow("ACCESS_DENIED");
+});

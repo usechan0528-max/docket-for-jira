@@ -1,6 +1,8 @@
 import { Queue, type AsyncEvent } from "@forge/events";
 import { getAppContext } from "@forge/api";
 import { z } from "zod";
+import { backgroundEvidence } from "./forge/jira-evidence";
+import { offlineModelAuthority } from "./forge/offline-model";
 import { revisions } from "./forge/database";
 import { RunService, type Authority } from "./forge/worker";
 
@@ -10,13 +12,13 @@ export function executionService(authority?:Authority) {
   const queue=new Queue({key:"docket-runs"});
   return new RunService(revisions,installationId,async callId=>{
     await queue.push({body:ticket.parse({callId}),concurrency:{key:"docket-execution",limit:2}});
-  },authority);
+  },authority ?? offlineModelAuthority(revisions,installationId,backgroundEvidence));
 }
 
 export async function consume(event:AsyncEvent) {
   const parsed=ticket.safeParse(event.body);
   if (!parsed.success || event.queueName!=="docket-runs") return;
   // Interactive asUser access cannot be inherited by background invocations.
-  // Until a current offline grant is provisioned, park jobs for explicit continuation.
+  // Jobs without an exact current project grant are parked for explicit continuation.
   await executionService().consume(parsed.data.callId);
 }

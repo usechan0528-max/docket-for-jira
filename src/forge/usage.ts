@@ -18,8 +18,9 @@ export function usageSnapshot(installationId:string,ledger:Ledger,
         !call.scopes.includes("root:"+job.rootTaskId) || call.at>config.now ||
         (call.status==="settled" && call.endedAt===undefined)) throw denied();
     return {area,callId:call.id,rootTaskId:job.rootTaskId,kind:job.kind,
-      startedAt:call.at,endedAt:call.endedAt??null,model:null,inputTokens:null,outputTokens:null,
-      status:call.status,reservedCost:call.maxCost,settledCost:call.actualCost??null,confirmedCost:null};
+      startedAt:call.at,endedAt:call.endedAt??null,model:call.meter?.model??null,
+      inputTokens:call.meter?.inputTokens??null,outputTokens:call.meter?.outputTokens??null,
+      status:call.status,reservedCost:call.maxCost,settledCost:call.actualCost??null,confirmedCost:call.confirmedCost??null};
   });
   const view=buildUsageView({...config,entries,byArea:true});
   if (!canViewInstallationUsage(installationId)) throw denied();

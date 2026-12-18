@@ -4,6 +4,7 @@ import { z } from "zod";
 import { RevisionStore, schema, scopeKey, type DisplaySettings } from "./storage";
 
 export const revisions = new RevisionStore({
+  dialect: "mysql",
   async read(query, args) {
     const result = await sql.prepare<{version:number;body:string}>(query).bindParams(...args).execute();
     return result.rows[0];

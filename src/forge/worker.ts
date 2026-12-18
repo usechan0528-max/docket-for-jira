@@ -1,9 +1,13 @@
-import { advanceRun, initialLedger, runStatus, type Event, type Job, type Ledger, type Gate } from "../domain/runs";
+import { initialControlState, scopeKey } from "../domain/safety-center/controls";
+import { sameArea, admitted, advanceRun, expireRunning, initialLedger, runStatus, type Event, type Job, type Ledger, type Gate } from "../domain/runs";
+import { isDeepStrictEqual } from "node:util";
+import type { Meter } from "../domain/budget";
 import type { RevisionStore, Scope } from "./storage";
 
 export interface Authorization extends Omit<Gate,"now"> {
+  guard?:{resource:string;version:number};
   current():boolean;
-  execute(signal?:AbortSignal):Promise<{cost:number|null;result:unknown}>;
+  execute(signal?:AbortSignal,record?:(meter:Meter)=>void):Promise<{cost:number|null;result:unknown}>;
 }
 export type Authority = (job:Job)=>Promise<Authorization|null>;
 // Management authority is separate from every job, including Guardian and admin jobs.
@@ -47,6 +51,17 @@ export class RunService {
       if (state.safety.stopEpoch !== expectedEpoch) throw Error("VERSION_CONFLICT");
       const next = advanceRun(state,{type},{...unavailable(),now:this.clock(),authorized:true});
       const {stopped,stopEpoch} = next.safety;
+      if (state.safety.stopped!==stopped) {
+        const controls=state.controls ?? initialControlState(this.scope.installationId);
+        const target={kind:"installation" as const};
+        const key=scopeKey(target);
+        const prior=controls.scopes[key];
+        const now=this.clock();
+        next.controls={...controls,revision:controls.revision+1,stopEpoch:controls.stopEpoch+1,
+          scopes:{...controls.scopes,[key]:{target,version:(prior?.version??0)+1,
+            state:stopped?"paused":"active",changedAt:now,changedBy:"installation-admin",
+            stoppedAt:stopped?now:prior?.stoppedAt??null}}};
+      }
       return {state:next,result:{stopped,stopEpoch}};
     });
     // Best effort in this process. Remote workers are fenced by the persisted epoch.
@@ -64,7 +79,7 @@ export class RunService {
   private async find(callId:string) {
     const record=await this.store.read<Ledger>(this.scope,"ledger");
     const item=record?.value.jobs.find(j=>j.callId===callId);
-    if (!record || !item || record.value.safety.stopped || item.stopEpoch !== record.value.safety.stopEpoch) return null;
+    if (!record || !item || !admitted(record.value,item) || record.value.safety.stopped || item.stopEpoch !== record.value.safety.stopEpoch) return null;
     const {phase,result,...job}=item;
     return {job,phase,result};
   }
@@ -75,12 +90,12 @@ export class RunService {
     const record=await this.store.read<Ledger>(this.scope,"ledger");
     if (!record || record.value.safety.stopped) return null;
     const jobs=record.value.jobs.filter(matches);
-    if (!jobs.length || jobs.some(job=>job.stopEpoch!==record.value.safety.stopEpoch)) return null;
+    if (!jobs.length || jobs.some(job=>!admitted(record.value,job) || job.stopEpoch!==record.value.safety.stopEpoch)) return null;
     const checks: Array<()=>boolean> = [];
     for (const {phase,result,...job} of jobs) {
       let grant:Authorization|null;
       try { grant=await this.refresh(structuredClone(job)); } catch { return null; }
-      const allowed = () => grant?.authorized===true && grant.approvalValid===true &&
+      const allowed = () => grant?.authorized===true && grant.approvalValid===true && sameArea(record.value,job.callId,grant.area) &&
         grant.inputVersion===job.inputVersion && this.clock()<job.deadline && current(grant);
       if (!allowed()) return null;
       checks.push(allowed);
@@ -105,15 +120,17 @@ export class RunService {
 
   private async dispatch(event:Event,grant:Authorization) {
     await this.store.transition(this.scope,"ledger",initialLedger(),state=>{
-      const gate:Gate={...grant,now:this.clock(),authorized:grant.authorized === true && current(grant)};
+      const gate:Gate={...grant,now:this.clock(),authorized:grant.authorized === true && current(grant) &&
+        (!grant.area || grant.area.installationId===this.scope.installationId)};
       if (event.type==="hold" || event.type==="continue" || event.type==="cancel") {
         const job=state.jobs.find(j=>j.callId===event.callId);
         if (!job || state.safety.stopped || job.stopEpoch!==state.safety.stopEpoch ||
             job.inputVersion!==gate.inputVersion || !gate.approvalValid || job.deadline<=gate.now)
           throw Error("NOT_AVAILABLE");
       }
-      return {state:advanceRun(state,event,gate),result:undefined};
-    });
+      const ledger=event.type==="start" ? expireRunning(state,gate.now) : state;
+      return {state:advanceRun(ledger,event,gate),result:undefined};
+    },grant.guard);
   }
 
   async enqueue(job:Job) {
@@ -134,8 +151,28 @@ export class RunService {
     if (command==="continue") await this.publish(callId);
   }
 
+  // Remote workers cannot share an AbortController. Poll only while an external
+  // operation is active. Commit fencing remains mandatory for non-cooperative SDKs.
+  private monitor(job:Job,controller:AbortController) {
+    let closed=false;
+    const schedule=()=>setTimeout(async()=>{
+      const live=await this.find(job.callId).catch(()=>null);
+      if (closed || controller.signal.aborted) return;
+      if (live?.phase!=="running" || job.deadline<=this.clock()) controller.abort();
+      else timer=schedule();
+    },Math.min(5000,Math.max(1,job.deadline-this.clock())));
+    let timer=schedule();
+    return ()=>{closed=true;clearTimeout(timer);};
+  }
+
   async consume(callId:string) {
     const item=await this.find(callId);
+    if (item?.phase==="running" && item.job.deadline<=this.clock()) {
+      await this.store.transition(this.scope,"ledger",initialLedger(),state=>({
+        state:expireRunning(state,this.clock()),result:undefined
+      }));
+      return;
+    }
     if (item?.phase!=="queued") return;
     const grant=await this.refresh(item.job);
     if (!grant) {
@@ -152,14 +189,24 @@ export class RunService {
     this.active.set(callId,{epoch:item.job.stopEpoch,controller});
     let outcome:Event;
     try {
+      // A SQL reservation can race a revocation. Reload permissions and compare
+      // the effective quote before spending, then fence a concurrent remote stop.
+      const fresh=await this.refresh(item.job).catch(()=>null);
       const live=await this.find(callId);
       if (live?.phase !== "running" || controller.signal.aborted || !current(grant) ||
-          !grant.approvalValid || grant.inputVersion!==item.job.inputVersion ||
+          !fresh?.authorized || !current(fresh) || !fresh.approvalValid || fresh.appEvent ||
+          fresh.inputVersion!==item.job.inputVersion || fresh.maxCost!==grant.maxCost ||
+          !isDeepStrictEqual(fresh.limits,grant.limits) || !isDeepStrictEqual(fresh.safetyLimits,grant.safetyLimits) ||
+          !isDeepStrictEqual(fresh.area,grant.area) || fresh.lowPriority!==grant.lowPriority ||
           this.clock()>=item.job.deadline) {
         outcome={type:"fail",callId,cost:0,reason:"permanent"};
       } else {
-        const {cost,result}=await grant.execute(controller.signal);
-        outcome={type:"finish",callId,cost,result};
+        let meter:Meter|undefined;
+        const close=this.monitor(item.job,controller);
+        try {
+          const {cost,result}=await fresh.execute(controller.signal,value=>{meter=value;});
+          outcome={type:"finish",callId,cost,result:controller.signal.aborted?null:result,meter};
+        } finally { close(); }
       }
     } catch {
       outcome={type:"fail",callId,cost:null,reason:"unknown"};
@@ -168,6 +215,12 @@ export class RunService {
     // Even if access disappears, retain the bill and drop the proposal.
     let latest:Authorization|null;
     try { latest=await this.refresh(item.job); } catch { latest=null; }
-    await this.dispatch(outcome,latest ?? unavailable());
+    try {
+      await this.dispatch(outcome,latest ?? unavailable());
+    } catch (error) {
+      // The grant may have been revoked between refresh and guarded commit.
+      if (!latest?.guard || !(error instanceof Error) || error.message!=="NOT_AVAILABLE") throw error;
+      await this.dispatch(outcome,unavailable());
+    }
   }
 }

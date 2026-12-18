@@ -14,7 +14,14 @@ export interface BudgetRequest {
   guardian?: boolean;
   lowPriority?: boolean;
 }
+export interface Meter {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+}
 interface Reservation {
+  meter?: Meter;
+  confirmedCost?: number;
   id: string;
   scopes: string[];
   at: number;
@@ -61,7 +68,7 @@ export function usageFor(state: BudgetState, limit: BudgetLimit, now: number) {
   for (const call of state.calls) {
     if (call.at < start || call.at > now || !call.scopes.includes(limit.scope)) continue;
     totals.calls++;
-    if (call.status === 'settled') totals.charged += call.actualCost!;
+    if (call.status === 'settled') totals.charged += call.confirmedCost ?? call.actualCost!;
     else {
       totals.reserved += call.maxCost;
       if (call.status === 'unknown') totals.unknown += call.maxCost;

@@ -1,6 +1,6 @@
 import { chat, list } from "@forge/llm";
 import { z } from "zod";
-import { quoteCost } from "../domain/budget.js";
+import { quoteCost, type Meter } from "../domain/budget.js";
 
 const policy = z.object({
   model: z.string().trim().min(1),
@@ -71,7 +71,8 @@ interface ModelResult {
 }
 
 /** Invoke only after the caller has reserved maxCost and revalidated access to all facts. */
-export async function callModel(selection: ModelSelection, facts: readonly {sourceId: string; text: string}[]): Promise<ModelResult> {
+export async function callModel(selection: ModelSelection, facts: readonly {sourceId: string; text: string}[],
+  record?:(meter:Meter)=>void): Promise<ModelResult> {
   const skip = { output: null, actualCost: 0 };
   const selected = selectModel(selection.mode, [selection], [selection.model], selection.maxCost);
   const parsed = factsSchema.safeParse(facts);
@@ -93,6 +94,7 @@ export async function callModel(selection: ModelSelection, facts: readonly {sour
     // Metering survives malformed or truncated assistant output.
     const usage = usageSchema.safeParse(response.usage);
     if (usage.success) {
+      record?.({model:selected.model,inputTokens:usage.data.input_tokens,outputTokens:usage.data.output_tokens});
       actualCost = quoteCost(usage.data.input_tokens, usage.data.output_tokens, selected.inputRate, selected.outputRate);
       if (usage.data.input_tokens > selected.maxInputTokens || usage.data.output_tokens > selected.maxOutputTokens)
         return { actualCost, output: null };
@@ -108,7 +110,7 @@ export async function callModel(selection: ModelSelection, facts: readonly {sour
   }
 }
 
-type ModelGrant = Omit<import("./worker").Authorization,"execute"|"maxCost"> & {
+export type ModelGrant = Omit<import("./worker").Authorization,"execute"|"maxCost"> & {
   facts: readonly {sourceId:string; text:string}[];
   mode:ModelMode;
   policies:readonly ModelPolicy[];
@@ -129,9 +131,9 @@ export function modelAuthority(
     if (!selected || facts.length!==job.sourceRefs.length ||
         !facts.every(f=>job.sourceRefs.includes(f.sourceId))) return null;
     const authorized=structuredClone(facts);
-    return {...gate,maxCost:selected.maxCost,execute:async()=>{
-      if (!grant.current()) return {cost:0,result:null};
-      const result=await callModel(selected,authorized);
+    return {...gate,maxCost:selected.maxCost,execute:async(signal,record)=>{
+      if (signal?.aborted || !grant.current()) return {cost:0,result:null};
+      const result=await callModel(selected,authorized,record);
       return {cost:result.actualCost,result:result.output};
     }};
   };
