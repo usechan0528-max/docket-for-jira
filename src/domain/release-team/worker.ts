@@ -106,7 +106,7 @@ async function runQaStage(deps: ReleaseTeamDeps, team: ReleaseTeam, task: Releas
       });
       modelCalls += result.usage.calls;
       if (result.assessment.status === "held") {
-        failure = HELD_TO_FAILURE[result.assessment.heldReason ?? "model_error"];
+        failure = deps.refusal?.() ?? HELD_TO_FAILURE[result.assessment.heldReason ?? "model_error"];
       } else {
         qa = buildQaOutput(result.assessment, facts, policy.version, deps.qa.modelVersion);
       }
@@ -152,7 +152,12 @@ async function runPmStage(deps: ReleaseTeamDeps, team: ReleaseTeam, task: Releas
   let modelCalls = running.modelCalls;
   let output: PmOutput | null = null;
   const input = buildPmInput(task.issueKey, team.reportFormat, qa);
-  if (modelCalls >= limits.maxModelCalls) {
+  // Access may be revoked after QA finished; never synthesise from evidence the owner lost.
+  const visible = await deps.reader.canBrowseProject(task.ownerAccountId, task.installationId, task.projectId)
+    && await deps.reader.canViewIssue(task.ownerAccountId, task.installationId, task.issueId);
+  if (!visible) {
+    failure = "not_available";
+  } else if (modelCalls >= limits.maxModelCalls) {
     failure = "call_limit";
   } else {
     const units = estimatePmUnits(input);
@@ -174,7 +179,7 @@ async function runPmStage(deps: ReleaseTeamDeps, team: ReleaseTeam, task: Releas
         if (!output) failure = "invalid_output";
       } catch {
         deps.budget.release(reservation.reservationId);
-        failure = "model_error";
+        failure = deps.refusal?.() ?? "model_error";
       } finally {
         if (timer !== undefined) clearTimeout(timer);
       }

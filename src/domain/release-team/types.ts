@@ -285,6 +285,11 @@ export interface ReleaseTeamDeps {
   ids: IdSource;
   runs: RunEnginePort;
   limits?: Partial<ReleaseReviewLimits>;
+  /**
+   * Why the most recent model call was refused before dispatch (access lost or the shared
+   * budget commit failed), or null. Lets the worker record a precise, non-model failure.
+   */
+  refusal?: () => "not_available" | "budget_held" | null;
 }
 
 export type ErrorCode =
