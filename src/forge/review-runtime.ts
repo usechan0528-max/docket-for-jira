@@ -2,7 +2,7 @@ import {createHash,randomUUID} from "node:crypto";
 import {isDeepStrictEqual} from "node:util";
 import {z} from "zod";
 import {advanceRun,initialLedger,type Ledger,type Gate} from "../domain/runs";
-import type {BudgetLimit} from "../domain/budget";
+import {quoteCost,type BudgetLimit,type Meter} from "../domain/budget";
 import type {JiraReader,ReleaseTask} from "../domain/release-team";
 import {admit} from "../domain/safety-center/controls";
 import type {Caller} from "./hosts/common";
@@ -80,6 +80,9 @@ export interface ReviewGrant {
   model:ReviewModelPort;
   limits:BudgetLimit[];
   unitCost:number;
+  quote?:number;
+  price?:{inputRate:number;outputRate:number};
+  meter?:(role:string)=>Meter|undefined;
   current():boolean;
 }
 
@@ -113,7 +116,7 @@ function sharedBudget(store:RevisionStore,entry:Entry,grant:ReviewGrant,task:Rel
             const previous=current.budget.calls.find(c=>c.id===call.id);
             if(previous && isDeepStrictEqual(previous,call)) continue;
             const gate:Gate={area:{kind:"personal",installationId:site,ownerAccountId},inputVersion,
-              now:call.at,authorized:true,approvalValid:true,maxCost:call.maxCost,limits};
+              now:call.at,authorized:true,approvalValid:true,maxCost:grant.quote ?? call.maxCost,limits};
             const callId=call.id;
             if(!previous){
               if(call.status!=="reserved" || !permitted(current,entry) || !grant.current()) return reject();
@@ -130,9 +133,12 @@ function sharedBudget(store:RevisionStore,entry:Entry,grant:ReviewGrant,task:Rel
               gate.now=Date.now();
               gate.authorized=permitted(state,entry) && grant.current();
               // A release after timeout is not proof that the provider did not bill.
-              state=advanceRun(state,call.actualCost ? {type:"finish",callId,cost:call.actualCost,result:{
+              const meter=grant.meter?.(job.target);
+              const cost=grant.quote===undefined ? (call.actualCost || null) : meter && grant.price ?
+                quoteCost(meter.inputTokens,meter.outputTokens,grant.price.inputRate,grant.price.outputRate) : null;
+              state=advanceRun(state,cost!==null ? {type:"finish",callId,cost,meter,result:call.actualCost ? {
                 conclusion:"Review stage returned",uncertainty:"See the validated report",nextAction:"Review results",sourceIds:[task.issueId]
-              }} : {type:"fail",callId,cost:null,reason:"unknown"},gate);
+              } : null} : {type:"fail",callId,cost:null,reason:"unknown"},gate);
             }
           }
           return {state,result:true};

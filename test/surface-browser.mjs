@@ -72,7 +72,7 @@ try {
     if (operation === "messenger.apply") {
       messages.push(payload);
       if (!rooms) return { ok: false };
-      if (payload.action.type==="workflow") return {ok:true,workflow:{taskId:"T1",status:"paused",pending:[]}};
+      if (payload.action.type==="workflow") return {ok:true,workflow:{taskId:"T1",status:"paused",pending:[],proposals:[{conclusion:"Review the build",uncertainty:"No QA evidence",nextAction:"Ask QA"}]}};
       if (payload.action.message.text==="/skill") return {ok:true,intent:"/skill",page:"Skills"};
       rooms.rooms[0].messages.push({
         command:payload.action.message.text.startsWith("/task")?"/task":undefined, id: payload.requestId, text: payload.action.message.text, level: "Progress",
@@ -297,6 +297,7 @@ try {
   await page.getByRole("listitem").filter({hasText:"/task Check release"}).getByRole("button",{name:"View thread"}).click();
   await button("Check status").click();
   await page.getByText(/T1.*paused/).waitFor();
+  await page.getByText("Review the build",{exact:true}).waitFor();
   await responsive("messenger");
   await button("Close").focus();
   await page.keyboard.press("Escape");

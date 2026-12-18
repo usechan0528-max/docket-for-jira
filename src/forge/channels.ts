@@ -1,3 +1,5 @@
+import { directoryCommitted } from "./channel-commit";
+import { repairUpcoming } from "./schedule-index";
 import { channelGeneration } from "./channel-controls";
 import { createHash } from "node:crypto";
 import { createRoomProvider, type DeploymentRoom } from "./rooms";
@@ -58,7 +60,8 @@ export async function publishRooms(store:RevisionStore,scope:ChannelScope,actor:
 export interface ChannelPorts {
     sources?:(actor:Actor,room:RoomGrant["room"])=>Promise<Pick<RoomGrant,"references"|"canRead"|"current">|null>;
     runtime?:RuntimeProvider;
-    roomId?:string; scopeKey?:string; epoch?:string;
+    workflowOnly?:boolean;
+    roomId?:string; scopeKey?:string; epoch?:string; ticketId?:string;
     access:(subject:{installationId:string;accountId:string;projectId:string})=>Promise<boolean>;
 }
 
@@ -66,10 +69,12 @@ export async function channelSnapshot(store:RevisionStore,scope:ChannelScope,act
   recheck:()=>Promise<boolean>, options?:ChannelPorts) {
   actor={installationId:actor.installationId,accountId:actor.accountId};
   let delivered=0;
+  let pendingDelivery=false;
   if (!actor.accountId || actor.installationId!==scope.installationId ||
       (scope.area==="personal" && scope.ownerId!==actor.accountId) || !await recheck()) return null;
   const read=()=>store.read<Directory>(scope,resource);
   const record=await read();
+  if (!await directoryCommitted(store,scope,record)) return null;
   const revision=record?.version ?? 0;
   const scopeKey=createHash("sha256").update(JSON.stringify([scope.installationId,scope.area,
     scope.area==="personal"?scope.ownerId:scope.projectId,actor.accountId,revision])).digest("hex");
@@ -79,7 +84,8 @@ export async function channelSnapshot(store:RevisionStore,scope:ChannelScope,act
     return {version:row?.version ?? 0,epoch:generation ?? "",stopped:generation===null};
   };
   if (options?.scopeKey && options.scopeKey!==scopeKey) return null;
-  const current=async()=>await recheck() && (await read())?.version===record?.version;
+  const current=async()=>await recheck() && await directoryCommitted(store,scope,record) &&
+    (await read())?.version===record?.version;
   const published=new Map((record ? unpack(record.value) : [])
     .filter(room=>(!options?.roomId || room.id===options.roomId) && room.humans.some(h=>h.id===actor.accountId))
     .map(room=>[room.id,room]));
@@ -122,9 +128,13 @@ export async function channelSnapshot(store:RevisionStore,scope:ChannelScope,act
   const rooms=[];
   const now=Date.now();
   for (const [id,grant] of grants) {
+    if (options?.workflowOnly) continue;
     if (grant.canSend) {
       const data=await store.read<Stored>(scope,messageResource(grant));
-      if (data?.value.messages.some(m=>m.sender===actor.accountId && m.sendAt!==undefined && m.sendAt<=now)) {
+      if (!options?.roomId && data) {
+        await repairUpcoming(store,grant,actor.accountId,data.value,now).catch(()=>undefined);
+      }
+      if ((scope.area==="personal" || options) && data?.value.messages.some(m=>m.sender===actor.accountId && m.sendAt!==undefined && m.sendAt<=now)) {
         const safety=await control(grant);
         if (!safety.stopped && (options?.epoch===undefined || safety.epoch===options.epoch)) {
           const chat=new ChatStore(store,async (who,key)=>{
@@ -142,6 +152,13 @@ export async function channelSnapshot(store:RevisionStore,scope:ChannelScope,act
           const count=await chat.deliverDue(actor,id,now);
           if (count===null) return null;
           delivered+=count;
+          if (options?.ticketId) {
+            const latest=await store.read<Stored>(scope,messageResource(grant));
+            pendingDelivery=!!latest?.value.messages.some(m=>m.sender===actor.accountId &&
+              id+":"+m.id===options.ticketId && !!m.sendAt &&
+              latest.value.schedules?.[m.id]?.epoch===safety.epoch &&
+              latest.value.schedules[m.id]?.scopeKey===scopeKey);
+          }
         }
       }
     }
@@ -149,6 +166,6 @@ export async function channelSnapshot(store:RevisionStore,scope:ChannelScope,act
     if (view) rooms.push(view);
   }
   if (!await current() || [...grants.values()].some(g=>!g.current())) return null;
-  return {scopeKey,rooms,delivered,apply:async(input:unknown)=>await current()
+  return {scopeKey,rooms,delivered,live,pendingDelivery,apply:async(input:unknown)=>await current()
     ? routeChat(store,live,actor,input,control,options?.runtime).catch(()=>denied) : denied};
 }

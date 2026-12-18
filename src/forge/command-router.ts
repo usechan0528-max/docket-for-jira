@@ -16,7 +16,7 @@ const draft=z.object({text:z.string().trim().min(1).max(12000),threadId:id.optio
 
 export type RuntimeProvider = (actor:Parameters<RoomProvider>[0],location:{
   roomId:string;scopeKey:string;messageId:string
-})=>Promise<WorkflowRuntime|null>;
+},scope?:RoomGrant["scope"])=>Promise<WorkflowRuntime|null>;
 
 export async function routeChat(store:RevisionStore,provider:RoomProvider,actor:Parameters<RoomProvider>[0],
   input:unknown,control:(grant:RoomGrant)=>Promise<{version:number;epoch:string;stopped:boolean}>,runtime?:RuntimeProvider) {
@@ -25,9 +25,9 @@ export async function routeChat(store:RevisionStore,provider:RoomProvider,actor:
   if (change.success) {
     const {scopeKey,roomId,action}=change.data;
     const target={scopeKey,roomId,messageId:action.messageId};
-    if (action.event==="status") return {ok:true,workflow:await workflow.status(actor,target)};
     const bound=await runtime?.(actor,target);
     const service=bound ? new MessengerWorkflow(store,provider,Date.now,bound) : workflow;
+    if (action.event==="status") return {ok:true,workflow:await service.status(actor,target)};
     const result=await service.advance(actor,target,action.event,change.data.requestId);
     if (bound) for (const intent of result.pending) await service.dispatch(actor,target,"enqueue",intent);
     return {ok:true,workflow:result};
@@ -66,7 +66,9 @@ export async function routeChat(store:RevisionStore,provider:RoomProvider,actor:
       const messageId=message.threadId ?? args[0];
       if (!messageId || args.length>(message.threadId ? 0 : 1)) return denied;
       const target={scopeKey,roomId,messageId};
-      return {ok:true,intent:command,workflow:command==="/status" ? await workflow.status(actor,target)
+      const bound=command==="/status" ? await runtime?.(actor,target) : null;
+      const service=bound ? new MessengerWorkflow(store,provider,Date.now,bound) : workflow;
+      return {ok:true,intent:command,workflow:command==="/status" ? await service.status(actor,target)
         : await workflow.advance(actor,target,{type:"stop"},requestId)};
     }
     if (command==="/skill" || command==="/remember" || command==="/approval") {

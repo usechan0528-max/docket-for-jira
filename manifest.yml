@@ -1,4 +1,7 @@
 modules:
+  llm:
+    - key: docket-model
+      model: [claude]
   jira:globalPage:
     - key: docket-global
       title: Docket
@@ -47,6 +50,9 @@ modules:
       function: migrate-storage
       interval: hour
   consumer:
+    - key: messenger-worker
+      queue: docket-workflows
+      function: process-workflow
     - key: release-review-worker
       queue: docket-reviews
       function: process-review
@@ -54,6 +60,8 @@ modules:
       queue: docket-runs
       function: process-run
   function:
+    - key: process-workflow
+      handler: workflow.consume
     - key: process-review
       handler: review.consume
     - key: project-event

@@ -17,8 +17,9 @@ test("all four Docket entry points use the same Custom UI and server-bound read-
   assert.equal(manifest.resources.find(r=>r.key==="shell").path,"ui/dist");
   assert.equal(manifest.modules.sql[0].engine,"mysql");
   assert.ok(manifest.modules.function.some(f=>f.handler==="database.migrate"));
-  assert.deepEqual(manifest.modules.consumer.map(c=>c.queue).sort(),["docket-reviews","docket-runs"]);
+  assert.deepEqual(manifest.modules.consumer.map(c=>c.queue).sort(),["docket-reviews","docket-runs","docket-workflows"]);
   assert.ok(manifest.modules.function.some(f=>f.handler==="consumer.consume"));
+  assert.ok(manifest.modules.function.some(f=>f.handler==="workflow.consume"));
   assert.ok(manifest.modules.scheduledTrigger.some(t=>t.function==="deliver-messages" && t.interval==="fiveMinute"));
   assert.ok(manifest.modules.function.some(f=>f.key==="deliver-messages" && f.handler==="delivery.tick"));
   const html = readFileSync("ui/dist/index.html","utf8");
@@ -31,4 +32,9 @@ test("project events and reconciliation use separate trusted handlers",()=>{
   assert.ok(intake.events.includes("avi:jira:updated:issue"));
   assert.ok(modules.scheduledTrigger.some(t=>t.function==="project-sync"));
   assert.ok(modules.function.some(f=>f.handler==="analysis.reconcile"));
+});
+
+test("Forge LLM adapter declares its model family without enabling writes",()=>{
+  const {modules}=parse(readFileSync("manifest.yml","utf8"));
+  assert.deepEqual(modules.llm,[{key:"docket-model",model:["claude"]}]);
 });
