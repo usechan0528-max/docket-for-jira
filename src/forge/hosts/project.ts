@@ -1,3 +1,5 @@
+import {issueFingerprint} from "../../domain/requests/sources";
+import {StudioWorkspaceDataStore} from "../studio-workspace-data";
 import { z } from "zod";
 import type { BudgetPort, Interpreter, RequestPolicy } from "../../domain/requests/types.js";
 import { ProjectRuntime } from "../project/runtime.js";
@@ -269,6 +271,8 @@ const draft = z.object({
 const mode = z.enum(["automatic", "manual", "Automatic", "Manual"]).transform(m => m.toLowerCase() as "automatic" | "manual");
 
 const payload = z.discriminatedUnion("action", [
+  z.strictObject({action:z.literal("overview")}),
+  z.strictObject({action:z.literal("needsReview")}),
   z.object({ action: z.literal("settings.view") }),
   z.object({
     action: z.literal("settings.update"), expectedVersion: ids.version,
@@ -349,12 +353,31 @@ async function invoke(deps: ProjectHostDeps, caller: Caller, projectId: string, 
 
   // Per-invocation memo of fresh permission answers; nothing is cached across invocations.
   const readable = new Map<string, Promise<boolean>>();
+  const userJira = deps.jira(caller, projectId);
+  const settingsAtRead=runtimeSettings(settings.value);
+  const store=fencedStore(records,settings.value,deps.clock,{allowRemove:false});
+  const load=async()=>new Map((await store.list()).map(r=>[r.assessment.issueId,r.assessment]));
+  let stored:ReturnType<typeof load>|undefined;
+  async function canProject(account:string,id:string) {
+    const permission=await deps.permissions.issue(account,id);
+    if(!permission?.browse || permission.projectId!==projectId) return false;
+    if(input.action==="analysis.analyzeNow") return true;
+    const a=(await (stored ??=load())).get(id);
+    if(!a) return input.action==="analysis.status" || input.action==="completionCheck";
+    const latest=await userJira.getIssue(id);
+    if(latest.kind!=="facts" || latest.labels.some(l=>settingsAtRead.excludedLabels.includes(l))) return false;
+    const f=latest.facts;
+    return f.complete && f.issueId===id && f.issueKey===a.issueKey && f.projectId===projectId &&
+      f.installationId===caller.installationId && f.status.category===a.jiraStatus.category &&
+      f.status.name===a.jiraStatus.name && a.policyVersion===settingsAtRead.policy.version &&
+      issueFingerprint(f,a.policyVersion,a.interpreter)===a.fingerprint;
+  }
   const access: ReviewAccessPort = {
     canReadIssue(account, id) {
       if (account !== viewer) return Promise.resolve(false);
       let answer = readable.get(id);
       if (!answer) {
-        answer = deps.permissions.issue(account, id).then(p => !!p && p.browse && p.projectId === projectId);
+        answer = canProject(account,id).catch(()=>false);
         readable.set(id, answer);
       }
       return answer;
@@ -362,10 +385,9 @@ async function invoke(deps: ProjectHostDeps, caller: Caller, projectId: string, 
     isProjectAdmin: async account => account === viewer && admin
   };
 
-  const userJira = deps.jira(caller, projectId);
   const runtime = ProjectRuntime.restore({
     installationId: caller.installationId, projectId, clock: deps.clock, interpreter: deps.interpreter, budget: deps.budget,
-    store: fencedStore(records, settings.value, deps.clock, { allowRemove: false }),
+    store,
     ...(deps.signals ? { signals: deps.signals } : {}),
     jira: {
       listIssues: () => Promise.reject(Error("NOT_AVAILABLE")),
@@ -427,9 +449,29 @@ async function act(deps: ProjectHostDeps, caller: Caller, input: Parsed, runtime
   service: ProjectReviewService, access: ReviewAccessPort): Promise<HostResult<unknown>> {
   const viewer = caller.accountId;
   const admin = await access.isProjectAdmin(viewer);
+  // Show totals only when every contributing issue can be revalidated in this invocation.
+  async function canSeeTotals() {
+    if (!admin) return false;
+    const issues = runtime.exportRecord().issues;
+    for (let offset = 0; offset < issues.length; offset += 5) {
+      const grants = await Promise.all(issues.slice(offset, offset + 5).map(i => access.canReadIssue(viewer, i.issueId)));
+      if (!grants.every(Boolean)) return false;
+    }
+    return true;
+  }
   switch (input.action) {
-    case "settings.view":
-      return ok(await service.settingsView(viewer));
+    case "overview": {
+      const data=new StudioWorkspaceDataStore(deps.revisions);
+      const prefs=await data.getPreferences({scopeType:"personal",installationId:caller.installationId,ownerAccountId:viewer});
+      return ok(await data.buildLiveProjectOverview({scopeType:"shared",installationId:caller.installationId,
+        projectId:caller.projectId!},viewer,prefs,service));
+    }
+    case "needsReview": return ok(await service.needsReview(viewer));
+    case "settings.view": {
+      const view = await service.settingsView(viewer);
+      const { state, reasons } = view.status;
+      return ok(await canSeeTotals() ? view : { ...view, status: { state, reasons } });
+    }
     case "settings.update": {
       const { action: _action, ...changes } = input;
       const result = await service.updateSettings(viewer, changes);
@@ -443,7 +485,7 @@ async function act(deps: ProjectHostDeps, caller: Caller, input: Parsed, runtime
         return ok({ ...base, issue: runtime.phase(input.issueId) });
       }
       // Project-wide counts are admin-only; other viewers see the operating state.
-      return ok(admin ? { ...base, counts: status.counts, targetTotal: status.targetTotal,
+      return ok(await canSeeTotals() ? { ...base, counts: status.counts, targetTotal: status.targetTotal,
         complete: status.complete, lastCheckedAt: status.lastCheckedAt } : base);
     }
     case "analysis.analyzeNow": {
@@ -465,7 +507,8 @@ async function act(deps: ProjectHostDeps, caller: Caller, input: Parsed, runtime
       // A readable issue whose result is not current (paused, queued, held or failed) shows only
       // its phase: no requests, counts or citations from the superseded result.
       const phase = runtime.phase(id);
-      if (phase !== null && phase !== "current" && await access.canReadIssue(viewer, id))
+      const permission=phase!==null && phase!=="current" ? await deps.permissions.issue(viewer,id) : null;
+      if (permission?.browse && permission.projectId===caller.projectId)
         return ok({ ok: true, tally: null, sections: null, phase });
       return failed(result.code);
     }

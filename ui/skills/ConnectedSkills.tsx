@@ -134,10 +134,10 @@ export function ConnectedSkills({ density, client, initialSkills }: ConnectedSki
                     onClick={async () => {
                       const res = await client.runSkill(sk.skillId, {});
                       setLastRun(res);
-                      setNotice(`Skill run finished with status: ${res.status}.`);
+                      setNotice(`Local preview only. Status: ${res.status}.`);
                     }}
                   >
-                    Run skill
+                    Run skill preview
                   </button>
                 </div>
               </li>

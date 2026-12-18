@@ -358,10 +358,11 @@ export async function buildProjectOverviewFromReviewService(
   preferences: WorkspacePreferences,
   reviewService: ProjectReviewService
 ): Promise<OverviewViewModel> {
-  const [waitingGroups, reviewInbox, activityPage] = await Promise.all([
+  const [waitingGroups, reviewInbox, activityPage, visible] = await Promise.all([
     reviewService.waitingOn(viewerAccountId, "team"),
     reviewService.needsReview(viewerAccountId),
-    reviewService.activity(viewerAccountId)
+    reviewService.activity(viewerAccountId),
+    reviewService.visibleIssueIds(viewerAccountId)
   ]);
 
   const waitingItems = waitingGroups.flatMap((group) =>
@@ -385,17 +386,17 @@ export async function buildProjectOverviewFromReviewService(
   }));
 
   return buildOverview(
-    { accountId: viewerAccountId, hasResourceAccess: () => true },
+    { accountId: viewerAccountId, hasResourceAccess: id => visible.has(id) },
     scope,
     preferences,
     {
       waitingOn: waitingItems,
       risks: riskItems,
-      reports: [],
+      reports: reviewInbox.reports.filter(r=>visible.has(r.issueId)).map(r=>({reportId:r.id,title:"Open report"})),
       activities: activityItems,
       projectCoverage: {
-        totalAccessible: waitingItems.length + riskItems.length,
-        analyzedCount: waitingItems.length + riskItems.length,
+        totalAccessible: visible.size,
+        analyzedCount: visible.size,
         staleCount: 0
       }
     }

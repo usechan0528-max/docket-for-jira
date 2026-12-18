@@ -36,12 +36,12 @@ test("project readers can look up an issue but only admins see settings", () => 
   expect(render({ ...project, canManage: true })).toContain("Agent Settings");
 });
 
-test("the native panel and project fallback show the same unconfigured check", () => {
+test("the native panel and project fallback show the same access-checked issue view", () => {
   for (const surface of ["issue", "project"] as const) {
     const html = render({ ...project, surface, issueKey: "PAY-42" });
     expect(html).toContain("Completion Check");
     expect(html).toContain("PAY-42");
-    expect(html).toContain("Not configured");
+    expect(html).toContain("Checking issue access");
     expect(html).not.toMatch(/Approved|Fulfilled/);
   }
 });
@@ -74,4 +74,13 @@ test("Messenger is available only from a ready personal or project page", () => 
   expect(render({ status: "ready", surface: "global", canManage: false })).toContain("Open Messenger");
   expect(render({ ...project, surface: "settings", canManage: true })).not.toContain("Open Messenger");
   expect(render({ ...project, surface: "issue", issueKey: "PAY-42" })).not.toContain("Open Messenger");
+});
+
+test("integrated navigation confines tasks to personal scope",()=>{
+  const personal=render({status:"ready",surface:"global",canManage:false});
+  expect(personal).toContain(">My Tasks<");
+  expect(personal).toContain(">Approval Inbox<");
+  expect(render(project)).not.toContain(">My Tasks<");
+  for(const name of ["Overview","Waiting On","Agent Activity","Approval Inbox"])
+    expect(render(project)).toContain(">"+name+"<");
 });

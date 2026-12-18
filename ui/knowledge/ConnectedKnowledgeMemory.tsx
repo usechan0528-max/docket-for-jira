@@ -33,6 +33,7 @@ export function ConnectedKnowledgeMemory({
   const [referenceMode, setReferenceMode] = useState<"Live" | "Pinned">("Live");
   const [content, setContent] = useState("# QA Gate\nRequire QA report link before release.");
   const [queryText, setQueryText] = useState("");
+  const [projectId,setProjectId]=useState("");
   const [memoryDraft, setMemoryDraft] = useState("");
   const [status, setStatus] = useState<"loading" | "ready" | "error">(initialSources ? "ready" : "loading");
   const [notice, setNotice] = useState("");
@@ -42,7 +43,7 @@ export function ConnectedKnowledgeMemory({
     try {
       const [srcList, memState] = await Promise.all([
         client.listKnowledge(scope),
-        scope === "personal" ? client.listMemoryState() : Promise.resolve({ proposals: [], memories: [] })
+        scope === "personal" ? client.listMemoryState(projectId || undefined) : Promise.resolve({ proposals: [], memories: [] })
       ]);
       setSources(srcList);
       setProposals(memState.proposals);
@@ -88,13 +89,7 @@ export function ConnectedKnowledgeMemory({
               <option value="markdown">Markdown</option>
               <option value="txt">TXT</option>
               <option value="csv">CSV</option>
-              <option value="confluence">Confluence</option>
-              <option value="jira_issue">Jira issue</option>
-              <option value="pdf">PDF</option>
-              <option value="docx">DOCX</option>
-              <option value="excel">Excel</option>
               <option value="user_authored">User authored</option>
-              <option value="approved_decision">Approved decision</option>
             </select>
             <label htmlFor="km-ref-mode">Reference</label>
             <select
@@ -159,6 +154,9 @@ export function ConnectedKnowledgeMemory({
         <section className="km-panel" aria-label="Propose direct memory">
           <h3>Propose Long-Term Memory (/remember)</h3>
           <div className="docket-fields">
+            <label htmlFor="memory-project">Project ID for project memory</label>
+            <input id="memory-project" value={projectId} onChange={e=>{setProjectId(e.target.value);setMemories([]);}}/>
+            <button type="button" onClick={()=>void refresh()}>Load memories</button>
             <label htmlFor="km-mem-draft">Preference to remember</label>
             <input
               id="km-mem-draft"
@@ -193,7 +191,10 @@ export function ConnectedKnowledgeMemory({
         runWithoutMemory={runWithoutMemory}
         onToggleRunWithoutMemory={() => setRunWithoutMemory((prev) => !prev)}
         onApproveProposal={async (proposalId, memoryScope) => {
-          const saved = await client.decideMemory(proposalId, "approve", memoryScope, "proj-pay");
+          if(memoryScope==="project_only" && !/^[1-9]\d*$/.test(projectId)) return setNotice("Enter a project ID first.");
+          const saved = await client.decideMemory(proposalId, "approve", memoryScope,
+            memoryScope==="project_only"?projectId:undefined).catch(()=>null);
+          if(!saved) return setNotice("Memory unavailable. Check project access.");
           setProposals((prev) => prev.filter((p) => p.proposalId !== proposalId));
           if (saved) setMemories((prev) => [saved, ...prev]);
           setNotice(`Approved memory (${memoryScope}).`);

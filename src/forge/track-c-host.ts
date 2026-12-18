@@ -1,3 +1,6 @@
+import {computeInsights} from "../domain/insights/index.js";
+import {planCoaching, type CoachExportFormat} from "../domain/coach/index.js";
+import type {StudioTaskSnapshot} from "./studio-feed.js";
 import { parseIdentity } from "../domain/access.js";
 import type { ApprovalStore as ApprovalStorePort } from "../domain/approvals/types.js";
 import type { PersonalTask } from "../domain/workspace/types.js";
@@ -36,12 +39,16 @@ function toStorageScope(scope: LibraryScope): Scope {
   return { installationId: scope.installationId, area: "project", projectId: scope.projectId };
 }
 
-interface PersistedDefinitionCollection {
+export interface DefinitionReceipt { nonce:string; signature:string; result:StoredDefinition }
+export interface PersistedDefinitionCollection {
+  legacyVersion?:number;
+  receipts?:DefinitionReceipt[];
   items: StoredDefinition[];
   seq: number;
 }
 
 export interface TrackCHostPorts {
+  readonly taskSnapshot?:(actor:StudioDeploymentActor)=>Promise<StudioTaskSnapshot>;
   readonly isProjectMember?: (accountId: string, projectId: string) => Promise<boolean>;
   readonly isProjectAdmin?: (accountId: string, projectId: string) => Promise<boolean>;
   readonly hasResourceAccess?: (accountId: string, resourceId: string) => boolean;
@@ -142,7 +149,8 @@ export class TrackCPersistentHost {
       readonly roleOrTemplateId: string;
       readonly goal?: string;
       readonly instructions?: string;
-    }
+    },
+    request?: {nonce:string;signature:string;expectedSeq:number}
   ): Promise<StoredDefinition> {
     const nowIso = () => new Date(this.nowMs()).toISOString();
     return this.revisions.transition<PersistedDefinitionCollection, StoredDefinition>(
@@ -150,6 +158,8 @@ export class TrackCPersistentHost {
       DEFINITIONS_RESOURCE,
       { items: [], seq: 0 },
       (state) => {
+        if (request && (request.expectedSeq!==state.seq || state.receipts?.some(r=>r.nonce===request.nonce)))
+          throw Error("VERSION_CONFLICT");
         const lib = new DefinitionLibrary({ now: nowIso });
         // Rehydrate uniqueness index from persisted definitions
         const normalizedTarget = input.name.trim().replace(/\s+/g, " ").toLowerCase();
@@ -191,7 +201,8 @@ export class TrackCPersistentHost {
         }
 
         return {
-          state: { seq: nextSeq, items: [...state.items, created] },
+          state: { ...state, seq: nextSeq, items: [...state.items, created],
+            receipts:request ? [...state.receipts ?? [],{...request,result:created}] : state.receipts },
           result: created
         };
       }
@@ -201,7 +212,8 @@ export class TrackCPersistentHost {
   async publishDefinition(
     scope: LibraryScope,
     definitionId: string,
-    expectedVersion: number
+    expectedVersion: number,
+    request?: {nonce:string;signature:string;expectedSeq:number}
   ): Promise<StoredDefinition> {
     const now = new Date(this.nowMs()).toISOString();
     return this.revisions.transition<PersistedDefinitionCollection, StoredDefinition>(
@@ -209,9 +221,11 @@ export class TrackCPersistentHost {
       DEFINITIONS_RESOURCE,
       { items: [], seq: 0 },
       (state) => {
+        if (request && (request.expectedSeq!==state.seq || state.receipts?.some(r=>r.nonce===request.nonce)))
+          throw Error("VERSION_CONFLICT");
         const current = state.items.find((i) => i.definitionId === definitionId);
         if (!current) throw new Error("NOT_AVAILABLE");
-        if (current.version !== expectedVersion) throw new Error("VERSION_CONFLICT");
+        if (current.status!=="Draft" || current.version !== expectedVersion) throw new Error("VERSION_CONFLICT");
         const published: StoredDefinition = {
           ...current,
           status: "Active",
@@ -221,6 +235,7 @@ export class TrackCPersistentHost {
         return {
           state: {
             ...state,
+            receipts:request ? [...state.receipts ?? [],{...request,result:published}] : state.receipts,
             items: state.items.map((i) => (i.definitionId === definitionId ? published : i))
           },
           result: published
@@ -267,12 +282,58 @@ export class TrackCPersistentHost {
     });
   }
 
+  private async checkSnapshot(actor:StudioDeploymentActor,snapshot?:StudioTaskSnapshot) {
+    if (snapshot && (await this.ports.taskSnapshot?.(actor))?.fingerprint!==snapshot.fingerprint)
+      throw Error("NOT_AVAILABLE");
+  }
+
+  private async liveCoach(actor:StudioDeploymentActor,scope:LibraryScope) {
+    if(scope.scopeType!=="personal" || scope.installationId!==actor.installationId ||
+        scope.ownerAccountId!==actor.accountId) throw Error("NOT_AVAILABLE");
+    const consent=await this.workspaceData.getConsent(scope);
+    const snapshot=consent.active ? await this.ports.taskSnapshot?.(actor) : undefined;
+    if(consent.active && !snapshot) throw Error("NOT_AVAILABLE");
+    const endMs=this.nowMs();
+    // Do not read or persist analytics caches independent of the current task grants.
+    const insights=computeInsights({...consent,viewerAccountId:actor.accountId},
+      {startMs:endMs-30*86400000,endMs},snapshot?.samples ?? []);
+    const metrics=insights.metrics?.currentPeriod;
+    const baseline={sampleIds:metrics?.sampleTaskIds ?? [],overdueCount:metrics?.overdueCount,
+      medianResponseMinutes:metrics?.medianResponseMinutes};
+    const coach=await this.workspaceData.getCoachState(scope);
+    const goals=consent.active ? coach.goals : [];
+    const coachingPlan=planCoaching(consent,baseline,goals,{mode:coach.mode,customWeeklyCap:coach.customWeeklyCap ?? undefined,
+      quietHoursUtc:coach.quietHoursUtc ?? undefined,currentHourUtc:new Date(endMs).getUTCHours(),
+      suggestionsThisWeek:coach.suggestionsThisWeek});
+    const check=async()=>{
+      await this.checkSnapshot(actor,snapshot);
+      if ((await this.workspaceData.getConsent(scope)).consentVersion!==consent.consentVersion)
+        throw Error("NOT_AVAILABLE");
+    };
+    return {scope,baseline,check,data:{consentActive:consent.active,insights,coachingPlan,goals}};
+  }
+
+  async getInsightsAndCoach(actor:StudioDeploymentActor,scope:LibraryScope) {
+    const {check,data}=await this.liveCoach(actor,scope);
+    await check();
+    return data;
+  }
+
+  async exportCoachReport(actor:StudioDeploymentActor,scope:LibraryScope,format:CoachExportFormat) {
+    const live=await this.liveCoach(actor,scope);
+    if(!live.data.consentActive) throw Error("NOT_AVAILABLE");
+    const result=await this.workspaceData.exportPersistedCoachReport(live.scope,"weekly",format,live.baseline);
+    await live.check();
+    return typeof result.exported==="string"?result.exported:JSON.stringify(result.exported);
+  }
+
   async getLiveOverview(
     actor: StudioDeploymentActor,
     scope: LibraryScope
   ): Promise<OverviewViewModel> {
-    const hasAccess = (resId: string) =>
-      this.ports.hasResourceAccess ? this.ports.hasResourceAccess(actor.accountId, resId) : true;
+    if(scope.installationId!==actor.installationId || (scope.scopeType==="personal"
+      ? scope.ownerAccountId!==actor.accountId
+      : !await this.ports.isProjectMember?.(actor.accountId,scope.projectId))) throw Error("NOT_AVAILABLE");
 
     if (scope.scopeType === "shared") {
       if (!this.ports.reviewService) {
@@ -305,21 +366,27 @@ export class TrackCPersistentHost {
       );
     }
 
+    const snapshot=await this.ports.taskSnapshot?.(actor);
+    const permitted=new Set(snapshot?.tasks.map(t=>t.id));
+    const hasAccess=(id:string)=>this.ports.hasResourceAccess
+      ? this.ports.hasResourceAccess(actor.accountId,id)===true : permitted.has(id);
     const [tasks, deployments] = await Promise.all([
-      this.ports.loadPersonalTasks ? this.ports.loadPersonalTasks(actor.accountId) : Promise.resolve([]),
+      snapshot ? snapshot.tasks : this.ports.loadPersonalTasks ? this.ports.loadPersonalTasks(actor.accountId) : Promise.resolve([]),
       this.deployments.listDeployments(actor, scope)
     ]);
 
-    return this.workspaceData.buildLivePersonalOverview(
+    const view=await this.workspaceData.buildLivePersonalOverview(
       scope,
       { accountId: actor.accountId, hasResourceAccess: hasAccess },
       {
         personalTasks: tasks,
         teamDeployments: deployments.map((r) => r.deployment),
-        approvalStore: this.ports.approvalStore,
-        reviewService: this.ports.reviewService
+        approvalStore: this.ports.hasResourceAccess ? this.ports.approvalStore : undefined,
+        reviewService: this.ports.hasResourceAccess ? this.ports.reviewService : undefined
       }
     );
+    await this.checkSnapshot(actor,snapshot);
+    return view;
   }
 
   validateSkillDefinition(definition: Record<string, unknown>) {

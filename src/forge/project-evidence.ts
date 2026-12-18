@@ -22,8 +22,8 @@ const listing = z.object({
   issues: z.array(metadata), nextPageToken: token.nullish(), isLast: z.boolean().optional()
 });
 
-async function issueWithLabels(id: string) {
-  const response = await api.asUser().requestJira(
+async function issueWithLabels(id: string, user: () => ReturnType<typeof api.asUser>) {
+  const response = await user().requestJira(
     route`/rest/api/3/issue/${id}?fields=project,description,creator,created,updated,status,labels`
   );
   if ([401,403,404].includes(response.status)) return null;
@@ -37,7 +37,9 @@ async function issueWithLabels(id: string) {
 /** Caller-scoped, interactive reads only. Never reuse this adapter as an app elevation path. */
 export function projectEvidence(
   scope: { installationId: string; projectId: string },
-  dispatches?: (issueId: string) => ReadonlyMap<string, string>
+  dispatches?: (issueId: string) => ReadonlyMap<string, string>,
+  user: () => ReturnType<typeof api.asUser> = () => api.asUser(),
+  evidence = jiraEvidence
 ): ProjectJiraPort {
   const { installationId, projectId } = scope;
   if (!installationId.trim() || !jiraId.safeParse(projectId).success) throw Error("NOT_AVAILABLE");
@@ -49,7 +51,7 @@ export function projectEvidence(
       const url = cursor === null
         ? route`/rest/api/3/search/jql?jql=${jql}&fields=project,status,updated,labels&maxResults=100`
         : route`/rest/api/3/search/jql?jql=${jql}&fields=project,status,updated,labels&maxResults=100&nextPageToken=${cursor}`;
-      const response = await api.asUser().requestJira(url);
+      const response = await user().requestJira(url);
       // A failed listing is never an empty completed scan.
       if (!response.ok) throw Error("SOURCE_INCOMPLETE");
       const page = listing.safeParse(await response.json());
@@ -69,7 +71,7 @@ export function projectEvidence(
 
     async getIssue(issueId) {
       if (!jiraId.safeParse(issueId).success) return { kind: "unavailable" };
-      const first = await issueWithLabels(issueId);
+      const first = await issueWithLabels(issueId,user);
       if (!first) return { kind: "unavailable" };
       const { project, labels, updated } = first.fields;
       if (project.id !== projectId) return { kind: "moved", projectId: project.id };
@@ -82,7 +84,7 @@ export function projectEvidence(
             initial = false;
             return first.data;
           }
-          const last = await issueWithLabels(id);
+          const last = await issueWithLabels(id,user);
           if (!last) {
             revoked = true;
             return null;
@@ -95,7 +97,7 @@ export function projectEvidence(
           return last.data;
         },
         async comments(id, startAt) {
-          const page = await jiraEvidence.comments(id, startAt);
+          const page = await evidence.comments(id, startAt);
           if (page === null) revoked = true;
           return page;
         }

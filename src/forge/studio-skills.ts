@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import { RunService } from "./worker.js";
 import type {
   LibraryScope,
   SharePermission,
@@ -41,7 +43,7 @@ import type { RevisionStore, Scope } from "./storage.js";
 
 const SKILLS_STATE_RESOURCE = "studio:skills:state:v1";
 const SHARE_DIRECTORY_RESOURCE = "studio:skills:share-directory:v1";
-const RUN_LEDGER_RESOURCE = "studio:skills:run-ledger:v1";
+const RUN_LEDGER_RESOURCE = "ledger";
 const MAX_PROCEDURE_HISTORY = 1000;
 
 interface PersistedSkillEntry {
@@ -186,7 +188,7 @@ export interface RunSkillGuardedInput {
   readonly approvalValid?: boolean;
   readonly lowPriority?: boolean;
   readonly appEvent?: boolean;
-  /** Optional caller-managed Track A Ledger; when omitted, persisted execution ledger is used. */
+  /** A supplied stop can only restrict execution. The installation ledger always governs admission. */
   readonly ledger?: Ledger;
 }
 
@@ -845,24 +847,14 @@ export class StudioSkillStore {
     stopped: boolean,
     options?: { readonly authorized?: boolean; readonly now?: number }
   ): Promise<Ledger> {
-    const now = options?.now ?? this.nowMs();
-    const gate: Gate = {
-      now,
-      authorized: options?.authorized ?? true,
-      approvalValid: true,
-      inputVersion: "control",
-      limits: [],
-      maxCost: 0
-    };
-    return this.updateResource<Ledger, Ledger>(
-      toExecutionScope(installationId),
-      RUN_LEDGER_RESOURCE,
-      initialLedger(),
-      (current) => {
-        const next = advanceRun(current, { type: stopped ? "stop" : "resume" }, gate);
-        return { state: next, result: next };
-      }
-    );
+    // Trusted server-only adapter. Never bind this method directly to a bridge.
+    const runs = new RunService(this.revisions, installationId, async () => { throw Error("NOT_AVAILABLE"); },
+      () => Promise.resolve(null), () => options?.now ?? this.nowMs(),
+      async () => ({current: () => options?.authorized === true}));
+    const {stopEpoch} = await runs.safetyStatus();
+    if (stopped) await runs.emergencyStop(stopEpoch);
+    else await runs.resume(stopEpoch);
+    return this.getRunLedger(installationId);
   }
 
   async runSkillGuarded(
@@ -872,22 +864,15 @@ export class StudioSkillStore {
     const scopeState = await this.readScopeState(scope);
     const now = input.now ?? this.nowMs();
     const runId = input.runId?.trim() || `skill-run-${input.rootTaskId}-${now}`;
-    const usePersistedLedger = input.ledger === undefined;
-    let ledger: Ledger = input.ledger
-      ? structuredClone(input.ledger)
-      : await this.getRunLedger(scope.installationId);
-
-    const persistLedger = async (nextLedger: Ledger): Promise<Ledger> => {
-      if (!usePersistedLedger) {
-        return nextLedger;
-      }
-      return this.updateResource<Ledger, Ledger>(
-        toExecutionScope(scope.installationId),
-        RUN_LEDGER_RESOURCE,
-        initialLedger(),
-        () => ({ state: nextLedger, result: nextLedger })
-      );
-    };
+    const original = await this.getRunLedger(scope.installationId);
+    let ledger = original;
+    // executeSkill is a local interpreter. Its callbacks never dispatch external
+    // operations. Publish the simulated steps and their cost in one fenced CAS.
+    const persistLedger = (next: Ledger) => this.updateResource<Ledger, Ledger>(
+      toExecutionScope(scope.installationId), RUN_LEDGER_RESOURCE, initialLedger(), current => {
+        if (!isDeepStrictEqual(current, original)) throw Error("VERSION_CONFLICT");
+        return {state:next, result:next};
+      });
 
     let skill: StoredSkillDefinition | undefined;
     let matchedBy: SkillSelectionSource | null = null;
@@ -1017,7 +1002,7 @@ export class StudioSkillStore {
       };
     }
 
-    if (ledger.safety.stopped) {
+    if (ledger.safety.stopped || input.ledger?.safety.stopped) {
       return {
         status: "stopped",
         rootTaskId: input.rootTaskId,
@@ -1054,6 +1039,9 @@ export class StudioSkillStore {
         ];
 
     const stepGate: Gate = {
+      area: scope.scopeType === "personal"
+        ? {kind:"personal", installationId:scope.installationId, ownerAccountId:scope.ownerAccountId}
+        : {kind:"project", installationId:scope.installationId, projectId:scope.projectId},
       now,
       authorized: input.authorized ?? true,
       approvalValid: input.approvalValid ?? true,
@@ -1065,8 +1053,16 @@ export class StudioSkillStore {
       safetyLimits: input.safetyLimits
     };
 
-    const existingStepCount = ledger.jobs.filter((job) => job.runId === runId).length;
-    let stepSeq = existingStepCount;
+    // Nested steps already share one interpreter invocation. A new request
+    // must not append steps to a completed, paused or interrupted run.
+    if (ledger.jobs.some(job => job.runId === runId)) {
+      return {
+        status:"blocked", rootTaskId:input.rootTaskId, runId, skillId:skill.skillId, matchedBy,
+        executedStepIds:[], blockedCode:"NOT_AVAILABLE", blockedReason:"This run is unavailable.",
+        runPhase:runStatus(initialLedger(),runId), ledger
+      };
+    }
+    let stepSeq = 0;
     let gateFailure:
       | { readonly kind: "stopped" | "budget" | "blocked"; readonly code: string; readonly message: string }
       | null = null;

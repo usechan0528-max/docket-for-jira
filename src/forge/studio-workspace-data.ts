@@ -128,8 +128,11 @@ export interface PlanPersistedCoachingOptions {
   readonly goals?: readonly CoachingGoal[];
 }
 
+export type OverviewTask = Pick<PersonalTask,"ownerId"|"installationId"|"status"|"id"|"title"> &
+  Partial<Pick<PersonalTask,"jiraIssueId"|"jiraIssueKey">>;
+
 export interface PersonalOverviewFeeds {
-  readonly personalTasks?: readonly PersonalTask[];
+  readonly personalTasks?: readonly OverviewTask[];
   readonly teamDeployments?: readonly TeamDeployment[];
   readonly reviewService?: ProjectReviewService;
   readonly reviewServices?: readonly ProjectReviewService[];
@@ -185,7 +188,7 @@ function normalizeProjectScope(scope: ProjectDataScope): NormalizedProjectScope 
   };
 }
 
-function parseDueMs(dueDate: string | null, dueTime: string | null): number | null {
+export function parseDueMs(dueDate: string | null, dueTime: string | null): number | null {
   if (!dueDate || !dueDate.trim()) {
     return null;
   }
@@ -798,6 +801,13 @@ export class StudioWorkspaceDataStore {
     baseline: CoachingBaseline,
     options?: PlanPersistedCoachingOptions
   ): Promise<{ readonly report: CoachReport; readonly exported: PdfReportPayload }>;
+  async exportPersistedCoachReport(
+    scope: PersonalDataScope,
+    cadence: CoachReportCadence,
+    format: CoachExportFormat,
+    baseline: CoachingBaseline,
+    options?: PlanPersistedCoachingOptions
+  ): Promise<{ readonly report: CoachReport; readonly exported: string | PdfReportPayload }>;
   async exportPersistedCoachReport(
     scope: PersonalDataScope,
     cadence: CoachReportCadence,

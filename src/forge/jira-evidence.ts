@@ -7,7 +7,7 @@ async function read(response: { status: number; ok: boolean; json(): Promise<unk
   return response.json();
 }
 
-function reader(user: () => ReturnType<typeof api.asUser>): EvidencePort {
+export function reader(user: () => ReturnType<typeof api.asUser>): EvidencePort {
   return {
     async issue(issueId) {
       return read(await user().requestJira(

@@ -1,9 +1,11 @@
+import { getAppContext } from "@forge/api";
+import { InstallationStore } from "./installation-store";
 import { sql, type UpdateQueryResponse } from "@forge/sql";
 import { kvs } from "@forge/kvs";
 import { z } from "zod";
-import { RevisionStore, schema, scopeKey, type DisplaySettings } from "./storage";
+import { schema, scopeKey, type DisplaySettings } from "./storage";
 
-export const revisions = new RevisionStore({
+export const revisions = new InstallationStore({
   dialect: "mysql",
   async read(query, args) {
     const result = await sql.prepare<{version:number;body:string}>(query).bindParams(...args).execute();
@@ -17,6 +19,7 @@ export const revisions = new RevisionStore({
 
 export async function migrate() {
   await sql.executeDDL(schema);
+  await revisions.read({area:"execution", installationId:getAppContext().installationAri.installationId},"ledger");
 }
 
 const display = z.strictObject({

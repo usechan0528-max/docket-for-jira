@@ -37,8 +37,8 @@ export function ConnectedOverview({
     if (!initialOverview) void refresh();
   }, [scope]);
 
-  if (status === "loading" || !overview) return <p role="status">Loading Overview…</p>;
   if (status === "error") return <AccessError onRetry={() => void refresh()} />;
+  if (status === "loading" || !overview) return <p role="status">Loading Overview…</p>;
 
   return (
     <div className="overview-connected">

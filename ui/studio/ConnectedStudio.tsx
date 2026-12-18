@@ -112,7 +112,7 @@ export function ConnectedStudio({
           id="connected-projects"
           type="text"
           value={projectIdsInput}
-          placeholder="proj-pay, proj-core"
+          placeholder="10000, 10001"
           onChange={(e) => setProjectIdsInput(e.currentTarget.value)}
         />
       </div>

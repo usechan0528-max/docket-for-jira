@@ -70,7 +70,7 @@ export interface TrackCBridgeClient {
   ): Promise<StoredKnowledgeSource>;
   searchKnowledge(scope: "personal" | "shared", keywords: readonly string[]): Promise<RetrieveChunksResult>;
   disconnectKnowledge(scope: "personal" | "shared", sourceId: string, revoke: boolean): Promise<void>;
-  listMemoryState(): Promise<{
+  listMemoryState(projectId?:string): Promise<{
     readonly proposals: readonly MemoryProposal[];
     readonly memories: readonly LongTermMemoryEntry[];
   }>;

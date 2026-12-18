@@ -1,0 +1,107 @@
+import { studioCall } from "../src/forge/studio-host";
+import { DatabaseSync } from "node:sqlite";
+import { test,expect,vi } from "vitest";
+import { RevisionStore } from "../src/forge/storage";
+import { interactive, authorizeBackground, automaticGrant } from "../src/forge/interactive";
+import { executionControl } from "../src/forge/execution";
+
+const fake=vi.hoisted(()=>({admin:true,read:true,users:[] as string[]}));
+vi.mock("@forge/api",()=>({
+  default:{asUser:(id?:string)=>{
+    if(id) fake.users.push(id);
+    return {requestJira:async (path:string)=>({ok:fake.read,status:fake.read?200:403,json:async()=>
+      path.includes("mypermissions")?{permissions:{BROWSE_PROJECTS:{havePermission:fake.read},
+        ADMINISTER_PROJECTS:{havePermission:fake.admin}}}:{id:"45",key:"PAY-42",fields:{project:{id:"22"}}}})};
+  }},
+  route:(parts:TemplateStringsArray,...values:unknown[])=>String.raw(parts,...values)
+}));
+const context={cloudId:"local",accountId:"me",installContext:"ari:cloud:jira::site/local",
+  installation:{ari:{installationId:"site"}},extension:{project:{id:"22"},issue:{id:"45"}}};
+function fixture() {
+  const db=new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE docket_state(record_key TEXT PRIMARY KEY,version INTEGER,body TEXT)");
+  const store=new RevisionStore({read:async(sql,args)=>db.prepare(sql).get(...args) as any,
+    write:async(sql,args)=>Number(db.prepare(sql).run(...args).changes)});
+  fake.admin=true;fake.read=true;
+  return {store,call:(module:string,route:string,input:unknown,ctx:unknown=context)=>
+    interactive(store,"docket-"+module,ctx,route,input)};
+}
+test("routes bind project and issue identity and never expose writes or guardian",async()=>{
+  const {call}=fixture();
+  expect(await call("global","project.call",{action:"settings.view"})).toMatchObject({ok:false});
+  expect(await call("issue","project.call",{action:"settings.update",expectedVersion:1,enabled:true})).toMatchObject({ok:false});
+  expect(await call("issue","project.call",{action:"completionCheck",issueId:"99"})).toMatchObject({ok:false});
+  expect(await call("settings","project.call",{action:"settings.view"})).toMatchObject({ok:true,data:{enabled:false}});
+  expect(await call("settings","project.call",{action:"settings.update",expectedVersion:1,enabled:true})).toMatchObject({ok:true});
+  fake.admin=false;
+  expect(await call("project","project.call",{action:"settings.update",expectedVersion:2,enabled:false})).toMatchObject({ok:false});
+  for(const route of ["jira.write","guardian.call","approval.call"])
+    expect(await call("global",route,{action:"approve"})).toMatchObject({ok:false});
+  fake.read=false;
+  expect(await call("project","project.call",{action:"waitingOn",tab:"me"})).toMatchObject({ok:false});
+});
+test("workspace routes persist personal tasks, isolate callers and bind approval scope",async()=>{
+  const {call}=fixture();
+  expect(await call("global","workspace.call",{action:"teams"})).toMatchObject({ok:true,data:{items:[]}});
+  const add={action:"quickAdd",idempotencyKey:"test-key-101",input:{text:"Check build"}};
+  expect(await call("project","workspace.call",add)).toMatchObject({ok:false});
+  expect(await call("global","workspace.call",add)).toMatchObject({ok:true});
+  expect(await call("global","workspace.call",add)).toMatchObject({ok:true});
+  expect(await call("global","workspace.call",{action:"list"})).toMatchObject({ok:true,data:{items:[{title:"Check build"}]}});
+  expect(await call("global","workspace.call",{action:"list"},{...context,accountId:"other"})).toMatchObject({ok:true,data:{items:[]}});
+  expect(await call("global","approval.call",{action:"list"})).toMatchObject({ok:true,data:{items:[]}});
+  expect(await call("global","approval.call",{action:"list",scopes:[{kind:"project",projectId:"22"}]})).toMatchObject({ok:false});
+});
+test("background processing requires an explicit current admin grant and stops on revocation",async()=>{
+  const {store}=fixture();
+  const grant=()=>automaticGrant(store,"site","22");
+  expect(await grant()).toBeNull();
+  fake.admin=false;
+  expect(await authorizeBackground(store,context,true)).toBe(false);
+  fake.admin=true;
+  expect(await authorizeBackground(store,context,true)).toBe(true);
+  const live=await grant();
+  expect(live).toBeTruthy();
+  expect(fake.users).toContain("me");
+  fake.admin=false;
+  expect(await grant()).toBeNull();
+  fake.admin=true;
+  await executionControl(store,"site",async()=>true,{action:"stop",expectedEpoch:0});
+  expect(await grant()).toBeNull();
+  await executionControl(store,"site",async()=>true,{action:"resume",expectedEpoch:1});
+  expect(await grant()).toBeNull();
+  await expect(live!.jira.getIssue("45")).rejects.toThrow();
+});
+
+test("deployed teams, personal task grants and both overview routes share the same installation",async()=>{
+  const {store,call}=fixture();
+  const studio=(name:string,fields={})=>studioCall(store,context,"personal",{name,payload:{requestId:"r",...fields}});
+  const shared=()=>studioCall(store,context,"shared",{name:"overview.get",payload:{requestId:"project"}});
+  expect(await shared()).toMatchObject({ok:true});
+  fake.read=false;
+  expect(await shared()).toMatchObject({ok:false});
+  fake.read=true;
+  expect(await studio("studio.save",{idempotencyKey:"one",kind:"team",templateId:"TEAM-02",name:"Release"})).toMatchObject({ok:true});
+  expect(await studio("studio.publish",{definitionId:"team-1",expectedVersion:1,idempotencyKey:"p"})).toMatchObject({ok:true});
+  expect(await studio("studio.deploy",{teamDefinitionId:"team-1",projectIds:[]})).toMatchObject({ok:true});
+  const teams=await call("global","workspace.call",{action:"teams"});
+  expect(teams).toMatchObject({ok:true,data:{items:[{teamId:expect.any(String)}]}});
+  const teamId=(teams as any).data.items[0].teamId;
+  let seq=0;
+  const task=async(fields:object)=>{
+    const out=await call("global","workspace.call",{...fields,idempotencyKey:"integration-"+(++seq)});
+    expect(out).toMatchObject({ok:true});
+    return (out as {data:{id:string;version:number}}).data;
+  };
+  const overview=async(count:number)=>{
+    const result=await studio("overview.get");
+    expect(result).toMatchObject({ok:true,data:{widgets:expect.arrayContaining([expect.objectContaining({id:"my_day",count})])}});
+    expect(JSON.stringify(result)).not.toContain("private note");
+  };
+  const created=await task({action:"create",input:{title:"Review",notes:"private note"}});
+  await overview(0);
+  const sharedTask=await task({action:"setAccess",expectedVersion:created.version,input:{taskId:created.id,mode:"teams",teamIds:[teamId]}});
+  await overview(1);
+  await task({action:"setAccess",expectedVersion:sharedTask.version,input:{taskId:created.id,mode:"none"}});
+  await overview(0);
+});

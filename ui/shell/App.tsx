@@ -1,7 +1,9 @@
 import React, { useState } from "react";
-import { AccessError, AiBadge, DetailPanel, ItemList, StatusNote, WorkspaceShell } from "../components/Workspace";
+import { AccessError, AiBadge, DetailPanel, ItemList, WorkspaceShell } from "../components/Workspace";
 import type { SurfaceState } from "../../src/surface-contract";
 import { ExecutionControl } from "./ExecutionControl";
+import {IssueResult,WaitingOn,Activity,ProjectSettings,ReviewItems} from "./ProjectPages";
+import {MyTasks,ApprovalInbox} from "./PersonalPages";
 import "./styles.css";
 
 const pages = ["Overview","Studio","Skills","Knowledge","Coach"] as const;
@@ -24,9 +26,7 @@ function CompletionCheck({ issueKey }: { issueKey: string }) {
         <h2>Completion Check</h2>
         <strong>{issueKey}</strong>
       </header>
-      <StatusNote title="Not configured">
-        Ask a project admin to set up analysis before checking this issue.
-      </StatusNote>
+      <IssueResult key={issueKey} issueKey={issueKey}/>
     </section>
   );
 }
@@ -50,7 +50,7 @@ function IssueLookup({ onLookup }: Pick<Props, "onLookup">) {
 }
 
 export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) {
-  const [page,setPage] = useState<typeof pages[number] | "Approval Inbox" | null>(null);
+  const [page,setPage] = useState<typeof pages[number] | "Approval Inbox" | "My Tasks" | "Waiting On" | "Agent Activity" | "Risks" | "Reports" | null>(null);
   const [showRelease, setShowRelease] = useState(false);
   const [showMessenger, setShowMessenger] = useState(false);
   const [compact, setCompact] = useState(false);
@@ -81,9 +81,23 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
         <span className="docket-scope">{personal ? "Personal" : "Project · "+projectKey}</span>
       </header>
       <React.Suspense fallback={<p role="status">Opening {page}…</p>}>
-        {page==="Approval Inbox" ? <StatusNote title="Approval Inbox">
-          Approval access is not configured for this workspace. No decision was made.
-        </StatusNote> : <StudioRoutes scope={personal ? "personal" : "shared"} density={density} page={page} />}
+        {page==="Approval Inbox" ? <ApprovalInbox/> : page==="My Tasks" ? <MyTasks/> :
+          page==="Waiting On" ? <WaitingOn/> : page==="Agent Activity" ? <Activity/> :
+          page==="Risks" || page==="Reports" ? <ReviewItems reports={page==="Reports"}/> :
+          <StudioRoutes scope={personal ? "personal" : "shared"} density={density} page={page}
+            onNavigate={route=>{
+              if(route.endsWith("/messenger")) {setPage(null);setShowMessenger(true);return;}
+              if(personal) {
+                if(route==="/tasks") setPage("My Tasks");
+                if(route==="/approvals") setPage("Approval Inbox");
+                if(route==="/insights") setPage("Coach");
+                if(route==="/studio") setPage("Studio");
+                if(route==="/workspace") setPage(null);
+              } else if(route.endsWith("/waiting")) setPage("Waiting On");
+              else if(route.endsWith("/activity")) setPage("Agent Activity");
+              else if(route.endsWith("/risks")) setPage("Risks");
+              else if(route.endsWith("/reports")) setPage("Reports");
+            }}/> }
       </React.Suspense>
     </div>;
   }
@@ -130,14 +144,18 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
       </header>
       {surface==="global" && <ExecutionControl />}
       {supportsMessenger && <nav aria-label="Workspace sections" className="docket-tools">
-        {pages.filter(item => item === "Studio" || surface === "global").map(item =>
+        {pages.filter(item => item === "Studio" || item === "Overview" || surface === "global").map(item =>
           <button type="button" key={item} onClick={() => setPage(item)}>{item}</button>)}
+        {surface === "global" && <button type="button" onClick={() => setPage("My Tasks")}>My Tasks</button>}
+        {surface === "project" && <>
+          <button type="button" onClick={() => setPage("Waiting On")}>Waiting On</button>
+          <button type="button" onClick={() => setPage("Agent Activity")}>Agent Activity</button>
+          <button type="button" onClick={() => setShowRelease(true)}>Private release team</button>
+        </>}
+        <button type="button" onClick={() => setPage("Approval Inbox")}>Approval Inbox</button>
+        <button type="button" onClick={() => setShowMessenger(true)}>Open Messenger</button>
       </nav>}
       <div className="docket-tools">
-        {surface === "project" &&
-          <button type="button" onClick={() => setShowRelease(true)}>Private release team</button>}
-        {supportsMessenger &&
-          <button type="button" onClick={() => setShowMessenger(true)}>Open Messenger</button>}
         <button type="button" aria-pressed={compact} onClick={() => setCompact(!compact)}>
           Compact view
         </button>
@@ -150,16 +168,7 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
           </ItemList>
         </DetailPanel>
       </div>
-      {surface === "global" && (
-        <StatusNote title="No workspace configured">
-          Open Docket in a Jira project to look up an issue.
-        </StatusNote>
-      )}
-      {surface === "settings" && (
-        <StatusNote title="Project analysis is off">
-          Project setup is not available in this build. No issues are being analyzed.
-        </StatusNote>
-      )}
+      {surface==="settings" && <ProjectSettings/>}
       {surface === "project" && (
         <>
           <IssueLookup onLookup={onLookup} />

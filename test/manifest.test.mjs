@@ -17,10 +17,18 @@ test("all four Docket entry points use the same Custom UI and server-bound read-
   assert.equal(manifest.resources.find(r=>r.key==="shell").path,"ui/dist");
   assert.equal(manifest.modules.sql[0].engine,"mysql");
   assert.ok(manifest.modules.function.some(f=>f.handler==="database.migrate"));
-  assert.equal(manifest.modules.consumer[0].queue,"docket-runs");
+  assert.deepEqual(manifest.modules.consumer.map(c=>c.queue).sort(),["docket-reviews","docket-runs"]);
   assert.ok(manifest.modules.function.some(f=>f.handler==="consumer.consume"));
   assert.ok(manifest.modules.scheduledTrigger.some(t=>t.function==="deliver-messages" && t.interval==="fiveMinute"));
   assert.ok(manifest.modules.function.some(f=>f.key==="deliver-messages" && f.handler==="delivery.tick"));
   const html = readFileSync("ui/dist/index.html","utf8");
   assert.match(html,/src="\.\/assets\/[^"]+\.js"/);
+});
+
+test("project events and reconciliation use separate trusted handlers",()=>{
+  const {modules}=parse(readFileSync("manifest.yml","utf8"));
+  const intake=modules.trigger.find(t=>t.function==="project-event");
+  assert.ok(intake.events.includes("avi:jira:updated:issue"));
+  assert.ok(modules.scheduledTrigger.some(t=>t.function==="project-sync"));
+  assert.ok(modules.function.some(f=>f.handler==="analysis.reconcile"));
 });

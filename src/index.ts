@@ -1,5 +1,6 @@
 import api, { route } from "@forge/api";
 import { executionControl } from "./forge/execution";
+import { interactive } from "./forge/interactive";
 import Resolver from "@forge/resolver";
 import { studioCall } from "./forge/studio-host";
 import { releaseRoom } from "./forge/release-bridge";
@@ -39,6 +40,11 @@ function entryPoint(moduleKey: string) {
     parseIdentity(context) ? resolveSurface({ ...context, moduleKey }, payload, jira)
       : { status: "unavailable" }
   );
+  const routes=moduleKey==="docket-global"?["workspace.call","approval.call"]:
+    moduleKey==="docket-project"?["project.call","approval.call","release.review"]:["project.call"];
+  for (const name of routes) {
+    resolver.define(name,({context,payload})=>interactive(revisions,moduleKey,context,name,payload));
+  }
   if (moduleKey === "docket-global") {
     resolver.define("execution.control", async ({context,payload}) => {
       const actor = parseIdentity(context);

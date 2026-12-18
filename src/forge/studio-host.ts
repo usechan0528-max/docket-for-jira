@@ -1,3 +1,4 @@
+import {interactive} from "./interactive";
 import { createHash } from "node:crypto";
 import api, { route } from "@forge/api";
 import { z } from "zod";
@@ -5,6 +6,12 @@ import { parseIdentity } from "../domain/access.js";
 import type { RevisionStore, Scope } from "./storage.js";
 import { StudioResolverService, type ApiErrorCode, type ResolverResponse } from "./studio-resolvers.js";
 
+import { TrackCPersistentHost, type PersistedDefinitionCollection } from "./track-c-host.js";
+import type { StoredDefinition, LibraryScope } from "../domain/library/types.js";
+import { liveOperation } from "./studio-live.js";
+import { studioFeedPorts } from "./studio-feed.js";
+
+const definitions = "studio:definitions-v2";
 const id = z.string().trim().min(1).max(255);
 const kind = z.enum(["agent", "team"]);
 const save = z.strictObject({
@@ -60,16 +67,21 @@ export async function studioCall(revisions: RevisionStore, context: unknown,
   const scope: Scope = projectId ? { area:"project", projectId, installationId }
     : { area:"personal", ownerId:accountId, installationId };
 
-  const writing = name === "studio.save" || name === "studio.publish";
-  if (!writing && !["studio.list","studio.preview","skills.validate"].includes(name)) return error(requestId);
+  const writing = !["studio.list","studio.preview","studio.deployments","overview.get","skills.validate"].includes(name);
+
   const parsed = mutation.safeParse({name, payload:fields});
-  if (writing && (!idempotencyKey || !parsed.success ||
+  if ((name==="studio.save" || name==="studio.publish") && (!idempotencyKey || !parsed.success ||
       Object.values(parsed.data.payload).some(v => typeof v === "string" && credential.test(v)))) {
     return error(requestId, "INVALID_INPUT");
   }
 
   try {
     if (!await authorized(projectId, writing)) return error(requestId);
+    if(projectId && name==="overview.get") {
+      z.strictObject({}).parse(fields);
+      const result=await interactive(revisions,"docket-project",context,"project.call",{action:"overview"});
+      return result.ok && await authorized(projectId,false) ? {ok:true,requestId,data:result.data} : error(requestId);
+    }
     let at = Date.now();
     const bound = async (actor: string, target: string) => actor === accountId && target === projectId;
     const service = new StudioResolverService({
@@ -87,40 +99,67 @@ export async function studioCall(revisions: RevisionStore, context: unknown,
       return await call(name,skill.data);
     }
 
+    const library:LibraryScope = projectId ? {scopeType:"shared",projectId,installationId}
+      : {scopeType:"personal",ownerAccountId:accountId,installationId};
+    const host = new TrackCPersistentHost(revisions,{ports:{
+      ...studioFeedPorts(revisions,context),
+      isProjectMember:(user,target)=>user===accountId && target===projectId ? authorized(target,false):Promise.resolve(false)
+    }});
+    let collection=(await revisions.read<PersistedDefinitionCollection>(scope,definitions))?.value;
     const row = await revisions.read<Entry[]>(scope,key);
-    const log = row?.value ?? [];
-    if (!Array.isArray(log) || log.length !== (row?.version ?? 0)) return error(requestId);
-    const nonce = hash([accountId, idempotencyKey]);
-    for (const entry of log) {
-      const event = mutation.parse(entry.event);
-      at = entry.at;
-      const previous = await call(event.name,event.payload);
-      // Fail closed on incompatible template, sequence or catalog changes.
-      if (!previous.ok || hash(previous.data) !== entry.digest) return error(requestId);
-      if (writing && nonce === entry.nonce) {
-        if (!parsed.success || hash(parsed.data) !== hash(event)) return error(requestId,"IDEMPOTENCY_CONFLICT");
-        return await authorized(projectId,true) ? previous : error(requestId);
+    // Never overwrite another library or discard late events from an older installation.
+    if (collection && (collection.legacyVersion ?? 0)!==(row?.version ?? 0)) throw Error("VERSION_CONFLICT");
+    if (!collection && row) {
+      const log=row.value;
+      if (!Array.isArray(log) || log.length!==row.version) throw Error();
+      const items=new Map<string,StoredDefinition>();
+      const receipts=[];
+      for (const entry of log) {
+        const event=mutation.parse(entry.event);
+        at=entry.at;
+        const previous=await call(event.name,event.payload);
+        if (!previous.ok || hash(previous.data)!==entry.digest) throw Error();
+        const result=previous.data as StoredDefinition;
+        receipts.push({nonce:entry.nonce,signature:hash(event),result});
+        items.set(result.definitionId,result);
       }
+      const migrated={legacyVersion:row.version,items:[...items.values()],seq:items.size,receipts};
+      if (!await authorized(projectId,writing)) throw Error();
+      collection=await revisions.transition<PersistedDefinitionCollection|null,PersistedDefinitionCollection>(
+        scope,definitions,null,old=>{
+          if(old && old.legacyVersion!==row.version) throw Error("VERSION_CONFLICT");
+          return {state:old ?? migrated,result:old ?? migrated};
+        },{resource:key,version:row.version});
     }
-    at = Date.now();
-    if (!parsed.success) {
-      const query = name === "studio.list" ? z.strictObject({ kind:kind.optional() }) :
-        z.strictObject({ definitionId:id, prompt:z.string().trim().min(1).max(4000) });
-      const args = query.safeParse(fields);
-      if (!args.success) return error(requestId,"INVALID_INPUT");
-      const response = await call(name,args.data);
-      return await authorized(projectId,false) ? response : error(requestId);
+    let data:unknown;
+    if (parsed.success) {
+      const nonce=hash([accountId,idempotencyKey]);
+      const signature=hash(parsed.data);
+      const receipt=collection?.receipts?.find(r=>r.nonce===nonce);
+      const request={nonce,signature,expectedSeq:collection?.seq ?? 0};
+      if (receipt) {
+        if (receipt.signature!==signature) return error(requestId,"IDEMPOTENCY_CONFLICT");
+        data=receipt.result;
+      } else if (parsed.data.name==="studio.save") {
+        const {kind,name,roleId,templateId,goal}=parsed.data.payload;
+        data=await host.saveDefinition(library,{kind,name,goal,
+          roleOrTemplateId:kind==="agent" ? roleId ?? "PM" : templateId ?? "TEAM-02"},request);
+      } else {
+        const {definitionId,expectedVersion}=parsed.data.payload;
+        data=await host.publishDefinition(library,definitionId,expectedVersion,request);
+      }
+    } else if (name==="studio.list") {
+      const query=z.strictObject({kind:kind.optional()}).parse(fields);
+      data={items:(collection?.items ?? []).filter(x=>!query.kind || x.kind===query.kind)};
+    } else if (name==="studio.preview") {
+      const query=z.strictObject({definitionId:id,prompt:z.string().trim().min(1).max(4000)}).parse(fields);
+      data=await host.previewDefinition(library,query.definitionId,query.prompt);
+    } else {
+      if (credential.test(JSON.stringify(fields))) throw Error();
+      data=await liveOperation(host,library,{installationId,accountId,canManageProject:!!projectId && writing},
+        name,fields,projectId=>authorized(projectId,false));
     }
-
-    const response = await call(name, parsed.data.payload);
-    if (!response.ok) return response;
-    const entry: Entry = { nonce, at, event:parsed.data, digest:hash(response.data) };
-    if (!await authorized(projectId,true)) return error(requestId);
-    await revisions.transition<Entry[],void>(scope,key,[],events => {
-      if (events.length !== log.length) throw Error("VERSION_CONFLICT");
-      return {state:[...events, entry],result:undefined};
-    });
-    return response;
+    return await authorized(projectId,writing) ? {ok:true,requestId,data:data ?? null} : error(requestId);
   } catch (cause) {
     if (cause instanceof Error && (cause.message === "VERSION_CONFLICT" ||
         cause.message === "UNIQUE constraint failed: docket_state.record_key" ||

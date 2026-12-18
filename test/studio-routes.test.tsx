@@ -20,16 +20,15 @@ test("Studio waits for scoped data before exposing any builder actions", () => {
   }
 });
 
-test("only personal routes show the skill validator and private previews", () => {
-  expect(render("Skills")).toContain("Validate skill");
+test("personal routes load live data without stale previews", () => {
+  expect(render("Skills")).toContain("Loading");
   for (const page of ["Skills", "Knowledge", "Coach"] as const) {
     expect(render(page, "shared")).not.toMatch(/Validate skill|Opt in|Save draft|memory proposals/i);
   }
   for (const page of ["Knowledge", "Coach", "Overview"] as const) {
     const html = render(page);
-    expect(html).toContain("Preview only");
-    expect(html).toContain("<fieldset disabled");
-    expect(html).toContain('data-density="compact"');
+    expect(html).not.toContain("Preview only");
+    expect(html).toContain("Loading");
   }
 });
 

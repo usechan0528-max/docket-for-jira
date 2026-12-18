@@ -27,7 +27,19 @@ modules:
   sql:
     - key: docket-sql
       engine: mysql
+  trigger:
+    - key: jira-project-events
+      function: project-event
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+        - avi:jira:deleted:issue
+        - avi:jira:commented:issue
+        - avi:jira:deleted:comment
   scheduledTrigger:
+    - key: project-reconcile
+      function: project-sync
+      interval: hour
     - key: scheduled-messages
       function: deliver-messages
       interval: fiveMinute
@@ -35,10 +47,19 @@ modules:
       function: migrate-storage
       interval: hour
   consumer:
+    - key: release-review-worker
+      queue: docket-reviews
+      function: process-review
     - key: run-worker
       queue: docket-runs
       function: process-run
   function:
+    - key: process-review
+      handler: review.consume
+    - key: project-event
+      handler: analysis.intake
+    - key: project-sync
+      handler: analysis.reconcile
     - key: deliver-messages
       handler: delivery.tick
     - key: process-run

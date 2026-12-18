@@ -35,10 +35,15 @@ try {
     return {body:{ok:true,data:release}};
   });
   const studio = new StudioResolverService();
-  await page.exposeFunction("studio", ({name,payload}) => studio.invoke(name,{
+  await page.exposeFunction("studio", ({name,payload}) => {
+    if (["studio.deployments","knowledge.list","skills.list"].includes(name))
+      return {ok:true,requestId:payload.requestId,data:[]};
+    if (name==="memory.list") return {ok:true,requestId:payload.requestId,data:{proposals:[],memories:[]}};
+    return studio.invoke(name,{
     accountId:"viewer",cloudId:"site",installContext:"ari:cloud:jira::site/site",
     installation:{ari:{installationId:"install"}}
-  },payload));
+  },payload);
+  });
   let rooms = null;
   const messages = [];
   await page.exposeFunction("chat", (operation, payload) => {
@@ -62,6 +67,18 @@ try {
         if (name === "invoke" && args.functionKey.startsWith("messenger.")) {
           return window.chat(args.functionKey, args.payload);
         }
+        if (name==="invoke" && args.functionKey==="project.call") {
+          const {action}=args.payload;
+          if(action==="settings.view") return {ok:true,data:{enabled:false,paused:false,version:1,mode:"manual",canEdit:true}};
+          if(action==="waitingOn") return {ok:true,data:[{requests:[{id:"Q1",kind:"approval",deliverable:"Review package",responderIds:["QA"],state:"waiting",replyLinked:true}]}]};
+          if(action==="completionCheck") return {ok:true,data:{label:"0/1 fulfilled",jiraStatus:{name:"Done"},sections:{waiting:[]}}};
+          return {ok:false};
+        }
+        if(name==="invoke" && args.functionKey==="release.review")
+          return {ok:true,data:{phase:"waiting",task:{taskId:"task-1",state:"working",issueKey:"PAY-42"}}};
+        if(name==="invoke" && args.functionKey==="workspace.call")
+          return {ok:true,data:{items:args.payload.action==="teams"?[]:[{id:"t1",title:"Check release plan",version:1,status:"open",dueDate:null,access:{mode:"none",teamIds:[]},trackedMinutes:0,checklist:[],timeEntries:[],timer:null}]}};
+        if(name==="invoke" && args.functionKey==="approval.call") return {ok:true,data:{items:[],total:0}};
         if (name === "invoke" && args.functionKey === "studio.call") return window.studio(args.payload);
         if (name === "invoke" && args.functionKey === "release.room") return window.release(args.payload);
         if (name === "invoke" && args.functionKey === "resolveSurface") return window.lookup(args.payload);
@@ -85,8 +102,14 @@ try {
     document.documentElement.scrollWidth <= window.innerWidth));
   await open();
   await heading("Project AI Team");
+  await button("Waiting On").click();
+  await page.getByText("Review package",{exact:true}).waitFor();
+  await button("Back to project").click();
   await button("Private release team").click();
   await button("Create team").click();
+  await page.getByLabel("Release issue key").fill("PAY-42");
+  await button("Start review").click();
+  await page.getByText(/Waiting for model access/).waitFor();
   await page.getByLabel("Private team message").fill("Review this release");
   await button("Send message").click();
   await page.getByText("Review this release",{exact:true}).first().waitFor();
@@ -123,6 +146,7 @@ try {
   await page.getByLabel("Issue key").fill("pay-42");
   await button("Open issue check").click();
   await heading("Completion Check");
+  await page.getByText("0/1 fulfilled",{exact:true}).waitFor();
   const fallback = await page.getByRole("region").innerText();
   await fits();
   // A revalidated context cannot inherit an open issue from the previous context.
@@ -133,6 +157,7 @@ try {
   moduleKey = "docket-issue";
   await open();
   await heading("Completion Check");
+  await page.getByText("0/1 fulfilled",{exact:true}).waitFor();
   assert.equal(await page.getByRole("region").innerText(), fallback);
   moduleKey = "docket-settings";
   await open();
@@ -143,15 +168,18 @@ try {
   moduleKey = "docket-global";
   await open();
   await heading("My Workspace");
+  await button("My Tasks").click();
+  await page.getByText("Check release plan",{exact:true}).first().waitFor();
+  await button("Back to workspace").click();
   await button("Studio").click();
   await page.locator("#studio-name").fill("Release coordinator");
   await button("Save draft").click();
-  await page.getByText("New draft saved.").waitFor();
+  await page.getByText(/Saved draft "Release coordinator"/).waitFor();
   await button("Publish version").click();
-  await page.getByText("Version published.").waitFor();
+  await page.getByText(/Published "Release coordinator"/).waitFor();
   await button("Back to workspace").click();
   await button("Knowledge").click();
-  await page.getByText("Preview only").first().waitFor();
+  await button("Preview memory").waitFor();
   await button("Back to workspace").click();
   await heading("My Workspace");
   rooms = { scopeKey: "current", rooms: [{
@@ -175,7 +203,7 @@ try {
   await page.getByText(/T1.*paused/).waitFor();
   await draft.fill("/skill");
   await button("Send").click();
-  await button("Validate skill").waitFor();
+  await button("Save draft").waitFor();
   await button("Back to workspace").click();
   await button("Open Messenger").click();
   await heading("My room");

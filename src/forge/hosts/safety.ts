@@ -4,13 +4,14 @@ import type { SafetyGate } from "../../domain/actions/index.js";
 import type { GuardianPolicyStore } from "../../domain/guardian/store.js";
 import { createSafetyGate, type ActionTargetResolver } from "../../domain/integration/actions.js";
 import {
-  admit, emergencyActive, handleSafetyControl, handleSafetyList, handleUsageGet, initialControlState,
+  admit, emergencyActive, handleSafetyControl, handleSafetyList, handleUsageGet,
   type Admission, type Area, type CallerContext, type ControlBudgetPort, type ControlData, type ControlPolicyPort,
   type ControlState, type ControlStore, type ControlTarget, type DirectoryPort, type ExecutionPort, type HandlerResult,
   type IncidentAccessPort, type IncidentItem, type IncidentPort, type SafetyListData, type UsagePort, type UsageView,
   type WorkItem
 } from "../../domain/safety-center/index.js";
 import type { RevisionStore, Scope } from "../storage.js";
+import { ExecutionControlStore } from "../execution.js";
 import type { RunService } from "../worker.js";
 import {
   command, fail, guarded, ids, ok, FIRST_INTEGRATION_GATES, type Caller, type HostCode, type HostResult,
@@ -20,10 +21,8 @@ import {
 /* ------------------------------------------------------------------ persistence */
 
 const executionScope = (installationId: string): Scope => ({ installationId, area: "execution" });
-const CONTROLS = "safety-controls";
 const replayResource = (key: string) => "safety-replay:" + createHash("sha256").update(key).digest("hex");
 
-class Rejected extends Error {}
 
 /**
  * Safety Center control state over the Track A RevisionStore (one installation row, CAS on
@@ -33,20 +32,10 @@ class Rejected extends Error {}
 export function revisionControlStore(store: RevisionStore): ControlStore {
   return {
     async get(installationId) {
-      const row = await store.read<ControlState>(executionScope(installationId), CONTROLS);
-      return row ? structuredClone(row.value) : initialControlState(installationId);
+      return new ExecutionControlStore(store, installationId).get(installationId);
     },
     async put(state, expectedRevision) {
-      try {
-        return await store.transition<ControlState, boolean>(executionScope(state.installationId), CONTROLS,
-          initialControlState(state.installationId), current => {
-            if (current.revision !== expectedRevision) throw new Rejected();
-            return { state: structuredClone(state), result: true };
-          });
-      } catch (cause) {
-        if (cause instanceof Rejected || (cause instanceof Error && cause.message === "VERSION_CONFLICT")) return false;
-        throw cause;
-      }
+      return new ExecutionControlStore(store, state.installationId).put(state, expectedRevision);
     },
     async getReplay(key) {
       const installationId = installationOfReplay(key);
@@ -355,16 +344,17 @@ async function control(deps: SafetyHostDeps, caller: Caller, input: Of<"control"
   // The control state is the record of truth. The run ledger follows it, so a replayed
   // request can never undo a newer stop or resume by someone else.
   try {
-    await syncRunLedger(deps, caller.installationId, emergencyActive(await controls.get(caller.installationId)));
+    await syncRunLedger(deps, caller.installationId);
   } catch {
     return fail("RESULT_UNKNOWN");
   }
   return result;
 }
 
-async function syncRunLedger(deps: SafetyHostDeps, installationId: string, stopped: boolean) {
+async function syncRunLedger(deps: SafetyHostDeps, installationId: string) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const status = await deps.emergency.status(installationId);
+    const stopped = emergencyActive(await readControls(deps.store, installationId));
     if (status.stopped === stopped) return;
     try {
       // Resume moves the epoch forward; work fenced by the old epoch is never replayed.

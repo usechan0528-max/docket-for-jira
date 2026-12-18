@@ -188,6 +188,10 @@ export class ProjectReviewService {
     return visible;
   }
 
+  async visibleIssueIds(viewer:AccountId) {
+    return new Set((await this.visibleAssessments(viewer)).map(a=>a.issueId));
+  }
+
   private overlay(assessment: IssueAssessment): IssueAssessment {
     return { ...assessment, requests: assessment.requests.map(r => this.applyDecision(r, assessment.policyVersion)) };
   }

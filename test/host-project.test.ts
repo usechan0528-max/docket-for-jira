@@ -218,3 +218,34 @@ test("Analyze now re-reads one issue as the caller, respects disable, and status
   expect((await w.call(MINA, { action: "analysis.status" })).data).toMatchObject({ complete: true, counts: { current: 2 } });
   expect(w.writes).toEqual([]);
 });
+
+test("live projections discard changed shared sources before the event is received",async()=>{
+  const w=world();
+  await w.start();
+  const overview=async()=> (await w.call(MINA,{action:"overview"})).data;
+  const coverage=async()=> (await overview()).widgets.find((item:any)=>item.id==="project_coverage").count;
+  const before=await coverage();
+  expect(before).toBeGreaterThan(0);
+  expect((await w.call(MINA,{action:"completionCheck"},PAY)).data.tally.total).toBe(3);
+  w.jira.issues.get(PAY).sources=[];
+  expect(await w.call(MINA,{action:"completionCheck"},PAY)).toMatchObject({ok:false,code:"NOT_AVAILABLE"});
+  expect(await coverage()).toBe(before-1);
+  expect((await w.call(MINA,{action:"activity"})).data.items.some((r:any)=>r.issueId===PAY)).toBe(false);
+  expect((await w.call(MINA,{action:"needsReview"})).data.requests.some((r:any)=>r.issueId===PAY)).toBe(false);
+  w.jira.issues.get(PAY).sources=[C1,C2,C3];
+  expect(await coverage()).toBe(before);
+});
+
+test("admin status and settings suppress project totals after a single issue grant is revoked", async () => {
+  const w = world();
+  await w.start();
+  w.revoked.add(MINA + ":" + PAY);
+  const status = (await w.call(MINA, {action:"analysis.status"})).data;
+  const settings = (await w.call(MINA, {action:"settings.view"})).data;
+  for (const view of [status, settings.status]) {
+    expect(view.state).toBeDefined();
+    expect(view.counts).toBeUndefined();
+    expect(view.targetTotal).toBeUndefined();
+    expect(view.complete).toBeUndefined();
+  }
+});

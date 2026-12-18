@@ -98,3 +98,66 @@ test("concurrent creates cannot allocate the same definition ID",async()=>{
   expect(result.filter(r=>r.ok)).toHaveLength(1);
   expect(result.find(r=>!r.ok)).toMatchObject({code:"VERSION_CONFLICT"});
 });
+
+test("migrate scoped v1 events once, preserve replay receipts and allocate the next id",async()=>{
+  const {revisions}=setup();
+  const {createHash}=await import("node:crypto");
+  const hash=(input:unknown)=>createHash("sha256").update(JSON.stringify(input)).digest("hex");
+  const {StudioResolverService}=await import("../src/forge/studio-resolvers");
+  const prior=await new StudioResolverService({nowMs:()=>100}).invoke(save.name,ctx,save.payload);
+  if(!prior.ok) throw Error();
+  const scope={area:"personal",installationId:"install",ownerId:"owner"} as const;
+  const event={name:save.name,payload:{kind:"team",templateId:"TEAM-02",name:"Release"}};
+  const log=[{at:100,event,nonce:hash(["owner","one"]),digest:hash(prior.data)}];
+  await revisions.transition(scope,"studio:library-events:v1",log,state=>({state,result:null}));
+  const call=(input:unknown)=>studioCall(revisions,ctx,"personal",input);
+  expect(await call(list)).toMatchObject({data:{items:[prior.data]}});
+  expect(await revisions.read(scope,"studio:definitions-v2")).toMatchObject({value:{items:[prior.data],seq:1}});
+  expect(await call(save)).toEqual(prior);
+  expect(await call({...save,payload:{...save.payload,name:"Second",idempotencyKey:"next"}}))
+    .toMatchObject({data:{definitionId:"team-2"}});
+  expect((await revisions.read(scope,"studio:library-events:v1"))?.value).toEqual(log);
+  // A late v1 writer must not silently replace a v2 library.
+  await revisions.transition(scope,"studio:library-events:v1",log,state=>({state:[...state,...log],result:null}));
+  expect(await call(list)).toMatchObject({ok:false});
+  expect(await revisions.read(scope,"studio:definitions-v2")).toMatchObject({value:{seq:2}});
+});
+
+test("live deployments issue and revoke the owner's channels and reject forged participant grants",async()=>{
+  const {revisions}=setup();
+  const call=(name:string,fields={})=>studioCall(revisions,ctx,"personal",{name,payload:{requestId:"r",...fields}});
+  await studioCall(revisions,ctx,"personal",save);
+  await call("studio.publish",{definitionId:"team-1",expectedVersion:1,idempotencyKey:"p"});
+  const args={teamDefinitionId:"team-1",projectIds:[]};
+  expect(await call("studio.deploy",{...args,humans:[]})).toMatchObject({ok:false});
+  const deployed=await call("studio.deploy",args);
+  expect(deployed).toMatchObject({ok:true,data:{status:"Active"}});
+  if(!deployed.ok) throw Error();
+  const {deploymentId,deploymentVersion}=deployed.data as any;
+  const {channelSnapshot}=await import("../src/forge/channels");
+  const rooms=()=>channelSnapshot(revisions,{area:"personal",ownerId:"owner",installationId:"install"},
+    {installationId:"install",accountId:"owner"},async()=>true);
+  expect((await rooms())!.rooms.length).toBeGreaterThan(0);
+  expect(await call("studio.revoke",{deploymentId,expectedVersion:deploymentVersion})).toMatchObject({ok:true});
+  expect((await rooms())!.rooms).toEqual([]);
+});
+
+test("live personal document, skill, insights and overview calls cannot supply access policy",async()=>{
+  const {revisions}=setup();
+  const call=(name:string,fields={})=>studioCall(revisions,ctx,"personal",{name,payload:{requestId:"r",...fields}});
+  const doc={title:"Notes",sourceType:"markdown",referenceMode:"Pinned",content:"Deployment notes"};
+  expect(await call("knowledge.connect",doc)).toMatchObject({ok:true});
+  expect(await call("knowledge.search",{keywords:["Deployment"]})).toMatchObject({data:{totalAccessibleCount:1}});
+  expect(await call("knowledge.connect",{...doc,sourceType:"jira_issue"})).toMatchObject({ok:false});
+  expect(await call("skills.preview",{skillId:"skill",inputs:{},authorized:true})).toMatchObject({ok:false});
+  const skill=await call("skills.create",{name:"Read",kind:"Workflow",steps:[{id:"a",label:"Summary",type:"Output"}]});
+  expect(skill).toMatchObject({ok:true});
+  if (!skill.ok) throw Error();
+  const skillId=(skill.data as any).skillId;
+  expect(await call("skills.publish",{skillId,expectedVersion:1})).toMatchObject({ok:true});
+  const result=await call("skills.preview",{skillId,inputs:{}});
+  expect(result).toMatchObject({ok:true,data:{status:"completed"}});
+  expect(result).not.toHaveProperty("data.ledger");
+  expect(await call("overview.get")).toMatchObject({ok:true});
+  expect(await call("insights.get")).toMatchObject({data:{consentActive:false}});
+});

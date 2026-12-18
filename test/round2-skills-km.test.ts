@@ -405,7 +405,7 @@ describe("Round 2 Track C: StudioSkillStore persistence, validation, sharing, an
     ).toHaveLength(2);
 
     // 6. Track A SafetyState emergency stop halts immediately (persisted across reload)
-    await store.setEmergencyStop("inst-1", true);
+    await store.setEmergencyStop("inst-1", true, { authorized: true });
     const reloadedStore = env.newSkillStore();
     const stoppedRes = await reloadedStore.runSkillGuarded(scopeMina, {
       rootTaskId: "rt-stopped",
@@ -425,7 +425,7 @@ describe("Round 2 Track C: StudioSkillStore persistence, validation, sharing, an
       maxCost: 0
     };
     const externallyStopped = advanceRun(initialLedger(), { type: "stop" }, gate);
-    await reloadedStore.setEmergencyStop("inst-1", false);
+    await reloadedStore.setEmergencyStop("inst-1", false, { authorized: true });
     const extStoppedRes = await reloadedStore.runSkillGuarded(scopeMina, {
       rootTaskId: "rt-ext-stop",
       skillId: "sk-parent",

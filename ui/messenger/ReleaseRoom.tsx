@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { MAX_NAME_LENGTH } from "../../src/domain/release-team/preset";
+import {hostCall} from "../shell/ProjectPages";
 import { AiBadge, ItemList } from "../components/Workspace";
 
 const room = z.object({
@@ -65,6 +66,7 @@ export function ReleasePanel({ data, busy, onSubmit }: {
       </form>
       {saved && (
         <>
+          <ReviewRequest/>
           <ItemList label="Private team chat">
             {messages.map(message => (
               <li key={message.id}>
@@ -131,4 +133,37 @@ export function ReleaseRoom() {
       <button type="button" onClick={() => void request({ action: "load" })}>Reload private team</button>
     </div>
   );
+}
+
+const review=z.object({phase:z.string().optional(),task:z.object({
+  taskId:z.string(),state:z.string(),issueKey:z.string().nullable()
+})});
+function ReviewRequest() {
+  const [key,setKey]=useState("");
+  const [data,setData]=useState<z.infer<typeof review>>();
+  const [busy,setBusy]=useState(false);
+  const [failed,setFailed]=useState(false);
+  const request=useRef<{issue:string;id:string}>();
+  async function load(taskId?:string) {
+    if(busy) return;
+    const issue=key.trim().toUpperCase();
+    if(!request.current || request.current.issue!==issue) request.current={issue,id:crypto.randomUUID()};
+    setBusy(true);setFailed(false);setData(undefined);
+    try {
+      const result=review.parse(await hostCall("release.review",taskId?{action:"review.status",taskId}:
+        {action:"review.start",issueKey:issue,idempotencyKey:request.current.id}));
+      if(result.task.issueKey!==issue) throw Error("NOT_AVAILABLE");
+      setData(result);
+    } catch {setFailed(true);} finally {setBusy(false);}
+  }
+  return <form onSubmit={e=>{e.preventDefault();void load();}}>
+    <div className="docket-fields">
+      <label>Release issue key <input required disabled={busy} value={key} placeholder="PAY-42"
+        onChange={e=>{setKey(e.target.value);setData(undefined);setFailed(false);}}/></label>
+      <button type="submit" disabled={busy || !key.trim() || !!data}>Start review</button>
+      {data && <button type="button" onClick={()=>void load(data.task.taskId)}>Refresh review</button>}
+    </div>
+    {data && <p role="status">{data.task.issueKey} · {data.phase==="waiting"?"Waiting for model access":data.phase ?? data.task.state}</p>}
+    {failed && <p role="alert">Review not confirmed. Check issue access before retrying.</p>}
+  </form>;
 }

@@ -40,6 +40,9 @@ export type PersonalTaskFeedItem = AiTaskView & {
   /** Storage version of the task; changes on every edit. */
   version: number;
   updatedAt: string;
+  createdAt: string;
+  dueTime: string | null;
+  planned: boolean;
   /** Overlap-merged minutes from manual and timer entries. */
   trackedMinutes: number;
   timeEntries: PersonalTimeEntry[];
@@ -69,6 +72,8 @@ export interface PersonalTaskFeedQuery {
   limit?: number;
   /** Apply the per-agent decision for this personal-team agent. */
   principal?: AiPrincipal;
+  /** For owner analytics, require at least one currently authorized recipient. */
+  requireActiveGrant?: boolean;
 }
 
 export interface PersonalTaskFeedDeps {
@@ -94,6 +99,7 @@ function toItem(task: TaskView): PersonalTaskFeedItem {
     ...aiTaskView(task),
     version: task.version,
     updatedAt: task.updatedAt,
+    createdAt: task.createdAt, dueTime: task.dueTime, planned: task.block!==null || task.startDate!==null,
     trackedMinutes: task.trackedMinutes,
     timeEntries: task.timeEntries.map(e => ({
       id: e.id, source: e.source, start: e.start, end: e.end,
@@ -125,9 +131,13 @@ export async function personalTaskFeed(deps: PersonalTaskFeedDeps, caller: Calle
     if (!listed.ok) return fail(listed.code === "INVALID_INPUT" ? "INVALID_INPUT" : "NOT_AVAILABLE");
 
     const team = query.principal ? await deps.directory.team(caller.installationId, query.principal.teamId) : null;
+    const teams = query.requireActiveGrant
+      ? await deps.directory.personalTeams(caller.installationId,caller.accountId) : [];
     const shared = listed.data.items.filter(task =>
       task.ownerId === caller.accountId && task.installationId === caller.installationId && task.status !== "deleted" &&
-      (query.principal ? decideAiAccess(task, query.principal, team).allowed : task.access.mode !== "none"));
+      (query.principal ? decideAiAccess(task, query.principal, team).allowed :
+        query.requireActiveGrant ? teams.some(t=>t.members.some(m=>decideAiAccess(task,
+          {teamId:t.teamId,agentId:m.agentId},t).allowed)) : task.access.mode !== "none"));
 
     const all = shared.map(toItem).sort(order);
     const counts: PersonalTaskFeedCounts = {
