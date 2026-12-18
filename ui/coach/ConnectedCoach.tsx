@@ -48,6 +48,11 @@ export function ConnectedCoach({ density, client, initialState }: ConnectedCoach
       setEvidence(data.evidenceSummary);
       setStatus("ready");
     } catch {
+      setConsentActive(false);
+      setInsights({ status: "consent_required", consentVersion: 0, metrics: null });
+      setGoals([]);
+      setEvidence(undefined);
+      setExported("");
       setStatus("error");
     }
   }
@@ -97,6 +102,11 @@ export function ConnectedCoach({ density, client, initialState }: ConnectedCoach
         coachingPlan={coachingPlan}
         goals={goals}
         onToggleConsent={async (nextActive) => {
+          if (!nextActive) {
+            setEvidence(undefined);
+            setGoals([]);
+            setExported("");
+          }
           await client.setInsightsConsent(nextActive);
           setNotice(
             nextActive
