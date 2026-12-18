@@ -14,8 +14,8 @@
 
 ### Docket 모델 정책
 
-- Docket 앱은 [Forge LLM 모듈](https://developer.atlassian.com/platform/forge/manifest-reference/modules/llm/)의 Claude 계열을 기본으로 사용한다. 개발 도구 설정은 바꾸지 않는다. Messenger와 Release Review의 서버 승인 정책에 활성 모델 ID, 해당 단가, 사용자·프로젝트 범위, 예산과 만료를 명시해야 한다. 누락 시 호출을 보류하며 임의의 모델이나 요금으로 대체하지 않는다.
-- 개발 환경 2.3.0의 승인 변수는 아직 없다. Forge 제공 Claude는 개인 Anthropic 키를 사용하지 않는다. 개인 키로 직접 연결하는 별도 경로는 외부 전송, 과금, [Runs on Atlassian 자격](https://developer.atlassian.com/platform/forge/runs-on-atlassian/)을 검토하고 승인받기 전까지 보류한다. 실제 키를 코드·채팅·UI·로그에 입력하지 않는다.
+- 4차 연결 대상은 운영자 소유 키를 쓰는 [Anthropic Claude API](https://platform.claude.com/docs/en/api/overview)다. 개발 환경의 앱 단위 키는 Forge의 [암호화 변수](https://developer.atlassian.com/platform/forge/cli-reference/variables-set/) `ANTHROPIC_API_KEY`로만 공급한다. 키를 코드·채팅·UI·로그·Git에 넣지 않는다. 한 환경의 여러 설치가 같은 키를 쓸 수 있으므로 설치별 허가와 비용 한도를 반드시 분리한다.
+- 현재 배포된 2.3.0은 Forge 제공 Claude 경로다. 키 저장만으로 직접 연결되지는 않는다. A가 백엔드 어댑터와 외부 통신 허용 대상을 검증하고 [Runs on Atlassian 자격](https://developer.atlassian.com/platform/forge/runs-on-atlassian/) 변경을 기록한다. 직접 연결 실패 시 Forge 과금 모델로 자동 전환하지 않는다. Messenger와 Release Review에 모델 ID, 가격, 만료, 사용자·프로젝트·설치, 예산을 명시한다. 승인 전에는 합성 자료와 모의 제공자로 검증한다.
 
 ### 합류 순서
 
