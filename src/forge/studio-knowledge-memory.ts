@@ -600,6 +600,101 @@ export class StudioKnowledgeMemoryStore {
   }
 
   /**
+   * Fail-closed source list excluding revoked or caller-unauthorized sources.
+   */
+  async listAccessibleSources(
+    scope: LibraryScope,
+    hasSourceAccess: (sourceId: string) => boolean
+  ): Promise<readonly StoredKnowledgeSource[]> {
+    const state = await this.readKnowledgeState(scope);
+    return Object.values(state.records)
+      .filter((rec) => rec.source.syncStatus !== "revoked" && hasSourceAccess(rec.source.sourceId) === true)
+      .map((rec) => rec.source);
+  }
+
+  /**
+   * Verifies citations against current persisted source revisions and caller access.
+   * Flags revision drift as stale and scrubs quotes for revoked or denied sources.
+   */
+  async verifyCitations(
+    scope: LibraryScope,
+    citations: readonly { readonly sourceId: string; readonly citedRevision: string }[],
+    options: { readonly hasSourceAccess: (sourceId: string) => boolean }
+  ): Promise<{
+    readonly validCount: number;
+    readonly staleCount: number;
+    readonly revokedCount: number;
+    readonly deniedCount: number;
+    readonly items: readonly {
+      readonly sourceId: string;
+      readonly citedRevision: string;
+      readonly currentRevision: string | null;
+      readonly status: "valid" | "stale" | "revoked" | "denied";
+      readonly stale: boolean;
+      readonly quote: string | null;
+    }[];
+  }> {
+    const state = await this.readKnowledgeState(scope);
+    let validCount = 0;
+    let staleCount = 0;
+    let revokedCount = 0;
+    let deniedCount = 0;
+
+    const items = citations.map((citation) => {
+      if (options.hasSourceAccess(citation.sourceId) !== true) {
+        deniedCount += 1;
+        return {
+          sourceId: citation.sourceId,
+          citedRevision: citation.citedRevision,
+          currentRevision: null,
+          status: "denied" as const,
+          stale: false,
+          quote: null
+        };
+      }
+
+      const rec = state.records[citation.sourceId];
+      if (!rec || rec.source.syncStatus === "revoked") {
+        revokedCount += 1;
+        return {
+          sourceId: citation.sourceId,
+          citedRevision: citation.citedRevision,
+          currentRevision: null,
+          status: "revoked" as const,
+          stale: false,
+          quote: null
+        };
+      }
+
+      const currentRevision = rec.source.revision;
+      const quote = rec.chunks[0]?.quote ?? null;
+      if (currentRevision !== citation.citedRevision) {
+        staleCount += 1;
+        return {
+          sourceId: citation.sourceId,
+          citedRevision: citation.citedRevision,
+          currentRevision,
+          status: "stale" as const,
+          stale: true,
+          quote
+        };
+      }
+
+      validCount += 1;
+      return {
+        sourceId: citation.sourceId,
+        citedRevision: citation.citedRevision,
+        currentRevision,
+        status: "valid" as const,
+        stale: false,
+        quote
+      };
+    });
+
+    return { validCount, staleCount, revokedCount, deniedCount, items };
+  }
+
+  /**
    * Executes ACL-first knowledge retrieval against persisted sources via Track C KnowledgeIndex.
    * Pre-filters unauthorized and revoked sources before scoring, counting, or reranking;
    * flags prompt injection directives as untrustedData=true, executableInstruction=false;
