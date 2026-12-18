@@ -360,8 +360,7 @@ test("an approval is re-checked at dispatch: expiry, a changed target, lost acce
   let env = setup({ layers: NEEDS_LEAD });
   let a = await approvedDraft(env);
   env.advance(8 * 86_400_000);
-  const expired = await confirm(env, a.d);
-  expect(expired.ok).toBe(false);
+  expect(await confirm(env, a.d)).toMatchObject({ ok: false, code: "APPROVAL_REQUIRED" });
   expect(env.jira.writes).toHaveLength(0);
   expect(await env.approve({ action: "get", scope: a.scope, requestId: a.approvalId })).toMatchObject({ ok: true, data: { claimed: false } });
 
@@ -370,15 +369,15 @@ test("an approval is re-checked at dispatch: expiry, a changed target, lost acce
   a = await approvedDraft(env);
   env.jira.touch(ISSUE);
   expect(await env.act({ action: "preview", actionId: a.d.actionId })).toMatchObject({ ok: true, data: { stale: true, canConfirm: false } });
-  // The approval for the old version is refused before any write.
-  expect((await confirm(env, a.d)).ok).toBe(false);
+  // The approval for the old version no longer covers the draft and is refused before any write.
+  expect(await confirm(env, a.d)).toMatchObject({ ok: false, code: "APPROVAL_REQUIRED" });
   expect(env.jira.writes).toHaveLength(0);
 
   // The approval itself can no longer be read by the requester.
   env = setup({ layers: NEEDS_LEAD });
   a = await approvedDraft(env);
   env.revokeApprovalAccess();
-  expect((await confirm(env, a.d)).ok).toBe(false);
+  expect(await confirm(env, a.d)).toMatchObject({ ok: false, code: "APPROVAL_REQUIRED" });
   expect(env.jira.writes).toHaveLength(0);
 
   // A stop after approval fences the write; resume sends the same approved draft once.
@@ -404,14 +403,14 @@ test("conversion refuses a task edited after preview, an unconfirmed request and
   const confirmIt = (extra: object = {}) => env.act({ action: "convertConfirm", ...base, expectedVersion: preview.taskVersion,
     previewHash: preview.previewHash, confirmed: true, idempotencyKey: key(), ...extra });
 
-  expect((await confirmIt({ confirmed: false })).ok).toBe(false);
+  expect(await confirmIt({ confirmed: false })).toMatchObject({ ok: false, code: "CONFIRMATION_REQUIRED" });
   env.stop(true);
   expect(await confirmIt()).toMatchObject({ ok: false, code: "STOPPED" });
   env.stop(false);
   const edited = await workspaceHost(env.workspace, who(), { action: "command", idempotencyKey: key(), taskId: task.id,
     expectedVersion: task.version, command: { type: "update", patch: { title: "Changed after preview" } } });
   expect(edited, JSON.stringify(edited)).toMatchObject({ ok: true });
-  expect((await confirmIt()).ok).toBe(false);
+  expect(await confirmIt()).toMatchObject({ ok: false, code: "STALE_DRAFT" });
   expect(env.jira.writes).toHaveLength(0);
 });
 

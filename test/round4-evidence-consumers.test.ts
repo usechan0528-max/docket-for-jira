@@ -34,7 +34,7 @@ function world() {
   jira.add(PAY, { category: "done", sources: [C1, C2, C3] }).add(OPS, { sources: [C4] });
   const clock = fakeClock(at("10:00"));
   const revoked = new Set<string>();
-  const targetVersion = { value: "1" };
+  const targetVersion: { value: string | null; reads: number } = { value: "1", reads: 0 };
   const writes: string[] = [];
   const reader = { listIssues: (p: string, c: string | null) => jira.listIssues(p, c), getIssue: (id: string) => jira.getIssue(id) };
   const project: ProjectHostDeps = {
@@ -59,7 +59,7 @@ function world() {
     ports: {
       clock: { now: () => Date.parse(clock.now()) },
       ids: { next: () => `apr-${++ids}` },
-      targets: { currentVersion: async () => targetVersion.value },
+      targets: { currentVersion: async () => { targetVersion.reads++; return targetVersion.value; } },
       permissions: {
         // The approval target is the PAY-142 issue: an approver who lost the issue cannot view it.
         canViewTarget: async (accountId: string) => revoked.has(accountId + ":" + PAY) ? "denied" : "granted",
@@ -200,4 +200,23 @@ test("stale approvals leave the approver's feed and Overview: unreadable, retarg
   expect((await feed(w, JIN)).approvals).toHaveLength(0);
   expect(await count()).toBe(0);
   expect(w.writes).toEqual([]);
+});
+
+test("an unknown target version is not read as a change, and one listing reads each target once", async () => {
+  const w = world();
+  await w.start();
+  await w.requestApproval("idem-r4-a");
+  await w.requestApproval("idem-r4-b");
+  const reads = w.targetVersion.reads;
+  const listed = await approvalsHost(w.approvals, w.caller(JIN), {
+    action: "list", scopes: [{ kind: "project", projectId: PROJECT }], filter: "awaiting_me"
+  }) as { ok: boolean; data: { total: number } };
+  expect(listed).toMatchObject({ ok: true, data: { total: 2 } });
+  // Both approvals target PAY-142: one version read for the whole listing.
+  expect(w.targetVersion.reads - reads).toBe(1);
+  // A Jira read that cannot establish the version leaves the item to the access check.
+  w.targetVersion.value = null;
+  const feedNow = await feed(w, JIN);
+  expect(feedNow.approvals).toHaveLength(2);
+  expect(feedNow.complete).toBe(true);
 });
