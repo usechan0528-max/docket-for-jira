@@ -63,6 +63,7 @@
 - 테스트: `test/round2-track-c-host.test.ts` (1/1 통과), `test/round2-connected-ui.test.tsx` (4/4 통과)
 
 ### 7) 네 진입점 UI · 접근성 · 반응형 · T09 사용성 검증 준비
+- 이번 출품에서는 T09를 미실시로 기록한다. 사용자 모집과 실측은 생략한다.
 - `src/domain/verification/usabilityProtocol.ts` (`evaluateT09Usability`, `auditFourEntryPoints`)
   - 4개 Jira 진입점(Issue Panel, Project Page, Global Page, Admin Page)의 ADS 토큰·Deep Teal 로고 한정·크롬 미중복·반응형·접근성 체크리스트 평가.
   - T09 첫 사용자 에이전트 30초 / 팀 1분 목표(5명 중 4명 이상) 실측 집계 프로토콜.
@@ -99,5 +100,4 @@ Track C는 소유 경계를 지키기 위해 아래 Track A 공통 파일을 수
 - **실 Jira 사이트 및 병합 후 검증 대기 항목 (따라서 Phase 03/06/07 단계는 `pending` 유지)**:
   1. Track A `studio-host.ts` / `StudioRoutes.tsx` 연결 및 3개 트랙 최종 병합 후 통합 회귀 테스트(Phase 07 Step 1).
   2. 실제 Jira 개발 사이트 배포 후 두 번째 환경 설치, 권한별 실데이터 동작, Forge Object Store 바이너리(PDF/DOCX/Excel) 파싱, `@forge/llm` 실제 비용·지연 측정.
-  3. 실제 첫 사용자 5명 대상 T09 사용성 실측(30초/1분 목표, `evaluateT09Usability` 입력 수집).
-  4. Track B Rovo 채택 여부 확정 후 최종 문서 일괄 영문화, 5분 미만 시연 영상 확인, 사용자 명시 승인 후 제출(외부 제출 자동 실행 금지).
+  3. Track B Rovo 채택 여부 확정 후 최종 문서 일괄 영문화, 5분 미만 시연 영상 확인, 사용자 명시 승인 후 제출(외부 제출 자동 실행 금지).
