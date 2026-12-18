@@ -147,7 +147,7 @@ test("029 030 031",async()=>{
 });`);
 
 extra("runs",`
-test("009",()=>{const first={...job,taskId:'a',parentTaskId:'r',callId:'1',action:'brief',agentRunId:'b',deadline:10000};let s=send(send(initialLedger()),first);const second={...first,taskId:'b',parentTaskId:'a',callId:'2',action:'follow',agentRunId:'c'}; s=send(s,second); expect(()=>send(s,{...second,taskId:'c',parentTaskId:'b',callId:'3',action:'check',agentRunId:'d'})).toThrow();});
+test("009",()=>{const first={...job,taskId:'a',parentTaskId:'r',callId:'1',action:'brief',agentRunId:'b',deadline:10000};let s=send(send(initialLedger(),job,{...gate,safetyLimits:{maxDelegationDepth:2}}),first);const second={...first,taskId:'b',parentTaskId:'a',callId:'2',action:'follow',agentRunId:'c'}; s=send(s,second); expect(()=>send(s,{...second,taskId:'c',parentTaskId:'b',callId:'3',action:'check',agentRunId:'d'})).toThrow();});
 test("017",()=>{let s=initialLedger();for(const id of ["user","schedule","event"]){const root={...job,rootTaskId:id,taskId:id,callId:id};s=send(s,root);s=send(s,{...root,taskId:id+"1",agentRunId:id+"a",callId:id+"1",parentTaskId:id,action:"check",deadline:10000});expect(s.jobs.at(-1)).toMatchObject({rootTaskId:id,parentTaskId:id,deadline:10000})}expect(new Set(s.jobs.map(j=>j.rootTaskId)).size).toBe(3)});
 test("018",()=>{let late=commit(advanceRun(start(send(initialLedger())),{type:"stop"},gate));try{late=commit(late)}catch{}expect(late.budget.calls).toHaveLength(1);expect(late.jobs[0].result).toBeUndefined()})
 `);

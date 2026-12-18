@@ -75,7 +75,17 @@ async function invoke(name,fields) {
  try {return await liveOperation(fake,scope,{accountId:'mina'},name,fields,async()=>true)}
  catch(e){if(e.name==='ZodError')return 'schema rejected'; if(e.message==='NOT_AVAILABLE')return e.message;throw e}
 }
-for(const sourceType of SUPPORTED_KNOWLEDGE_SOURCE_TYPES) console.log('024/047',sourceType,await invoke('knowledge.connect',{title:'test',content:'marker',referenceMode:'Live',sourceType}));
-console.log('028',await invoke('memory.edit',{memoryId:'m',text:'weekdays'}));
-console.log('046',await invoke('skills.preview',{skillId:'weekly',inputs:{project:'PAY',period:'week',priority:'P1',format:'table'}}));
+// Exercise the real server-backed operations in the SQLite tests below.
+// A mock accepting arbitrary Jira text cannot establish permission to cite it.
+for(const sourceType of ['jira_issue','jira_comment','jira_changelog','confluence','approved_decision']){
+ const response=await invoke('knowledge.connect',{title:'test',content:'marker',referenceMode:'Live',sourceType});
+ if(response!=='schema rejected') throw Error('Unsigned reference accepted');
+ console.log('024/047 unsigned reference rejected',sourceType);
+}
 for(const name of ['coach.feedback','coach.rank','coach.sendToManager'])console.log('048',name,await invoke(name,{suggestionId:'s',decision:'accept'}));
+
+const {spawnSync}=await import('node:child_process');
+const retest=spawnSync(process.execPath,['node_modules/vitest/vitest.mjs','run','--config','vitest.config.mts',
+ 'test/round4-qa-studio.test.ts','test/studio-host.test.ts','test/studio-feed.test.ts',
+ 'test/round4-report-insights.test.ts','test/ui-verification.test.tsx'],{stdio:'inherit'});
+process.exitCode=retest.status??1;

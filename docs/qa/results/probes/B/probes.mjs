@@ -97,9 +97,16 @@ test('006 two named people including the requester',async()=>{
     if(v.status==='approved')break;
     const result=await api.decide(actor,{requestId:v.id,decision:'approve',expectedVersion:v.version,idempotencyKey:key()});
     if(result.ok)v=result.value;
+    const group=v.requirements.find(r=>r.id==='group');
+    if(actor===alexUser && v.status!=='approved'){
+      assert.equal(group.satisfied,mode==='any');
+      assert.equal(v.requirements.find(r=>r.id==='default').satisfied,false);
+      assert.deepEqual(group.approvedBy,mode==='sequential'?[]:[ALEX]);
+    }
+    if(v.status==='approved')assert.equal(group.approvedBy.length,mode==='any'?1:2);
     results.push(mode+':'+(result.ok?v.status:result.code));
   }
  }
  console.log(results);
- assert.deepEqual(results,['all:pending','all:approved','any:approved','sequential:NOT_YOUR_TURN','sequential:pending','sequential:approved']);
+ assert.deepEqual(results,['all:pending','all:approved','any:pending','any:approved','sequential:NOT_YOUR_TURN','sequential:pending','sequential:approved']);
 });

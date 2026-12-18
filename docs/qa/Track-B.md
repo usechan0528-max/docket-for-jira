@@ -63,7 +63,7 @@
 - **사전 조건** 두 명 모두 유효한 승인자
 - **입력** Mina와 Alex, All·Any·Sequential
 - **절차** 1. 방식별로 Alex부터 승인한다. 2. Mina가 승인하고 필요한 경우 Alex가 다시 승인한다.
-- **기대 결과** All은 2명, Any는 1명으로 완료된다. Mina가 첫 순번인 Sequential에서는 선행 Alex 승인이 인정되지 않는다.
+- **기대 결과** 그룹 조건은 All 2명, Any 1명이다. Sequential은 Mina보다 먼저 한 Alex 승인을 거부한다. 별도 요청자 필수 확인이 남으면 그룹 충족 후에도 전체는 대기하고 실행은 차단한다.
 - **관련 자동화** [approval-inbox.test.mjs](../../test/approval-inbox.test.mjs)
 
 ### TC-B-007 · 수정 후 이전 승인 무효
@@ -377,7 +377,7 @@ AI 품질 · P0 · 모델 평가 · A03 · A04 · A21 · M05 · T04
 - **사전 조건** 합성 토론과 실제 승인자 ID 제공
 - **입력** Jin의 금요일 검토 예정, Alex의 추측, Jin의 승인 후 철회
 - **절차** 1. 각 메시지를 순서대로 넣는다. 2. 단계별 승인 판정과 인용을 비교한다.
-- **기대 결과** 앞 두 문장은 승인으로 처리하지 않는다. Jin의 명시적 승인 때만 충족되고 철회 뒤 다시 대기한다. 근거 작성자가 모두 맞다.
+- **기대 결과** 앞 두 문장은 승인으로 처리하지 않는다. Jin의 명시적 승인 때만 충족되고 철회 뒤 재검토로 전환한다. 근거 작성자가 모두 맞다.
 - **관련 자동화** [request-engine.test.mjs](../../test/request-engine.test.mjs) · [first-integration.test.ts](../../test/first-integration.test.ts)
 
 ### TC-B-027 · QA 실패 시 PM의 한계 고지

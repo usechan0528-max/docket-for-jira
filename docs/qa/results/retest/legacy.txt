@@ -1,0 +1,42 @@
+9b5f57d | node --test --test-reporter=tap test/request-engine.test.mjs test/project-surfaces.test.mjs test/project-runtime.test.mjs test/jira-actions.test.mjs
+85 passed, 0 failed, 0 skipped. Acceptance subset follows.
+ok 5 - A10: two windows post concurrently, the response is lost, reconcile recovers without resending
+ok 11 - A09-style change: a target edited after the draft blocks the write
+ok 20 - A09: a draft written before C5 is withdrawn and never posted
+ok 21 - A16: restricted evidence or a non-requester gets no draft, copy or post, even by direct call
+ok 22 - A17: an app-posted follow-up for Q3 is recognised by its dispatch ID and creates no request
+ok 24 - A20: copy-only configuration copies the allowed draft and refuses direct posts
+ok 27 - A27: discovery pages all 25 issues, processes open and recent work first and never claims completion early
+ok 28 - A19: a slower analysis of older sources cannot overwrite a newer committed result
+ok 29 - A22: redelivered events and unchanged re-analysis add no activity and no model calls
+ok 30 - A28: an event during discovery, a duplicate and a lost event converge on the latest version
+ok 31 - A29: manual mode separates stale results, pause blocks analysis and commits, resume applies the change
+ok 32 - A30: deletion and moves apply while paused, late results are rejected, nothing leaks to the other project
+ok 33 - A30: access revocation found by reconciliation is applied during a pause
+ok 34 - A31: the daily limit holds the remainder, blocks manual runs and resumes on the next UTC day
+ok 35 - A36: a restricted-only comment changes nothing anyone can observe
+ok 36 - A37: excluded labels hide results, re-inclusion re-analyses current sources, disabled projects accept nothing
+ok 41 - Waiting On per viewer and Hide for me stay personal (A18)
+ok 42 - A06 and A26: reviewer exclusion is shared, versioned, survives re-analysis and can be restored
+ok 43 - A23: a report never changes state; a reviewer restoration is one new activity row and no Jira write
+ok 44 - A32 and A33: QA link rule preview changes nothing; publish and restore keep IDs and version history
+ok 45 - A34: non-admin, concurrent and unsafe instruction publishes are all refused without side effects
+ok 46 - A35: a policy change conflicting with a reviewer decision sends the request to review and keeps the decision
+ok 47 - A16 and A20: copy-only follow-up drafts for the requester, re-checked before copy, never posted
+ok 48 - A16: a request whose source became restricted offers no draft at all
+ok 49 - A21: withdrawal appears above the earlier approval and the detail separates then and now
+ok 50 - A24 and A07: losing access removes lists, details, counts and activity for that viewer only
+ok 51 - A25: 26 rows with one timestamp page as 25 + 1 without duplicates, and empty filters can be cleared
+ok 59 - A01: Done status never fulfils a request and reopening keeps every state
+ok 60 - A02: collecting C2 twice links it once to Q1 and Q2 and keeps three requests
+ok 61 - A03: acknowledgement and schedule wait, third-party claim and withdrawal need review
+ok 63 - A04: adding C5 fulfils only Q3, keeps Q4, and the diff names one change
+ok 64 - A05: an unmentioned approval goes to review and two Jin accounts stay separate
+ok 66 - A11: an issue without requests reads as no explicit requests and promises are not due dates
+ok 67 - A12: injected instructions never change approval state, even from a compromised model
+ok 73 - A13: a result statement does not deliver a requested file; a real link does
+ok 74 - A14: a rejection keeps an approval request waiting but answers an approval question
+ok 75 - A15: crossing midnight in the viewer time zone makes Q4 overdue and leaves Q3 undated
+ok 39 - review regressions: missing source versions fail safely and failed analyses retry a bounded number of times
+vitest run test/evidence.test.ts | 5 passed including both A08 checks
+A08 | from test/ run node --input-type=module via stdin with probes/A08.mjs | 1 current, 1 failed, then 2 current in 3 calls
