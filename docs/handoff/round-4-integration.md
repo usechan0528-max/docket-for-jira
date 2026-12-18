@@ -42,3 +42,14 @@
 | M05·T04 이슈 패널과 프로젝트 키 조회 일치 | [KAN-1](https://docket-jira-qa-2026.atlassian.net/browse/KAN-1) 두 경로 모두 현재 결과 없음 | [DD-1](https://docket-jira-dev-2026.atlassian.net/browse/DD-1) 두 경로 모두 현재 결과 없음 | 경로 일치, 판정 내용 미검증 |
 
 3차의 No explicit requests와 이번 결과 없음은 다른 상태다. 분석 Off에서 현재 평가가 없거나 접근이 제한된 경우 등을 화면만으로 구분할 수 없다. 결과 없음은 요청 0건으로 집계하지 않았다. Analyze now는 실행하지 않았다. M04·T05 규칙 변경, M08·T08 후속 초안, M09·T07 제한 댓글 및 접근 회수도 미검증이다. 전체 읽기 전용 관문은 아직 통과하지 않았다. 조회 중 원복할 Jira 변경은 없었고 양쪽 설치는 3.0.0을 유지한다.
+
+## 2026-12-19 03:45 KST 프로젝트 분석 활성화 및 실제 판정
+
+후속 요청에 따라 development 3.0.0의 QA KAN과 Dev DD에서 Agent Settings의 Enable analysis를 실행했다. 이전 상태는 모두 Off · automatic이었다. Refresh settings 후 양쪽 모두 Enabled · automatic으로 저장된 것을 확인했고 그대로 유지했다. 원복할 때는 해당 프로젝트에서 Disable analysis를 선택한다. 백그라운드 읽기 허가는 변경하지 않았다.
+
+| 실사이트 | 분석 전 | Analyze now 각 1회 실행 후 | 이슈 새로고침 및 프로젝트 키 재조회 |
+|---|---|---|---|
+| [QA KAN-1](https://docket-jira-qa-2026.atlassian.net/browse/KAN-1) | 현재 결과 없음 | 해야 할 일 · No explicit requests | 두 경로 일치 |
+| [Dev DD-1](https://docket-jira-dev-2026.atlassian.net/browse/DD-1) | 현재 결과 없음 | 미해결 · No explicit requests | 두 경로 일치 |
+
+현재 계정에 보이는 두 이슈 모두 설명과 댓글에 명시적 요청이 없었다. Jira 상태는 그대로였으며 Docket의 판정은 승인이나 이행 완료를 뜻하지 않는다. 현재 결과가 없는 상태에서 실제 판정을 생성하고 저장 결과를 다시 읽는 경로를 확인했다. 프로젝트 직접 조회는 rulesOnly를 사용한다. 실제 유료 모델, 백그라운드 이벤트 자동 처리, 요청·회신·철회가 있는 M05·T04 전체 시나리오는 이번 결과로 검증되지 않았다. Jira 원문·댓글·상태 변경은 하지 않았다.
