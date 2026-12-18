@@ -1,3 +1,4 @@
+import { hostResult } from "./hostResult";
 import React,{useCallback,useEffect,useRef,useState} from "react";
 import {z} from "zod";
 import {StatusNote} from "../components/Workspace";
@@ -16,7 +17,7 @@ export async function hostCall(route:string,payload:Record<string,unknown>) {
   const {invoke}=await import("@forge/bridge");
   const raw=await invoke<unknown>(route,payload);
   const value=raw && typeof raw==="object" && "body" in raw?raw.body:raw;
-  const result=z.object({ok:z.boolean(),data:z.unknown(),code:z.string().optional()}).parse(value);
+  const result=hostResult.parse(value);
   if(!result.ok) throw Error(result.code ?? "NOT_AVAILABLE");
   return result.data;
 }
@@ -66,9 +67,9 @@ export function IssueResult({issueKey}:{issueKey:string}) {
   return <>{feedback}
     {data && <div className="check-summary">
       {data.jiraStatus && <div><span>Jira status</span><strong>{data.jiraStatus.name}</strong></div>}
-      {data.label && <div><span>Docket assessment</span><strong>{data.label}</strong></div>}
+      <div><span>Docket assessment</span><strong>{data.label ?? data.phase ?? "No current assessment"}</strong></div>
     </div>}
-    {data?.sections?<Requests rows={Object.values(data.sections).flat()}/>:data && <p>{data.phase ?? "No current assessment"}</p>}
+    {data?.sections && <Requests rows={Object.values(data.sections).flat()}/>}
     <button className="docket-primary" disabled={busy} onClick={()=>void run({action:"analysis.analyzeNow",issueKey})}>Analyze now</button>
   </>;
 }

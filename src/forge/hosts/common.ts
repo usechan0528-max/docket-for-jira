@@ -83,7 +83,7 @@ export function callerFrom(context: unknown, moduleKey: string): Caller | null {
 /** Fresh Jira permissions for the current user. Implementations must not cache across calls. */
 export interface PermissionPort {
   project(accountId: string, projectId: string): Promise<{ browse: boolean; admin: boolean } | null>;
-  issue(accountId: string, issueId: string): Promise<{ projectId: string; issueKey: string; browse: boolean } | null>;
+  issue(accountId: string, issueId: string): Promise<{ projectId: string; issueKey: string; statusName?: string; browse: boolean } | null>;
 }
 
 /** Discriminated command parsing shared by hosts. */

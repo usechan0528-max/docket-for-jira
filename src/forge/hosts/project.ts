@@ -507,9 +507,12 @@ async function act(deps: ProjectHostDeps, caller: Caller, input: Parsed, runtime
       // A readable issue whose result is not current (paused, queued, held or failed) shows only
       // its phase: no requests, counts or citations from the superseded result.
       const phase = runtime.phase(id);
-      const permission=phase!==null && phase!=="current" ? await deps.permissions.issue(viewer,id) : null;
-      if (permission?.browse && permission.projectId===caller.projectId)
-        return ok({ ok: true, tally: null, sections: null, phase });
+      const permission = phase !== "current" ? await deps.permissions.issue(viewer,id) : null;
+      if (permission?.browse && permission.projectId === caller.projectId) {
+        // A new installation has no tracked phase. Show only fresh, caller-visible Jira state.
+        return ok({ ok: true, tally: null, sections: null, phase,
+          ...(permission.statusName ? {jiraStatus:{name:permission.statusName}} : {}) });
+      }
       return failed(result.code);
     }
     case "activity":

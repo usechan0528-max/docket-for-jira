@@ -83,6 +83,6 @@ permissions:
       allowImpersonation: true
     storage:app: {}
 app:
-  id: ari:cloud:ecosystem::app/00000000-0000-4000-8000-000000000000
+  id: ari:cloud:ecosystem::app/791f3e0f-c664-4932-9da1-c29e39442ca6
   runtime:
     name: nodejs26.x

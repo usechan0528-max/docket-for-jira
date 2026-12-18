@@ -249,3 +249,18 @@ test("admin status and settings suppress project totals after a single issue gra
     expect(view.complete).toBeUndefined();
   }
 });
+
+test("an unanalysed readable issue shows only its current Jira status and no assessment", async () => {
+  const w = world();
+  const issue = w.host.permissions.issue;
+  w.host.permissions.issue = async (account,id) => {
+    const result = await issue(account,id);
+    return result && { ...result, statusName:"To Do" };
+  };
+  const request = {action:"completionCheck"};
+  expect(await w.call(MINA,request,PAY)).toMatchObject({ok:true,data:{
+    jiraStatus:{name:"To Do"}, phase:null, sections:null, tally:null
+  }});
+  w.revoked.add(MINA+":"+PAY);
+  expect(await w.call(MINA,request,PAY)).toMatchObject({ok:false,code:"NOT_AVAILABLE"});
+});

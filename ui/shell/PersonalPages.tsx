@@ -1,3 +1,4 @@
+import { hostResult } from "./hostResult";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { Confirmation, StatusNote } from "../components/Workspace";
@@ -27,7 +28,7 @@ async function request(route:"workspace.call"|"approval.call",payload:Record<str
   const {invoke}=await import("@forge/bridge");
   const raw=await invoke<unknown>(route,payload);
   const response=raw && typeof raw==="object" && "body" in raw ? raw.body : raw;
-  const result=z.object({ok:z.boolean(),code:z.string().optional(),data:z.unknown()}).parse(response);
+  const result=hostResult.parse(response);
   if(!result.ok) throw Error(result.code ?? "NOT_AVAILABLE");
   return result.data;
 }
