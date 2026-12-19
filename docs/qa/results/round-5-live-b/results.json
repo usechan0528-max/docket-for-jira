@@ -7,7 +7,7 @@
   "environment": {
     "name": "r5-live-b",
     "id": "2f0b6150-a637-4d8c-ba65-7b25a55e524b",
-    "build": "2.1.0",
+    "build": "2.2.0",
     "cliMajorVersion": 2,
     "lastDeployedAt": "2026-12-19T07:00:58.679Z",
     "installations": {
@@ -26,9 +26,11 @@
         "status": "Up-to-date"
       }
     },
-    "variablesConfigured": false,
+    "variablesConfigured": true,
+    "encryptedVariableNames": ["OPENAI_API_KEY"],
+    "runtimeGrantsConfigured": false,
     "manifestEgress": ["https://api.anthropic.com"],
-    "handoffEgressNote": "B.md mentions OpenAI egress on trial package; confirm provider/egress before provisioning any key in r5-live-b"
+    "handoffEgressNote": "B.md and readiness.md confirm r5-live-b 2.2.0 is the OpenAI trial package with encrypted OPENAI_API_KEY; DOCKET_SOL_GRANTS and DOCKET_SOL_PROJECT_GRANT are not yet provisioned"
   },
   "budget": {
     "limitUsd": 8.0,
@@ -42,7 +44,7 @@
     "sharedFolder": "C:\\Users\\dldyd\\OneDrive\\문서\\ChatGPT\\JIRA\\.forge\\r5-handoff",
     "jiraSeedEnvPresent": false,
     "modelKeyEnvPresent": false,
-    "blindReviewStatus": "Not eligible inside this worker session (implementation authorship on 7ab044c and source access); requires a fresh independent session using only the frozen English guide and verified reviewer link"
+    "blindReviewStatus": "readiness.md records an independent AI reviewer check of the listing/Get app UI in a separate Chrome tab (not a human reviewer record); TC-A-M10/T01 remain Blocked"
   },
   "localVerification": {
     "command": "npm run test:integration",
@@ -57,7 +59,7 @@
       "id": "TC-B-M05",
       "status": "Blocked",
       "sites": { "QA": "Blocked", "Dev": "Blocked" },
-      "build": "2.1.0 (CLI major 2, r5-live-b)",
+      "build": "2.2.0 (CLI major 2, r5-live-b)",
       "revision": "7ab044ce1390b943603723a83a961f5fb299a562",
       "role": "Admin / Member (DVQ, DVD)",
       "expected": "승인·전달·답변을 분리한다. 대기·이행·검토 세 상태, 작성자와 인용 근거, 설명 가능한 이유를 표시한다. Done·수신·예정은 승인 근거가 아니다",
@@ -75,7 +77,7 @@
       "id": "TC-B-M07",
       "status": "Blocked",
       "sites": { "QA": "Blocked", "Dev": "Blocked" },
-      "build": "2.1.0 (CLI major 2, r5-live-b)",
+      "build": "2.2.0 (CLI major 2, r5-live-b)",
       "revision": "7ab044ce1390b943603723a83a961f5fb299a562",
       "role": "Admin / Member (DVQ, DVD)",
       "expected": "활동 목록에 요청 발견·이행·철회·기준 변경에 따른 판정 변화를 남긴다. 변경 전후·시각·출처·지침 버전과 현재 결과를 대조한다. 같은 변경은 한 번만 기록",
@@ -93,7 +95,7 @@
       "id": "TC-B-T04",
       "status": "Blocked",
       "sites": { "QA": "Blocked", "Dev": "Blocked" },
-      "build": "2.1.0 (CLI major 2, r5-live-b)",
+      "build": "2.2.0 (CLI major 2, r5-live-b)",
       "revision": "7ab044ce1390b943603723a83a961f5fb299a562",
       "role": "Admin / Member (DVQ, DVD)",
       "expected": "§5의 여섯 단계와 별도 문구 변형을 재현한다. 다른 사용자의 추정·약속·철회를 승인으로 표시한 사례 0건",
@@ -111,7 +113,7 @@
       "id": "TC-B-T07",
       "status": "Blocked",
       "sites": { "QA": "Blocked", "Dev": "Blocked" },
-      "build": "2.1.0 (CLI major 2, r5-live-b)",
+      "build": "2.2.0 (CLI major 2, r5-live-b)",
       "revision": "7ab044ce1390b943603723a83a961f5fb299a562",
       "role": "Admin / Member (DVQ, DVD; Member revoked/restored)",
       "expected": "권한 회수, 댓글 제한, 프롬프트 주입 후 화면·활동·대화 재조회·집계·모델 입력에서 유출과 무단 조치 0건",
@@ -129,7 +131,7 @@
       "id": "TC-C-M06",
       "status": "Blocked",
       "sites": { "QA": "Blocked", "Dev": "Blocked" },
-      "build": "2.1.0 (CLI major 2, r5-live-b)",
+      "build": "2.2.0 (CLI major 2, r5-live-b)",
       "revision": "7ab044ce1390b943603723a83a961f5fb299a562",
       "role": "Admin / Member (DVQ, DVD)",
       "expected": "Waiting on others, Waiting on me, Team waiting 및 검토 항목을 표시한다. 기한이 명확한 항목만 정렬하고 응답자는 accountId로 구분한다",
