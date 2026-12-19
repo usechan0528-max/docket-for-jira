@@ -24,8 +24,22 @@ const policy=z.strictObject({
   rootCost:positive,rootCalls:positive,allowDraft:z.boolean(),reportSchedule:reportSchedule.optional()
 });
 
+type RoomScope=NonNullable<Parameters<RuntimeProvider>[2]>;
+/**
+ * Resolves what one deployed agent receives for a run (see resolveAgentExecution). The room's team is
+ * the deployment. Null or a throw refuses the run. Called before authority is granted, right before
+ * the model is called and again before its result is kept.
+ */
+export type AgentContextPort=(request:{actor:Parameters<RuntimeProvider>[0];scope:RoomScope;deploymentId:string;
+  agentId:string;rootTaskId:string})=>Promise<{digest:string}|null>;
+export interface WorkflowRuntimePorts { agentContext?:AgentContextPort }
+
 // A trusted operator authorizes one account, room and team. No Bridge override.
-export const workflowRuntime:RuntimeProvider=async(actor,location,scope)=>{
+export const workflowRuntime:RuntimeProvider=(actor,location,scope)=>createWorkflowRuntime()(actor,location,scope);
+
+/** With an agent context port, a run is authorized only for an agent whose current context resolves,
+ * and its result is dropped (its cost is still settled) when that context changed while it ran. */
+export function createWorkflowRuntime(ports:WorkflowRuntimePorts={}):RuntimeProvider { return async(actor,location,scope)=>{
   const raw=process.env.DOCKET_MODEL_GRANT;
   if(!raw || !scope || scope.installationId!==actor.installationId) return null;
   let p:z.infer<typeof policy>;
@@ -57,9 +71,22 @@ export const workflowRuntime:RuntimeProvider=async(actor,location,scope)=>{
         scope.area==="project"?"project:"+scope.projectId:"user:"+actor.accountId]
         .map(scope=>({scope,period:"day",cost:p.dailyCost,calls:p.dailyCalls}));
       limits.push({scope:"root:"+root,period:"lifetime",cost:p.rootCost,calls:p.rootCalls});
+      const resolve=ports.agentContext && (()=>ports.agentContext!({actor,scope,deploymentId:job.teamId,
+        agentId:job.target,rootTaskId:root}));
+      const context=resolve ? await resolve().catch(()=>null) : undefined;
+      if(context===null || (context && !/^[a-f0-9]{64}$/.test(context.digest))) return null;
       const available=await activeModels([p.model]);
-      return modelAuthority(async()=>({area,authorized:true,approvalValid:true,inputVersion:job.inputVersion,
+      const granted=await modelAuthority(async()=>({area,authorized:true,approvalValid:true,inputVersion:job.inputVersion,
         facts,mode,policies,available,costLimit,limits,current}))(job);
+      if(!granted || !context || !resolve) return granted;
+      const same=async()=>{ try { return (await resolve())?.digest===context.digest; } catch { return false; } };
+      return {...granted,execute:async(signal,record)=>{
+        // A withdrawn skill, source, memory, instruction or project ends the run before any spend.
+        if(!await same()) return {cost:0,result:null};
+        const outcome=await granted.execute(signal,record);
+        // The spend happened and is settled. A result built on context that changed meanwhile is not kept.
+        return await same() ? outcome : {cost:outcome.cost,result:null};
+      }};
     }
   };
-};
+}; }

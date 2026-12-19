@@ -891,6 +891,23 @@ export class StudioSkillStore {
     );
   }
 
+  /**
+   * The pinned version of a subscribed skill, read through the live share grant. Null once the share,
+   * the pinned version or (for a project offer) the caller's project access is gone. Used by a run.
+   */
+  async resolveSubscribedSkill(
+    subscriberScope: LibraryScope,
+    subscriptionId: string,
+    hasProjectAccess: (projectId: string) => Promise<boolean>
+  ): Promise<StoredSkillDefinition | null> {
+    const sub = (await this.readScopeState(subscriberScope)).subscriptions[subscriptionId];
+    if (!sub || libraryScopeKey(sub.subscriberScope) !== libraryScopeKey(subscriberScope)) return null;
+    if (sub.viaProjectId && await hasProjectAccess(sub.viaProjectId) !== true) return null;
+    const shared = await this.resolveSharedEntry(requesterFor(subscriberScope, sub.viaProjectId), sub.shareId ?? sub.skillId, "use");
+    const pinned = shared?.entry.versions[String(sub.pinnedVersion)];
+    return shared && pinned && shared.entry.latest.publishedVersion !== null ? pinned : null;
+  }
+
   async canExecuteSubscription(
     subscriberScope: LibraryScope,
     subscriptionId: string
