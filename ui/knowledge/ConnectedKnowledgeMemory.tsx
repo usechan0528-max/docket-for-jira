@@ -51,7 +51,9 @@ export function ConnectedKnowledgeMemory({
     title: "Release Gate Notes", content: "# QA Gate\nRequire QA report link before release." });
   const openPdf = registeredPdfParser();
   const session = React.useRef<IntakeSession | null>(null);
-  session.current ??= new IntakeSession(draft, setDraft, (file, type) => readKnowledgeFile(file, type, { openPdf }));
+  session.current ??= new IntakeSession(draft, setDraft, 
+    // Resolved when a file is read, so a parser registered after the first render is still used.
+    (file, type) => readKnowledgeFile(file, type, { openPdf: registeredPdfParser() }));
   const [connecting, setConnecting] = useState(false);
   const { title, content } = draft;
   const preview = sectionPreview(draft);
