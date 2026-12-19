@@ -137,7 +137,7 @@ export function modelAuthority(
     if (!selected || facts.length!==job.sourceRefs.length ||
         !facts.every(f=>job.sourceRefs.includes(f.sourceId))) return null;
     const authorized=structuredClone(facts);
-    return {...gate,pricing:selected,maxCost:selected.maxCost,execute:async(signal,record)=>{
+    return {...gate,pricing:selected,quotedModel:selected.model,maxCost:selected.maxCost,execute:async(signal,record)=>{
       if (signal?.aborted || !grant.current()) return {cost:0,result:null};
       const result=await callModel(selected,authorized,record,job.target,undefined,agentPrompt);
       return {cost:result.actualCost,result:result.output};

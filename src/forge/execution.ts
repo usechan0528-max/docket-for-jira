@@ -42,7 +42,8 @@ export async function confirmBilling(store:RevisionStore,installationId:string,c
     if (call.confirmedCost!==undefined && call.confirmedCost!==amount) throw Error("ALREADY_CONFIRMED");
     if (!proof && call.confirmedCost===amount) throw replay;
     if (proof) {
-      if (call.meter && call.meter.model!==proof.model) throw Error("INVALID_RECEIPT");
+      if ((call.quotedModel && call.quotedModel!==proof.model) ||
+          (call.meter && call.meter.model!==proof.model)) throw Error("INVALID_RECEIPT");
       if (call.evidence?.statementHash===proof.statementHash) throw Error("DUPLICATE_RECEIPT");
       if (call.evidence || state.budget.calls.some(c=>c.evidence && (
           c.evidence.receiptHash===proof.receiptHash || c.evidence.currency!==proof.currency)))

@@ -24,6 +24,7 @@ interface RecordState extends Job {
   result?:z.infer<typeof proposal>;
 }
 export interface Gate {
+  quotedModel?:string;
   userId?:string;
   area?:Area;
   now:number;
@@ -205,7 +206,7 @@ export function advanceRun(state:Ledger, event:Event, gate:Gate):Ledger {
   const first=state.jobs.find(j=>j.rootTaskId===job.rootTaskId);
   const original=state.admissions?.find(a=>a.callId===first?.callId)?.initialLimits ?? [];
   const reserved=reserveCall(state.budget,{rootTaskId:job.rootTaskId,callId:job.callId,
-    limits:[...gate.limits,...local,...original],maxCost:gate.maxCost,now:gate.now,lowPriority:gate.lowPriority,guardian:job.kind==="guardian"});
+    quotedModel:gate.quotedModel,limits:[...gate.limits,...local,...original],maxCost:gate.maxCost,now:gate.now,lowPriority:gate.lowPriority,guardian:job.kind==="guardian"});
   if (!reserved.ok) throw Error(reserved.reason);
   return {...state,jobs:move("running"),safety:start.state,budget:reserved.state};
 }

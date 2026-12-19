@@ -6,6 +6,7 @@ export interface BudgetLimit {
   cost?: number;
 }
 export interface BudgetRequest {
+  quotedModel?:string;
   rootTaskId: string;
   callId: string;
   now: number;
@@ -25,6 +26,7 @@ export function rootCeilings(limits:BudgetLimit[],rootTaskId:string) {
 }
 
 interface Reservation {
+  quotedModel?:string;
   initialLimits?:BudgetLimit[];
   threshold?:0|70|90|100;
   meter?: Meter;
@@ -117,7 +119,9 @@ export function reserveCall(state: BudgetState, request: BudgetRequest): Result 
   }
   if (request.lowPriority && ratio >= 0.9) return deny('LOW_PRIORITY_HELD');
   const threshold = ratio >= 1 ? 100 : ratio >= 0.9 ? 90 : ratio >= 0.7 ? 70 : 0;
-  const entry: Reservation = {threshold,...(original?{}:{initialLimits:rootCeilings(limits,rootTaskId)}),id: callId, at: now, scopes, maxCost, status: 'reserved'};
+  const entry: Reservation = {threshold,
+    ...(request.quotedModel ? {quotedModel:request.quotedModel} : {}),
+    ...(original?{}:{initialLimits:rootCeilings(limits,rootTaskId)}),id: callId, at: now, scopes, maxCost, status: 'reserved'};
   return {ok: true, state: {calls: [...state.calls, entry]},
     threshold};
 }

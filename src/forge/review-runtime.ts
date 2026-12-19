@@ -159,6 +159,7 @@ function sharedBudget(store:RevisionStore,entry:Entry,grant:ReviewGrant,task:Rel
                 : stage?.stages.pm.status==="running" ? "pm" : reject();
               // Each stage attempt the owner asked for is its own operation. The stage attempt cap, the
               // root call limits and the failure breaker still bound it; an unknown bill stays reserved.
+              gate.quotedModel=role==="qa"?grant.model.qaModelVersion:grant.model.pmModelVersion;
               const attempt=stage!.stages[role].attempts;
               if(attempt>1) gate.inputVersion=inputVersion+"#"+attempt;
               state=advanceRun(state,{type:"enqueue",job:{taskId,rootTaskId,teamId,callId,inputVersion:gate.inputVersion,
