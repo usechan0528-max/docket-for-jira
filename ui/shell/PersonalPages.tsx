@@ -130,6 +130,20 @@ export function approvalRequestFailure(code:string){
   return "Could not request approval. Check access and refresh the preview.";
 }
 
+const HELD="The hourly Jira change limit for this project was reached. Nothing was sent. Try again later.";
+export function blockedNotice(code:string){
+  return code==="BUDGET_HELD" ? HELD : "Change blocked. Check access and preview the latest issue.";
+}
+
+/** Why a reviewed change cannot be posted, in the order the server checks it. */
+export function postingStatus(p:{writesEnabled:boolean;stale:boolean;permitted:boolean;limitReached?:boolean|undefined}){
+  if(!p.writesEnabled) return "Jira changes are not enabled for this site or project.";
+  if(p.stale) return "The issue changed after this preview. Preview it again.";
+  if(!p.permitted) return "Your Jira permissions or the project policy do not allow this change.";
+  if(p.limitReached) return "The hourly Jira change limit for this project was reached. Try again later.";
+  return "Posting is disabled for this change.";
+}
+
 export function confirmFailure(action:"confirm"|"reconcile",code:string):"approval"|"blocked"|"refused"|"unknown" {
   if(code==="APPROVAL_REQUIRED") return "approval";
   if(code==="WRITE_FAILED") return "refused";
@@ -295,12 +309,14 @@ function Conversion({item}:{item:Task}){
       setNotice(result.linked?"Linked "+result.issueKey+". Refresh tasks to see the issue.":"Issue created. Check again to finish linking.");
     }catch(error){
       if(id===serial.current){
-        const outcome=confirmFailure(review?"confirm":"reconcile",error instanceof Error?error.message:"");
+        const code=error instanceof Error?error.message:"";
+        const outcome=confirmFailure(review?"confirm":"reconcile",code);
         if(review && outcome!=="unknown"){
           setPreview(review);
           setApproval(outcome==="approval");
           setNotice(outcome==="approval"?"Project approval is required.":outcome==="refused"?
-            "Jira refused creation. Check the public fields.":"Creation blocked. Refresh the preview and check access.");
+            "Jira refused creation. Check the public fields.":code==="BUDGET_HELD"?HELD:
+            "Creation blocked. Refresh the preview and check access.");
           return;
         }
         setPending(version);
@@ -704,7 +720,8 @@ export function ApprovalList({items,onReview}:{items:Approval[];onReview?:(id:st
 const jiraDraft=z.object({actionId:z.string(),draftVersion:z.number().int().positive(),payloadHash:z.string(),
   payload:z.object({issueId:z.string(),kind:z.string()})});
 const jiraPreview=z.object({draft:jiraDraft,before:z.record(z.string(),z.unknown()),after:z.record(z.string(),z.unknown()),
-  stale:z.boolean(),permitted:z.boolean(),canConfirm:z.boolean(),writesEnabled:z.boolean(),approvalRequired:z.boolean()});
+  stale:z.boolean(),permitted:z.boolean(),canConfirm:z.boolean(),writesEnabled:z.boolean(),approvalRequired:z.boolean(),
+  limitReached:z.boolean().optional()});
 const changes={comment:["Comment text","body"],assignee:["Assignee account ID","accountId"],
   priority:["Priority ID","priorityId"],due_date:["Due date","dueDate"],transition:["Transition ID","transitionId"]} as const;
 
@@ -782,7 +799,7 @@ function JiraChange(){
         setNotice("Approval is required. Check the inbox before confirming.");
       }else if(outcome==="blocked"){
         setReview(undefined);
-        setNotice("Change blocked. Check access and preview the latest issue.");
+        setNotice(blockedNotice(code));
       }else if(outcome==="refused"){
         // Nothing reached Jira: keep the reviewed draft so the user can confirm it again.
         setUnknown(false);
@@ -843,7 +860,7 @@ function JiraChange(){
           {review.approvalRequired && <button type="button" onClick={()=>void perform("requestApproval")}>Request approval</button>}
           <Confirmation title="Apply this Jira change?" trigger="Review posting" confirm="Confirm Jira change"
             onConfirm={()=>void perform("confirm")}><p>Apply the displayed change to issue {review.draft.payload.issueId} as your account.</p></Confirmation>
-        </div>:<p>Posting is disabled for this change.</p>)}
+        </div>:<p role="status">{postingStatus(review)}</p>)}
     </section>}
     {notice && <p role="status">{notice}</p>}
   </details>;

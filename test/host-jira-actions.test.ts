@@ -40,7 +40,8 @@ function setup({ writes = true, layers = [] as unknown[] } = {}) {
   const jira = fakeJira();
   jira.addProject(PROJECT, { issueTypes: ["10100"] });
   jira.addIssue(ISSUE, { key: "PAY-1", projectId: PROJECT, version: 1 });
-  const policy = { layers, limits: { ...LIMITS } };
+  // `used` mirrors the live policy loader, which reports the project's writes in the current window.
+  const policy = { layers, limits: { ...LIMITS }, used: 0 };
   let ids = 0;
   let allowed = true;
   let now = T0;
@@ -61,7 +62,7 @@ function setup({ writes = true, layers = [] as unknown[] } = {}) {
       policy: {
         load: async () => ({
           policy: { layers: policy.layers, rules: [], limits: policy.limits },
-          usage: { jiraWritesInWindow: 0, notificationsInWindow: 0, ruleRuns: {} }
+          usage: { jiraWritesInWindow: policy.used, notificationsInWindow: 0, ruleRuns: {} }
         })
       }
     } as ApprovalsHostDeps["ports"]
@@ -412,6 +413,34 @@ test("conversion refuses a task edited after preview, an unconfirmed request and
   expect(edited, JSON.stringify(edited)).toMatchObject({ ok: true });
   expect(await confirmIt()).toMatchObject({ ok: false, code: "STALE_DRAFT" });
   expect(env.jira.writes).toHaveLength(0);
+});
+
+test("a full change window reports BUDGET_HELD, not NOT_AVAILABLE, when the policy already counts it", async () => {
+  // Live policy loaders count the window, so the policy decision denies before the volume gate reserves.
+  const env = setup();
+  env.policy.limits.maxJiraWritesPerWindow = 1;
+  env.jira.addIssue("20003", { key: "PAY-3", projectId: PROJECT, version: 1 });
+  expect(await confirm(env, await draft(env, { kind: "comment", issueId: "20003", body: "first" })))
+    .toMatchObject({ ok: true });
+  env.policy.used = 1;
+  const d = await draft(env);
+  expect(await env.act({ action: "preview", actionId: d.actionId }))
+    .toMatchObject({ ok: true, data: { limitReached: true, canConfirm: false } });
+  expect(await confirm(env, d)).toMatchObject({ ok: false, code: "BUDGET_HELD" });
+  const created = await workspaceHost(env.workspace, who(), {
+    action: "create", idempotencyKey: key(), input: { title: "Held conversion" }
+  });
+  const task = (created as { data: { id: string } }).data;
+  const base = { taskId: task.id, projectId: PROJECT, issueTypeId: "10100", mapping: { summary: { from: "title" } } };
+  const p = (await env.act({ action: "convertPreview", ...base }) as { data: { taskVersion: number; previewHash: string } }).data;
+  expect(await env.act({ action: "convertConfirm", ...base, expectedVersion: p.taskVersion, previewHash: p.previewHash,
+    confirmed: true, idempotencyKey: key() })).toMatchObject({ ok: false, code: "BUDGET_HELD" });
+  expect(env.jira.writes).toHaveLength(1);
+  // A permission denial with room left in the window is still reported as unavailable.
+  env.advance(JIRA_WRITE_WINDOW_MS + 1);
+  env.policy.used = 0;
+  env.policy.layers = [layer("pay", "project", { post_comment: "disabled" })];
+  expect(await confirm(env, d)).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
 });
 
 test("conversion creates the issue once and links both sides once; others cannot convert", async () => {
