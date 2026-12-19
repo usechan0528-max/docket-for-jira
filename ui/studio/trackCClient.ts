@@ -6,7 +6,7 @@ import type {
   SharedSkillOffer, SkillSubscriptionView, SkillSuggestionView
 } from "../../src/domain/skills/types";
 import type { StoredKnowledgeSource, RetrieveChunksResult } from "../../src/domain/knowledge/types";
-import type { LongTermMemoryEntry, MemoryProposal } from "../../src/domain/memory/types";
+import type { LongTermMemoryEntry, MemoryAgent, MemoryProposal } from "../../src/domain/memory/types";
 import type { InsightsResult } from "../../src/domain/insights/index";
 import type { CoachingGoal, CoachingMode, CoachingPlanResult, CoachingFeedbackDecision, CoachExportFormat } from "../../src/domain/coach/index";
 import type { OverviewViewModel, WorkspacePreferences } from "../../src/domain/overview/index";
@@ -126,7 +126,9 @@ export interface TrackCBridgeClient {
   ): Promise<StoredKnowledgeSource>;
   searchKnowledge(scope: "personal" | "shared", keywords: readonly string[]): Promise<RetrieveChunksResult>;
   disconnectKnowledge(scope: "personal" | "shared", sourceId: string, revoke: boolean): Promise<void>;
-  listMemoryState(projectId?:string): Promise<{
+  listMemoryAgents?(): Promise<{ readonly agents: readonly MemoryAgent[] }>;
+  enableMemory?(memoryId: string): Promise<LongTermMemoryEntry>;
+  listMemoryState(projectId?:string, agentId?:string): Promise<{
     readonly proposals: readonly MemoryProposal[];
     readonly memories: readonly LongTermMemoryEntry[];
     readonly disabled?: readonly LongTermMemoryEntry[];
@@ -153,7 +155,8 @@ export interface TrackCBridgeClient {
   }>;
   setInsightsConsent(active: boolean): Promise<{ readonly active: boolean; readonly version: number }>;
   setCoachingMode(mode: CoachingMode): Promise<CoachingPlanResult>;
-  recordCoachFeedback(suggestionId: string, decision: CoachingFeedbackDecision): Promise<void>;
+  recordCoachFeedback(suggestionId: string, decision: CoachingFeedbackDecision):
+    Promise<void | null | { readonly memoryProposal?: MemoryProposal }>;
   exportCoachReport(format: CoachExportFormat): Promise<string>;
 
   // Overview

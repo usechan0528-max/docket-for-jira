@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import type { KnowledgeConflict, RetrievedChunk, StoredKnowledgeSource } from "../../src/domain/knowledge/types";
-import type { LongTermMemoryEntry, MemoryProposal } from "../../src/domain/memory/types";
+import type { LongTermMemoryEntry, MemoryAgent, MemoryProposal } from "../../src/domain/memory/types";
 import { AccessError, ItemList, StatusNote, type Density } from "../components/Workspace";
 import { KnowledgeMemoryView } from "./KnowledgeMemoryView";
 import { citationBatches, citationKey } from "./citations";
@@ -62,16 +62,20 @@ export function ConnectedKnowledgeMemory({
   const [queryText, setQueryText] = useState("");
   const [projectId,setProjectId]=useState("");
   const [memoryDraft, setMemoryDraft] = useState("");
+  const [agents, setAgents] = useState<readonly MemoryAgent[]>([{ agentId: "agent-pm", name: "PM agent" }]);
+  const [agentId, setAgentId] = useState("agent-pm");
   const [status, setStatus] = useState<"loading" | "ready" | "error">(initialSources ? "ready" : "loading");
   const [notice, setNotice] = useState("");
 
   async function refresh() {
     setStatus("loading");
     try {
-      const [srcList, memState] = await Promise.all([
+      const [srcList, memState, agentList] = await Promise.all([
         client.listKnowledge(scope),
-        scope === "personal" ? client.listMemoryState(projectId || undefined) : Promise.resolve({ proposals: [], memories: [] })
+        scope === "personal" ? client.listMemoryState(projectId || undefined, agentId) : Promise.resolve({ proposals: [], memories: [] }),
+        scope === "personal" && client.listMemoryAgents ? client.listMemoryAgents() : Promise.resolve(undefined)
       ]);
+      if (agentList) setAgents(agentList.agents);
       setSources(srcList);
       setProposals(memState.proposals);
       setMemories([...memState.memories,...("disabled" in memState?memState.disabled ?? []:[])]);
@@ -272,6 +276,10 @@ export function ConnectedKnowledgeMemory({
         <section className="km-panel" aria-label="Propose direct memory">
           <h3>Propose Long-Term Memory (/remember)</h3>
           <div className="docket-fields">
+            <label htmlFor="memory-agent">Agent</label>
+            <select id="memory-agent" value={agentId} onChange={e=>{setAgentId(e.target.value);setMemories([]);}}>
+              {agents.map(agent=><option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
+            </select>
             <label htmlFor="memory-project">Project ID for project memory</label>
             <input id="memory-project" value={projectId} onChange={e=>{setProjectId(e.target.value);setMemories([]);}}/>
             <button type="button" onClick={()=>void refresh()}>Load memories</button>
@@ -287,7 +295,8 @@ export function ConnectedKnowledgeMemory({
               type="button"
               onClick={async () => {
                 if (!memoryDraft.trim()) return;
-                const prop = await client.proposeMemory("agent-pm", memoryDraft.trim());
+                const prop = await client.proposeMemory(agentId, memoryDraft.trim()).catch(()=>null);
+                if (!prop) return setNotice("Memory proposal unavailable. Reload and check the agent.");
                 setProposals((prev) => [prop, ...prev]);
                 setMemoryDraft("");
                 setNotice("Memory proposal created. Review and approve below before saving.");
@@ -313,9 +322,11 @@ export function ConnectedKnowledgeMemory({
           if(memoryScope==="project_only" && !/^[1-9]\d*$/.test(projectId)) return setNotice("Enter a project ID first.");
           const saved = await client.decideMemory(proposalId, "approve", memoryScope,
             memoryScope==="project_only"?projectId:undefined).catch(()=>null);
-          if(!saved) return setNotice("Memory unavailable. Check project access.");
+          if(!saved) return setNotice(memoryScope==="agent_common"
+            ? "Not saved. Agent-common memory cannot contain names, issue keys, links, IDs or quoted source text. Save it for one project instead."
+            : "Memory unavailable. Check project access.");
           setProposals((prev) => prev.filter((p) => p.proposalId !== proposalId));
-          if (saved) setMemories((prev) => [saved, ...prev]);
+          if (saved.agentId === agentId) setMemories((prev) => [saved, ...prev]);
           setNotice(`Approved memory (${memoryScope}).`);
         }}
         onRejectProposal={async (proposalId) => {
@@ -337,6 +348,13 @@ export function ConnectedKnowledgeMemory({
           await client.disableMemory(memoryId);
           setMemories((prev) => prev.map((m) => (m.memoryId === memoryId ? { ...m, status: "Disabled", text:null } : m)));
         }}
+        onEnableMemory={client.enableMemory?async(memoryId)=>{
+          const saved=await client.enableMemory!(memoryId).catch(()=>null);
+          if(!saved) return setNotice("Re-enable unavailable. Check project access.");
+          setMemories(prev=>prev.map(m=>m.memoryId===memoryId?saved:m));
+          setNotice("Memory re-enabled.");
+        }:undefined}
+        agentNames={Object.fromEntries(agents.map(agent=>[agent.agentId,agent.name]))}
         onDeleteMemory={async (memoryId) => {
           await client.deleteMemory(memoryId);
           setMemories((prev) => prev.filter((m) => m.memoryId !== memoryId));

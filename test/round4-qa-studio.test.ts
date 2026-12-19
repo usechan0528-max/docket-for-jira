@@ -57,7 +57,7 @@ test("C028 edit is scoped, recorded by version, disabled and purged",async()=>{
   const {proposalId}=await call("memory.propose",{agentId:"agent-pm",text:"Exclude weekends"});
   const {memoryId}=await call("memory.decide",{proposalId,decision:"approve",memoryScope:"project_only",projectId:"42"});
   const change={memoryId,text:"Weekdays only",expectedVersion:1};
-  expect(await call("memory.edit",change)).toMatchObject({version:2,text:change.text,history:[{action:"edit",version:2}]});
+  expect(await call("memory.edit",change)).toMatchObject({version:2,text:change.text,history:[{action:"create",version:1},{action:"edit",version:2}]});
   await expect(call("memory.edit",change)).rejects.toThrow();
   expect((await call("memory.list",{projectId:"43"})).memories).toHaveLength(0);
   expect((await call("memory.list",{projectId:"42"})).memories[0].text).toEqual(change.text);

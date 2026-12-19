@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { COACHING_MODES } from "../domain/coach";
 import type { LibraryScope } from "../domain/library";
+import type { MemoryAgent } from "../domain/memory/types";
 import type { StudioDeploymentActor } from "./studio-deployments";
 import type { TrackCPersistentHost } from "./track-c-host";
 
@@ -16,6 +17,13 @@ const format=z.enum(["markdown","json"]);
 const content=z.string().trim().min(1).max(40000);
 const empty=z.strictObject({});
 function deny():never { throw Error("NOT_AVAILABLE"); }
+
+const DEFAULT_MEMORY_AGENT="agent-pm";
+/** Built-in agents plus the caller's own agent definitions. Memory is never kept for anyone else's agent. */
+async function memoryAgents(host:TrackCPersistentHost,scope:LibraryScope):Promise<MemoryAgent[]> {
+  return [{agentId:DEFAULT_MEMORY_AGENT,name:"PM agent"},{agentId:"default-work-coach",name:"Work Coach"},
+    ...(await host.listDefinitions(scope)).filter(d=>d.kind==="agent").map(d=>({agentId:d.definitionId,name:d.name}))];
+}
 
 export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope,actor:StudioDeploymentActor,
   name:string,fields:Record<string,unknown>,browse:(id:string)=>Promise<boolean>,readReference?:ReadReference) {
@@ -160,22 +168,37 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
       else await km.disconnectSource(scope,a.sourceId);
       return null;
     }
+    case "memory.agents": empty.parse(fields); return {agents:await memoryAgents(host,scope)};
     case "memory.list": {
-      const {projectId}=z.strictObject({projectId:project.optional()}).parse(fields);
+      const a=z.strictObject({projectId:project.optional(),agentId:id.optional()}).parse(fields);
+      const agentId=a.agentId ?? DEFAULT_MEMORY_AGENT, projectId=a.projectId;
+      if(!(await memoryAgents(host,scope)).some(agent=>agent.agentId===agentId)) deny();
+      // Project memory is only listed or applied while the caller can still open that project.
       if(projectId && !await browse(projectId)) deny();
-      return {proposals:await km.listPendingProposals(scope),
-        disabled:await km.disabledMemoryMetadata(scope,"agent-pm",projectId),
-        memories:await km.queryLongTermMemory(scope,{agentId:"agent-pm",projectId})};
+      return {agentId,proposals:await km.listPendingProposals(scope),
+        disabled:await km.disabledMemoryMetadata(scope,agentId,projectId),
+        memories:await km.queryLongTermMemory(scope,{agentId,projectId})};
     }
-    case "memory.propose":
-      return km.proposeDirectMemory(scope,z.strictObject({agentId:z.literal("agent-pm"),text:content}).parse(fields));
+    case "memory.propose": {
+      const a=z.strictObject({agentId:id,text:content}).parse(fields);
+      if(!(await memoryAgents(host,scope)).some(agent=>agent.agentId===a.agentId)) deny();
+      return km.proposeDirectMemory(scope,a);
+    }
     case "memory.decide": {
       const a=z.strictObject({proposalId:id,decision:z.enum(["approve","reject"]),
         memoryScope:z.enum(["project_only","agent_common"]).optional(),projectId:project.optional()}).parse(fields);
       if(a.decision==="reject") return km.decideMemory(scope,a.proposalId,{decision:"reject"});
-      if(!a.memoryScope || (a.memoryScope==="project_only" && (!a.projectId || !await browse(a.projectId)))) deny();
-      return km.decideMemory(scope,a.proposalId,{decision:"approve",memoryScope:a.memoryScope,
-        projectId:a.memoryScope==="project_only"?a.projectId:undefined});
+      // An approval that does not name a scope is kept to one project. Agent-common is always an explicit choice.
+      const memoryScope=a.memoryScope ?? "project_only";
+      if(memoryScope==="project_only" && (!a.projectId || !await browse(a.projectId))) deny();
+      return km.decideMemory(scope,a.proposalId,{decision:"approve",memoryScope,
+        projectId:memoryScope==="project_only"?a.projectId:undefined});
+    }
+    case "memory.enable": {
+      const {memoryId}=z.strictObject({memoryId:id}).parse(fields);
+      const entry=await km.getMemoryAuditRecord(scope,memoryId);
+      if(entry.projectId && !await browse(entry.projectId)) deny();
+      return km.enableMemory(scope,memoryId);
     }
     case "memory.edit": {
       const a=z.strictObject({memoryId:id,text:content,expectedVersion}).parse(fields);
@@ -202,8 +225,17 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
       return (await host.getInsightsAndCoach(actor,scope)).coachingPlan;
     case "coach.feedback": {
       const a=z.strictObject({suggestionId:id,decision:z.enum(["accept","edit","later","reject"])}).parse(fields);
+      // Read the suggestion from the current plan. Client text never reaches memory.
+      const accepted=a.decision==="accept"
+        ? (await host.getInsightsAndCoach(actor,scope).catch(()=>null))?.coachingPlan.suggestions
+            .find(s=>s.suggestionId===a.suggestionId)
+        : undefined;
       await work.recordCoachFeedback(scope,a.suggestionId,a.decision);
-      return null;
+      if(!accepted) return null;
+      // Accepting advice changes nothing by itself. It only queues a proposal the owner must approve.
+      const memoryProposal=await km.proposeAgentMemory(scope,{agentId:accepted.agentId,
+        patternKey:"coach:"+accepted.suggestionId.replace(/-\d+$/,""),text:accepted.proposedAction});
+      return memoryProposal ? {memoryProposal}:null;
     }
     case "coach.export":
       return host.exportCoachReport(actor,scope,z.strictObject({format:z.enum(["markdown","csv","pdf"])}).parse(fields).format);
