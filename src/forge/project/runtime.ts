@@ -15,7 +15,7 @@ export interface ProjectRuntimeOptions {
   jira: ProjectJiraPort;
   store: ResultStore;
   interpreter: Interpreter;
-  modelFor?: (facts: IssueFacts, policy: RequestPolicy) => { interpreter: Interpreter; budget: BudgetPort } | null;
+  modelFor?: (facts: IssueFacts, policy: RequestPolicy, previous?: IssueAssessment) => { interpreter: Interpreter; budget: BudgetPort } | null;
   budget: BudgetPort;
   policy: RequestPolicy;
   clock: () => string;
@@ -341,9 +341,9 @@ export class ProjectRuntime {
       return "failed";
     }
     const sourceVersion = facts.sourceVersion;
-    const ports = this.options.modelFor?.(facts, this.policy) ?? this.options;
-    const meta = { role: ports.interpreter.role, modelVersion: ports.interpreter.modelVersion };
     const stored = await this.options.store.get(issueId);
+    const ports = this.options.modelFor?.(facts, this.policy, stored?.assessment) ?? this.options;
+    const meta = { role: ports.interpreter.role, modelVersion: ports.interpreter.modelVersion };
     if (stored && stored.sourceVersion > sourceVersion) return "rejected_stale";
     if (stored && stored.assessment.status === "current"
         && stored.assessment.fingerprint === issueFingerprint(facts, this.policy.version, meta)) {

@@ -138,12 +138,17 @@ export function modelAuthority(
 
 // QA and PM use different domain validators in releaseReviewWorker. Never send tools.
 export async function reviewCompletion(selection:ModelSelection,role:"qa"|"pm",input:unknown,
-  record:(meter:Meter)=>void):Promise<unknown>{
+  record:(meter:Meter)=>void,hasFixedRequests=false):Promise<unknown>{
   const selected=selectModel(selection.mode,[selection],[selection.model],selection.maxCost);
   const fail=():never=>{throw Error("REVIEW_UNAVAILABLE");};
   if(!selected || !selected.maxCost || selected.maxCost!==selection.maxCost) return fail();
   const instruction=role==="qa" ? [
     "Extract requests as JSON {candidates,claims}, both arrays. Quote exact substrings. No markdown.",
+    ...(hasFixedRequests ? [
+      "A source with fixedRequests already has its complete request list. Never emit candidates from that source.",
+      "Use the supplied fixed unit numbers when linking claims. Re-evaluate all later replies including withdrawals.",
+      "If every request is fixed, return candidates: [] and the supported claims."
+    ] : []),
     "Separate independently requested deliverables. Use only explicit mentions from the request as responders.",
     "Without a mentioned responder use assignment unknown and responderIds []. A promise is not approval.",
     "Include the explicit version in each deliverable label when available. Keep distinct releases separate.",

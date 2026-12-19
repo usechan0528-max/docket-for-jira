@@ -140,6 +140,8 @@ export interface InterpretationInput {
 
 /** Model port. The model only classifies; it has no tools and cannot post or approve. */
 export interface Interpreter {
+  /** Binding for previously committed request units used during interpretation. */
+  acceptsCached?(value: Interpretation): boolean;
   role: string;
   modelVersion: string;
   interpret(input: InterpretationInput): Promise<Interpretation>;

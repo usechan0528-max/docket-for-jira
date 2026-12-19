@@ -250,7 +250,7 @@ export function fencedStore(records: ProjectRecords, start: ProjectSettingsRecor
 
 export function projectModels(records: ProjectRecords, start: ProjectSettingsRecord, accountId: string,
   jira: ProjectJiraPort, clock: () => string, background: boolean): ProjectRuntimeOptions["modelFor"] {
-  return (facts, policy) => {
+  return (facts, policy, previous) => {
     if (facts.installationId !== records.installationId || facts.projectId !== records.projectId) return null;
     return projectInterpreter(records.revisions, accountId, facts, policy, async () => {
       const live = (await records.settings(clock)).value;
@@ -260,7 +260,7 @@ export function projectModels(records: ProjectRecords, start: ProjectSettingsRec
       const fresh = await jira.getIssue(facts.issueId);
       return fresh.kind === "facts" && !fresh.labels.some(l => live.excludedLabels.includes(l)) &&
         isDeepStrictEqual(fresh.facts, facts);
-    }, background);
+    }, background, previous);
   };
 }
 
