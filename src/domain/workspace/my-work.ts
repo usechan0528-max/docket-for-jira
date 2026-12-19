@@ -63,6 +63,7 @@ export interface MyTasksSummary {
 }
 
 export interface MyTasksView extends TaskViewModel {
+  projects: { id: string; key: string; included: boolean; importance: number | null }[];
   sort: MyWorkPreferences["sort"];
   defaultTeamId: string | null;
   today: IsoDate;
@@ -139,9 +140,21 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
     for (const candidate of pending) for (const evidence of candidate.evidence) ids.add(evidence.issueId);
     const checked = await jira.recheckWorkItems?.(ctx, [...ids]);
     const current = new Map((checked?.items ?? fetched.items).map(item => [item.issueId, item]));
+    const projects = new Map<string, MyTasksView["projects"][number]>();
     for (const id of sourceIds) {
       const item = current.get(id);
-      if (!item || prefs.excludedProjectIds.includes(item.projectId) || (!checked && !await canRead(id))) continue;
+      if (!item || (!checked && !await canRead(id))) continue;
+      const projectId = item.projectId;
+      const included = !prefs.excludedProjectIds.includes(projectId);
+      projects.set(projectId, {
+        id: projectId, key: item.issueKey.replace(/-\d+$/, ""), included,
+        importance: Object.hasOwn(prefs.projectImportance, projectId) ? prefs.projectImportance[projectId]! : null
+      });
+      // Keep the issue-to-project mapping until converted tasks and requests are reconciled.
+      if (!included) {
+        jiraItems.push({...item, links: []});
+        continue;
+      }
       const links: NonNullable<JiraWorkItem["links"]>[number][] = [];
       for (const link of item.links ?? []) {
         if (item.assigneeId !== ctx.accountId || link.issueId === id || !ids.has(link.issueId)) continue;
@@ -177,6 +190,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       if (visible) candidates.push(candidate);
     }
     return {
+      projects: [...projects.values()].sort((a,b) => a.key.localeCompare(b.key)),
       zone, now, today, settings, prefs, items: merged.items, unresolvedRequests: merged.unresolvedRequests,
       jiraComplete: fetched.complete && (checked?.complete ?? true), book, candidates, owned
     };
@@ -198,7 +212,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
 
   async function commitSettings(
     scope: PersonalScope, env: { requestId: string; idempotencyKey: string; expectedVersion?: number; input: unknown },
-    action: string, update: (prefs: MyWorkPreferences, settings: WorkspaceSettings) => MyWorkPreferences
+    action: string, update: (prefs: MyWorkPreferences, settings: WorkspaceSettings) => MyWorkPreferences | string
   ): Promise<Result<{ preferences: MyWorkPreferences; version: number }>> {
     const current = await readSettings(scope);
     const replay = current?.history.find(h => h.commandId === env.idempotencyKey);
@@ -209,6 +223,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
     }
     const base = { ...defaultSettings(), ...(current?.value ?? {}) };
     const preferences = update(prefsOf(current), base);
+    if (typeof preferences === "string") return fail("INVALID_INPUT", env.requestId, preferences);
     try {
       const rev = await store.commit<WorkspaceSettings>(scope, SETTINGS, env.expectedVersion ?? 0, {
         commandId: env.idempotencyKey, actor: scope.ownerId, action, signature, at: clock.now(), value: { ...base, preferences }
@@ -328,6 +343,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       const plan = data.prefs.myDay && data.prefs.myDay.date === data.today ? data.prefs.myDay.itemIds.filter(id => ids.has(id)) : [];
       return success(requestId, {
         ...model,
+        projects: data.projects,
         sort: data.prefs.sort,
         defaultTeamId: data.settings?.value.defaultTeamId ?? null,
         today: data.today,
@@ -375,9 +391,32 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       if (!scope) return fail("NOT_AVAILABLE", requestId);
       const env = parseEnvelope(payload, false);
       if (typeof env === "string") return fail("INVALID_INPUT", requestId, env);
-      const patch = parsePreferencePatch(env.input);
+      const { projectChanges, ...fields } = env.input;
+      const patch = parsePreferencePatch(fields);
       if (typeof patch === "string") return fail("INVALID_INPUT", env.requestId, patch);
-      return commitSettings(scope, env, "preferences.save", prefs => ({ ...prefs, ...patch }));
+      return commitSettings(scope, env, "preferences.save", prefs => {
+        if (projectChanges === undefined) return { ...prefs, ...patch };
+        if (!Array.isArray(projectChanges) || projectChanges.length > 100 ||
+          patch.projectImportance || patch.excludedProjectIds) return "Invalid project changes.";
+        // An incomplete Jira page must never replace preferences for projects outside that page.
+        const excluded = new Set(prefs.excludedProjectIds);
+        const weights = new Map(Object.entries(prefs.projectImportance));
+        const seen = new Set<string>();
+        for (const change of projectChanges) {
+          if (!isRecord(change) || Object.keys(change).length !== 3) return "Invalid project change.";
+          const { id, included, importance } = change;
+          if (typeof id !== "string" || !id.trim() || id.length > 200 || seen.has(id) ||
+            typeof included !== "boolean" || (importance !== null &&
+              (typeof importance !== "number" || !(importance >= 0 && importance <= 1)))) return "Invalid project change.";
+          seen.add(id);
+          if (included) excluded.delete(id);
+          else excluded.add(id);
+          if (importance === null) weights.delete(id);
+          else weights.set(id, importance);
+        }
+        if (excluded.size > 100 || weights.size > 100) return "Too many project settings.";
+        return { ...prefs, ...patch, excludedProjectIds: [...excluded], projectImportance: Object.fromEntries(weights) };
+      });
     },
 
     /** Saves (creates or replaces) a Smart List of filter combinations. */

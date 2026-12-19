@@ -29,6 +29,10 @@ type Approval=z.infer<typeof approval>;
 type Decision={candidateId:string} & (
   {decision:"accept";settingsVersion:number}|{decision:"merge";taskId:string}|{decision:"ignore"}
 );
+type PlanningInput={
+  capacityMinutes:number;
+  projectChanges:{id:string;included:boolean;importance:number|null}[];
+};
 type Mutation=
   | {action:"decideCandidate";expectedVersion:number;input:Decision}
   | {action:"setDefaultTeam";expectedVersion:number;teamId:string|null}
@@ -36,7 +40,7 @@ type Mutation=
   | {action:"saveSmartList";expectedVersion:number;input:{id?:string;name:string;filters:Record<string,string[]>}}
   | {action:"deleteSmartList";expectedVersion:number;input:{id:string}}
   | {action:"applyMyDay";expectedVersion:number;input:{date:string;itemIds:string[]}}
-  | {action:"savePreferences";expectedVersion:number;input:{lastView:TaskLayout}|OrderChange}
+  | {action:"savePreferences";expectedVersion:number;input:{lastView:TaskLayout}|OrderChange|PlanningInput}
   | {action:"quickAdd";expectedVersion:number;input:{text:string}}
   | {action:"command";taskId:string;expectedVersion:number;command:Record<string,unknown>}
   | {action:"setAccess";expectedVersion:number;input:{taskId:string;mode:"none"|"teams";teamIds?:string[]}};
@@ -268,6 +272,47 @@ function SmartListForm({teams,current,onSave}:{teams:Team[];current:SavedList|un
   </details>;
 }
 
+const importancePercent=(value:number|null)=>value===null?"":String(Number((value*100).toFixed(8)));
+
+function PlanningPreferences({work,onSave}:{
+  work:z.infer<typeof workSnapshot>;onSave:(input:PlanningInput)=>void
+}) {
+  return <details className="planning-preferences">
+    <summary>Planning preferences</summary>
+    <form onSubmit={event=>{
+      event.preventDefault();
+      const form=new FormData(event.currentTarget);
+      const projectChanges=work.projects.flatMap((project,i)=>{
+        const included=form.has("include-"+i);
+        const raw=form.get("importance-"+i);
+        const importance=raw===importancePercent(project.importance) ? project.importance
+          : raw==="" ? null : Number(raw)/100;
+        if(included===project.included && importance===project.importance) return [];
+        return [{id:project.id,included,importance}];
+      });
+      onSave({capacityMinutes:Number(form.get("capacity")),projectChanges});
+    }}>
+      <p>Only your task views and My Day use these settings. Jira stays unchanged.</p>
+      <label>Daily capacity (minutes)
+        <input required type="number" name="capacity" min={30} max={1440} defaultValue={work.dayPreview.capacityMinutes}/>
+      </label>
+      {work.projects.length>0 && <>
+        <p>Choose projects to include. Importance adds up to 10 priority points. Leave it blank if unknown.</p>
+        {work.projects.map((project,i)=><div key={project.id} className="planning-project">
+          <label><input type="checkbox" name={"include-"+i} defaultChecked={project.included}/> Include {project.key}</label>
+          <label>Importance (%)
+            <input type="number" name={"importance-"+i} aria-label={"Importance for "+project.key}
+              min={0} max={100} step="any" placeholder="Unset"
+              defaultValue={importancePercent(project.importance)}/>
+          </label>
+        </div>)}
+      </>}
+      {!work.coverage.jiraComplete && <p role="status">Some projects could not be loaded. Their settings will be preserved.</p>}
+      <button type="submit">Save planning preferences</button>
+    </form>
+  </details>;
+}
+
 function Suggestion({candidate,tasks,team,settingsVersion,onDecide}:{
   candidate:z.infer<typeof workSnapshot>["candidates"][number];tasks:Task[];team:string|null;
   settingsVersion:number;onDecide:(decision:Decision)=>void
@@ -322,6 +367,8 @@ export function MyTasks() {
         <input aria-label="New task" placeholder="Add a personal task" name="text" required maxLength={255}/>
         <button className="docket-primary" type="submit">Quick add</button>
       </form>
+      {!smart && data.work && <PlanningPreferences work={data.work}
+        onSave={input=>void refresh({action:"savePreferences",expectedVersion:data.work!.versions.settings,input})}/>}
       {!smart && data.work && data.work.candidates.length>0 && <section aria-label="Suggested tasks">
         <h3>Suggested tasks</h3>
         <p>Review the evidence before accepting. Suggestions are excluded from task totals.</p>

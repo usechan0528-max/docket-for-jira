@@ -19,6 +19,9 @@ const shared={
   today:date,timeZone:id,assumedUtc:z.boolean(),versions:z.object({
     settings:z.number().int().nonnegative(), candidates:z.number().int().nonnegative().default(0)
   }),
+  projects:z.array(z.object({
+    id,key:id,included:z.boolean(),importance:z.number().min(0).max(1).nullable()
+  })).default([]),
   candidates:z.array(z.object({
     id,title:id,suggestedDueDate:date.optional(),
     evidence:z.array(z.object({issueId:id,quote:z.string()})).min(1)

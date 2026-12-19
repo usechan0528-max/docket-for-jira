@@ -285,6 +285,20 @@ try {
 
   await page.getByRole("button",{name:"My Tasks",exact:true}).click();
   const tasks=page.locator(".work-view");
+  const planning=page.getByText("Planning preferences",{exact:true});
+  await planning.click();
+  await page.getByLabel("Include PAY").uncheck();
+  await page.getByLabel("Importance for PAY").fill("80");
+  await page.getByLabel("Daily capacity (minutes)").fill("120");
+  await button("Save planning preferences").click();
+  await tasks.getByText("1 of 1").waitFor();
+  assert.equal((await tasks.textContent()).includes("PAY-142"),false);
+  await planning.click();
+  assert.equal(await page.getByLabel("Importance for PAY").inputValue(),"80");
+  assert.equal(await page.getByLabel("Daily capacity (minutes)").inputValue(),"120");
+  await page.getByLabel("Include PAY").check();
+  await button("Save planning preferences").click();
+  await tasks.getByText("2 of 2").waitFor();
   await tasks.getByText("Edit task order").click();
   const original=await tasks.locator("article").first().textContent();
   await tasks.getByRole("button",{name:/Move down/}).first().click();
@@ -349,6 +363,7 @@ try {
   await button("Refresh tasks").click();
   await tasks.getByText("1 of 1").waitFor();
   assert.equal((await tasks.textContent()).includes("PAY-142"),false);
+  assert.equal(await page.getByLabel("Include PAY").count(),0);
   assert.equal(await tasks.getByRole("button",{name:"Timeline"}).getAttribute("aria-pressed"),"true");
   await page.getByText("Default AI access for new tasks").click();
   await button("Use Release by default").click();
@@ -496,6 +511,7 @@ try {
     themesVerified: ["light", "dark"],
     densitiesVerified: ["comfortable", "compact"],
     checksPassed: [
+      "my_tasks_project_inclusion_importance_and_capacity",
       "my_tasks_candidate_merge_ignore_accept_and_revocation",
       "my_tasks_four_views_my_day_smart_list_revocation",
       "manual_order_and_smart_list_update_delete",

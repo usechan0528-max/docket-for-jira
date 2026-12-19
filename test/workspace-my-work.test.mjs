@@ -371,3 +371,57 @@ test('a lost candidate completion resumes once and respects the reviewed sharing
   assert.equal(ok(await ws.decideCandidate(minaCtx,request)).task.id,saved.task.id);
   assert.equal((await list(ws)).total,before.total+1);
 });
+
+test('excluding a project removes converted tasks and unresolved requests from all four views', async () => {
+  const {ws}=await scenario();
+  const before=await list(ws);
+  ok(await ws.savePreferences(minaCtx,mutation({excludedProjectIds:['PAY','MKT']},before.versions.settings)));
+  for (const view of ['list','board','calendar','timeline']) {
+    const work=await list(ws,{view});
+    assert.equal(work.total,3);
+    assert.equal(work.coverage.unresolvedRequests,0);
+    assert.equal(work.list.rows.some(r=>r.title.includes('Retry')),false);
+  }
+});
+
+test('personal planning edits preserve unseen preferences and only list readable projects', async () => {
+  const {ws}=await scenario();
+  const before=await list(ws);
+  assert.deepEqual(before.projects.map(p=>p.id).sort(),['MKT','OPS','PAY']);
+  assert.equal(before.projects.find(p=>p.id==='MKT').included,false);
+  const change=mutation({capacityMinutes:90,projectChanges:[
+    {id:'PAY',included:true,importance:0.8},{id:'OPS',included:false,importance:null}
+  ]},before.versions.settings);
+  ok(await ws.savePreferences(minaCtx,change));
+  ok(await ws.savePreferences(minaCtx,change));
+  const after=await list(ws);
+  assert.equal(after.total,5);
+  assert.equal(after.dayPreview.capacityMinutes,90);
+  assert.equal(after.list.rows.find(r=>r.itemId==='jira:10142').priority.factors.find(f=>f.factor==='projectImportance').contribution,8);
+  const edit=projectChanges=>ws.savePreferences(minaCtx,mutation({projectChanges},after.versions.settings));
+  for (const invalid of [null,[{}],[{id:'PAY',included:true,importance:1.01}],Array(2).fill(change.input.projectChanges[0])]) {
+    assert.equal((await edit(invalid)).code,'INVALID_INPUT');
+  }
+  ok(await edit([{id:'PAY',included:true,importance:null}]));
+  assert.equal((await list(ws)).projects.find(p=>p.id==='PAY').importance,null);
+  assert.equal((await ws.savePreferences(minaCtx,mutation(change.input,before.versions.settings))).code,'VERSION_CONFLICT');
+});
+
+test('a partial Jira page cannot erase a hidden project preference or expose its key', async () => {
+  const jira=fakeJira(JIRA_ITEMS.slice(0,2));
+  let partial=false;
+  jira.recheckWorkItems=async()=>({items:JIRA_ITEMS.slice(0,partial?1:2),complete:!partial});
+  const {ws}=setup({jira});
+  ok(await ws.savePreferences(minaCtx,mutation({projectImportance:{OPS:0.4},excludedProjectIds:['OPS']},0)));
+  partial=true;
+  const work=await list(ws);
+  assert.equal(work.coverage.jiraComplete,false);
+  assert.deepEqual(work.projects.map(p=>p.key),['PAY']);
+  ok(await ws.savePreferences(minaCtx,mutation({
+    projectChanges:[{id:'PAY',included:true,importance:0}]
+  },work.versions.settings)));
+  partial=false;
+  const restored=await list(ws);
+  assert.deepEqual(restored.projects.find(p=>p.id==='OPS'),{id:'OPS',key:'OPS',included:false,importance:0.4});
+  assert.equal(restored.projects.find(p=>p.id==='PAY').importance,0);
+});
