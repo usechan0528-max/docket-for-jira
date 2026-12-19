@@ -14,6 +14,7 @@ import { StudioResolverService, type ApiErrorCode, type ResolverResponse } from 
 import { TrackCPersistentHost, type PersistedDefinitionCollection } from "./track-c-host.js";
 import type { StoredDefinition, LibraryScope } from "../domain/library/types.js";
 import { liveOperation } from "./studio-live.js";
+import { sourceReader } from "./studio-source-reader";
 import { studioFeedPorts } from "./studio-feed.js";
 
 const definitions = "studio:definitions-v2";
@@ -199,7 +200,7 @@ export async function studioCall(revisions: RevisionStore, context: unknown,
           if (!await authorized(target,false)) return false;
           linkedProjects.add(target);
           return true;
-        });
+        },sourceReader(revisions,{...identity,moduleKey:"docket-global"}));
     }
     return await authorized(projectId,writing) ? {ok:true,requestId,data:data ?? null} : error(requestId);
   } catch (cause) {

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { BASE_SKILLS } from "../../src/domain/library/catalog";
-import type { SkillExecutionResult, StoredSkillDefinition } from "../../src/domain/skills/types";
+import type {SkillDraft,SkillPreview} from "../studio/trackCClient";
+import type { StoredSkillDefinition } from "../../src/domain/skills/types";
 import {
   AccessError,
   ItemList,
@@ -23,7 +24,18 @@ export function ConnectedSkills({ density, client, initialSkills }: ConnectedSki
   const [storedSkills, setStoredSkills] = useState<readonly StoredSkillDefinition[]>(initialSkills ?? []);
   const [selectedSkillId, setSelectedSkillId] = useState<string>(initialSkills?.[0]?.skillId ?? "");
   const [validationError, setValidationError] = useState<string | null>(null);
-  const [lastRun, setLastRun] = useState<SkillExecutionResult | null>(null);
+  const [lastRun, setLastRun] = useState<SkillPreview | null>(null);
+  const [origin,setOrigin]=useState("manual");
+  const [source,setSource]=useState("Review the weekly release.");
+  const [output,setOutput]=useState("{{project}} · {{period}} · {{priority}} · {{format}}");
+  const [inputs,setInputs]=useState({project:"PAY",period:"This week",priority:"P1",format:"Table"});
+  function draftFor(name:string,kind:SkillDraft["kind"]):SkillDraft{
+    return {name,kind,origin,...(origin==="manual"?{}:{source}),steps:[
+      {id:"step-1",type:"Retrieve",label:"Collect permitted Jira evidence"},
+      {id:"step-2",type:"Analyze",label:"Run "+name},
+      {id:"step-3",type:"Output",label:output}
+    ]};
+  }
   const [exportedText, setExportedText] = useState<string>("");
   const [importText, setImportText] = useState<string>("");
   const [status, setStatus] = useState<"loading" | "ready" | "error">(initialSkills ? "ready" : "loading");
@@ -60,18 +72,37 @@ export function ConnectedSkills({ density, client, initialSkills }: ConnectedSki
         catalogOnly={false}
         skills={BASE_SKILLS}
         validationError={validationError}
+        builderFields={<>
+          <label>Build from
+            <select value={origin} onChange={e=>{setOrigin(e.currentTarget.value);setLastRun(null);}}>
+              <option value="manual">Manual steps</option>
+              <option value="natural_language">Natural language</option>
+              <option value="completed_task">Completed task steps</option>
+              <option value="pattern">Repeated procedure</option>
+            </select>
+          </label>
+          {origin!=="manual" && <label>{origin==="natural_language"?"Describe the procedure":"Paste examples, one step per line"}
+            <textarea required value={source} onChange={e=>{setSource(e.currentTarget.value);setLastRun(null);}}/>
+          </label>}
+          <label>Output template
+            <input value={output} required onChange={e=>{setOutput(e.currentTarget.value);setLastRun(null);}}/>
+          </label>
+          <div className="skills-actions">{Object.entries(inputs).map(([key,value])=>
+            <label key={key}>{key}
+              <input required value={value} onChange={e=>{setInputs({...inputs,[key]:e.currentTarget.value});setLastRun(null);}}/>
+            </label>)}
+          </div>
+        </>}
+        onPreviewDraft={client.previewDraft?async({name,kind})=>{
+          setLastRun(null);
+          setValidationError(null);
+          try {setLastRun(await client.previewDraft!(draftFor(name,kind),inputs));}
+          catch {setValidationError("Review the draft and preview inputs.");}
+        }:undefined}
         onSaveDraft={async ({ name, kind }) => {
           setValidationError(null);
           try {
-            const draft = await client.saveSkill({
-              name,
-              kind,
-              steps: [
-                { id: "step-1", type: "Retrieve", label: "Collect permitted Jira evidence" },
-                { id: "step-2", type: "Analyze", label: `Run ${name}` },
-                { id: "step-3", type: "Output", label: "Return cited findings" }
-              ]
-            });
+            const draft = await client.saveSkill(draftFor(name,kind));
             setStoredSkills((prev) => [draft, ...prev.filter((s) => s.skillId !== draft.skillId)]);
             setSelectedSkillId(draft.skillId);
             setNotice(`Saved draft skill "${draft.name}" (v${draft.version}).`);
@@ -130,9 +161,11 @@ export function ConnectedSkills({ density, client, initialSkills }: ConnectedSki
                   <button
                     className="docket-primary"
                     type="button"
-                    disabled={sk.status !== "Active"}
+                    disabled={sk.status !== "Active" && sk.status !== "Draft"}
                     onClick={async () => {
-                      const res = await client.runSkill(sk.skillId, {});
+                      setLastRun(null);
+                      const res = await client.runSkill(sk.skillId, inputs).catch(()=>null);
+                      if(!res) return setNotice("Review the skill and preview inputs.");
                       setLastRun(res);
                       setNotice(`Local preview only. Status: ${res.status}.`);
                     }}
@@ -149,6 +182,8 @@ export function ConnectedSkills({ density, client, initialSkills }: ConnectedSki
           <div className="studio-preview-box" role="status">
             <strong>Last run ({lastRun.rootTaskId}):</strong> {lastRun.status} · Executed steps:{" "}
             {lastRun.executedStepIds.join(", ") || "none"}
+            {lastRun.expectedOutput && <p>Expected output · {lastRun.expectedOutput}</p>}
+            {lastRun.requiredPermissions && <p>Required permissions · {lastRun.requiredPermissions.join(", ") || "None"}</p>}
           </div>
         )}
 

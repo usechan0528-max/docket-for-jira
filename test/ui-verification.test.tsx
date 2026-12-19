@@ -173,6 +173,12 @@ describe("Phase 07 UI verification across Track C surfaces", () => {
       />
     );
     expect(activeHtml).toContain("<table");
+    expect(activeHtml).toContain("My Tasks");
+    expect(activeHtml).toContain("Created date");
+    expect(activeHtml).toContain("UTC");
+    expect(activeHtml).toContain("Updated");
+    expect(activeHtml).toContain("t-1");
+    expect(unconsentedHtml).not.toContain("Created date");
     expect(activeHtml).toContain("Balanced");
     expect(activeHtml).toContain("Accepting a suggestion does not automatically change schedules, skills, permissions, or long-term memory.");
     expect(activeHtml).toContain("Export Markdown");

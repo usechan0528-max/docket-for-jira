@@ -10,6 +10,19 @@ vi.mock("@forge/api", () => ({
 }));
 beforeEach(()=>{ request.mockReset(); });
 
+test("knowledge references read current Jira evidence as the caller on each request",async()=>{
+  const {revisions}=setup();
+  const call=(name:string,fields={})=>studioCall(revisions,ctx,"personal",{name,payload:{requestId:"q",...fields}});
+  request.mockResolvedValue({ok:true,json:async()=>({id:"12",body:{content:[{text:"Published requirements"}]}})});
+  expect(await call("knowledge.connect",{sourceType:"jira_comment",reference:"PAY-1:12",referenceMode:"Live"}))
+    .toMatchObject({ok:true,data:{sourceType:"jira_comment"}});
+  expect(request).toHaveBeenCalledWith("/rest/api/3/issue/PAY-1/comment/12");
+  expect(await call("knowledge.search",{keywords:["Published"]})).toMatchObject({data:{totalAccessibleCount:1}});
+  request.mockResolvedValue({ok:false});
+  expect(await call("knowledge.search",{keywords:["Published"]})).toMatchObject({data:{totalAccessibleCount:0}});
+  expect(await call("knowledge.list")).toMatchObject({data:[]});
+});
+
 const ctx = {
   accountId:"owner", cloudId:"site", installContext:"ari:cloud:jira::site/site",
   installation:{ari:{installationId:"install"}}, extension:{project:{id:"10"}}

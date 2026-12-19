@@ -1,7 +1,10 @@
 import {computeInsights} from "../domain/insights/index.js";
 import {planCoaching, type CoachExportFormat} from "../domain/coach/index.js";
 import type {EvidenceFeedPage} from "./hosts/evidence-feed";
-type EvidenceSnapshot=Pick<EvidenceFeedPage,"complete"|"fingerprint"|"resourceIds"|"overview">;
+import { routeReport, type ReportPolicy, type ReportState } from "../domain/reports.js";
+import type { CollaborationPlan } from "../domain/delegation.js";
+type EvidenceSnapshot = Pick<EvidenceFeedPage,"complete"|"fingerprint"|"resourceIds"|"overview">
+  & Partial<Pick<EvidenceFeedPage,"waitingOnMe"|"waitingOnOthers">>;
 import type {StudioTaskSnapshot} from "./studio-feed.js";
 import { parseIdentity } from "../domain/access.js";
 import type { ApprovalStore as ApprovalStorePort } from "../domain/approvals/types.js";
@@ -299,7 +302,7 @@ export class TrackCPersistentHost {
     const endMs=this.nowMs();
     // Do not read or persist analytics caches independent of the current task grants.
     const insights=computeInsights({...consent,viewerAccountId:actor.accountId},
-      {startMs:endMs-30*86400000,endMs},snapshot?.samples ?? []);
+      {startMs:endMs-30*86400000,endMs},snapshot?.samples ?? [],{updatedAtMs:endMs});
     const metrics=insights.metrics?.currentPeriod;
     const baseline={sampleIds:metrics?.sampleTaskIds ?? [],overdueCount:metrics?.overdueCount,
       medianResponseMinutes:metrics?.medianResponseMinutes};
@@ -328,6 +331,71 @@ export class TrackCPersistentHost {
       risks:page.overview.risks.filter(allowed),
       grants
     };
+  }
+
+  // Only use the server-owned personal deployment and live, complete issue grants.
+  // Never retain search hits or reuse a previous run's permissions.
+  private async teamRequests(actor: StudioDeploymentActor, deploymentId: string) {
+    const scope = { scopeType:"personal", installationId:actor.installationId,
+      ownerAccountId:actor.accountId } as const;
+    const load = () => this.deployments.getDeployment(actor, scope, deploymentId);
+    const before = await load();
+    if (before.deployment.status !== "Active") throw Error("NOT_AVAILABLE");
+    const page = await this.ports.evidenceSnapshot?.(actor);
+    if (!page?.complete || !page.waitingOnMe || !page.waitingOnOthers) throw Error("NOT_AVAILABLE");
+    const record = await load();
+    if (record.deployment.status !== "Active" || record.assignmentId !== before.assignmentId ||
+        record.deployment.deploymentVersion !== before.deployment.deploymentVersion ||
+        record.consentVersion !== before.consentVersion) throw Error("NOT_AVAILABLE");
+    const projects = new Set(record.deployment.connectedProjectIds);
+    const grants = new Set(page.resourceIds);
+    const requests = new Map<string, Pick<EvidenceFeedPage["waitingOnMe"][number],
+      "requestId" | "issueId" | "kind" | "bucket">>();
+    for (const {projectId, requestId, issueId, kind, bucket} of [...page.waitingOnMe,...page.waitingOnOthers]) {
+      if (!projects.has(projectId) || !grants.has("issue:" + issueId)) continue;
+      if (requests.has(requestId) && requests.get(requestId)?.issueId !== issueId) throw Error("NOT_AVAILABLE");
+      requests.set(requestId, {requestId, issueId, kind, bucket});
+    }
+    return { record, requests };
+  }
+
+  async searchTeamRequests(actor: StudioDeploymentActor, deploymentId: string, query: string) {
+    const { requests } = await this.teamRequests(actor, deploymentId);
+    const needle = query.trim().toLowerCase();
+    const items = [...requests.values()].filter(row =>
+      Object.values(row).some(value => value.toLowerCase().includes(needle)));
+    return { items, count:items.length };
+  }
+
+  private async teamReportContext(actor: StudioDeploymentActor, deploymentId: string,
+    scheduleId: string, policy: ReportPolicy) {
+    if (!policy.enabled || policy.actor !== actor.accountId || policy.owner !== actor.accountId)
+      throw Error("NOT_AVAILABLE");
+    const { record, requests } = await this.teamRequests(actor, deploymentId);
+    if (record.assignmentId !== policy.teamId || !record.activeSchedules.includes(scheduleId))
+      throw Error("NOT_AVAILABLE");
+    const permitted = (target: string, refs: string[]) =>
+      target === actor.accountId && refs.length > 0 && refs.every(id => requests.has(id))
+      && policy.permitted(target, refs) === true;
+    return { requests, current:{ ...policy, now:this.nowMs(), permitted } };
+  }
+
+  // Server-only. The scheduler retains the queue and dedupe ledger. Neither goes to the model.
+  async flushTeamReport(actor: StudioDeploymentActor, deploymentId: string, scheduleId: string,
+    state: ReportState, policy: ReportPolicy) {
+    const { current } = await this.teamReportContext(actor, deploymentId, scheduleId, policy);
+    return routeReport(state, null, current);
+  }
+
+  // Re-read after the scheduler claims a private draft, before passing references to the run gate.
+  async teamReportInput(actor: StudioDeploymentActor, deploymentId: string, scheduleId: string,
+    plan: CollaborationPlan, policy: ReportPolicy) {
+    const { requests, current } = await this.teamReportContext(actor, deploymentId, scheduleId, policy);
+    if (!current.allowDraft || !current.budgetAvailable || plan.action !== "report-draft" ||
+        plan.rootTaskId !== current.rootTaskId || plan.teamId !== current.teamId ||
+        plan.deadline <= current.now || plan.deadline > current.deadline ||
+        !current.permitted(plan.target, plan.sourceRefs)) throw Error("NOT_AVAILABLE");
+    return plan.sourceRefs.map(id => requests.get(id)!);
   }
 
   async getInsightsAndCoach(actor:StudioDeploymentActor,scope:LibraryScope) {
