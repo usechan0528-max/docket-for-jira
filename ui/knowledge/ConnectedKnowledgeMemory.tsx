@@ -33,7 +33,7 @@ export function ConnectedKnowledgeMemory({
   const [title, setTitle] = useState("Release Gate Notes");
   const [sourceType, setSourceType] = useState("markdown");
   const [reference,setReference]=useState("");
-  const remote=/^(jira_|confluence|approved_decision)/.test(sourceType);
+  const remote=/^(jira_|approved_decision)/.test(sourceType);
   const [referenceMode, setReferenceMode] = useState<"Live" | "Pinned">("Live");
   const [content, setContent] = useState("# QA Gate\nRequire QA report link before release.");
   const [queryText, setQueryText] = useState("");
@@ -92,7 +92,7 @@ export function ConnectedKnowledgeMemory({
               <option value="jira_issue">Jira issue</option>
               <option value="jira_comment">Jira comment</option>
               <option value="jira_changelog">Jira history</option>
-              <option value="confluence">Confluence page</option>
+              <option value="confluence" disabled>Confluence page (requires page read access)</option>
               <option value="approved_decision">Approved decision</option>
               <option value="pdf">PDF sections</option>
               <option value="docx">DOCX sections</option>
@@ -114,7 +114,7 @@ export function ConnectedKnowledgeMemory({
           </div>
           {remote ? <label>Source reference
             <input value={reference} required onChange={e=>setReference(e.currentTarget.value)}
-              placeholder={sourceType==="jira_issue"?"PAY-1":sourceType.startsWith("jira_")?"PAY-1:12345":"Page or decision ID"}/>
+              placeholder={sourceType==="jira_issue"?"PAY-1":sourceType.startsWith("jira_")?"PAY-1:12345":"Decision ID"}/>
           </label>:<>
             <label htmlFor="km-content">Source content</label>
             {["pdf","docx","excel"].includes(sourceType) && <small>Paste extracted JSON sections, for example {JSON.stringify([{

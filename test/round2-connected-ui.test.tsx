@@ -110,6 +110,7 @@ describe("Round 2 connected Track C UI views (live controls replacing previews)"
         initialMemories={[]}
       />
     );
+    expect(kmHtml).toMatch(/<option[^>]*value="confluence"[^>]*disabled[^>]*>Confluence page/);
     expect(kmHtml).toContain("Connect source");
     expect(kmHtml).toContain("Propose Long-Term Memory (/remember)");
     expect(kmHtml).not.toContain("<fieldset disabled");

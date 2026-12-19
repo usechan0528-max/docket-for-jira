@@ -3,9 +3,10 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { RevisionStore } from "../src/forge/storage";
 import { studioCall } from "../src/forge/studio-host";
 
+const confluence = vi.hoisted(() => vi.fn());
 const request = vi.hoisted(() => vi.fn());
 vi.mock("@forge/api", () => ({
-  default:{ asUser:()=>({requestJira:request}) },
+  default:{ asUser:()=>({requestJira:request,requestConfluence:confluence}) },
   route:(parts:TemplateStringsArray,...args:string[])=>String.raw(parts,...args)
 }));
 beforeEach(()=>{ request.mockReset(); });
@@ -212,4 +213,13 @@ test("channel recovery exposes only server advice without assignments or directo
     authoritativeAssignments:[{id:"private"}]})}};
   expect(await liveOperation(host as never,{} as never,{} as never,"studio.channels.status",{},async()=>true))
     .toEqual(safe);
+});
+
+test("the Jira-only installation rejects Confluence before any remote read",async()=>{
+  const {revisions}=setup();
+  const result=await studioCall(revisions,ctx,"personal",{name:"knowledge.connect",
+    payload:{requestId:"page",sourceType:"confluence",reference:"123",referenceMode:"Live"}});
+  expect(result.ok).toBe(false);
+  expect(confluence).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
 });

@@ -1,7 +1,7 @@
 import {createHash} from "node:crypto";
 import api,{route} from "@forge/api";
 import {z} from "zod";
-import {parseConfluenceStorage,type KnowledgeSectionInput} from "../domain/knowledge";
+import type {KnowledgeSectionInput} from "../domain/knowledge";
 import {liveApprovals} from "./action-policy";
 import {approvalsHost} from "./hosts/approvals";
 import type {Caller} from "./hosts/common";
@@ -30,13 +30,9 @@ export function sourceReader(revisions:RevisionStore,caller:Caller):ReadReferenc
       sections=[{text:approval.reason,locator:{section:ref}}];
       version=String(approval.version);
     }else if(type==="confluence"){
-      if(!/^\d+$/.test(ref)) return null;
-      const response=await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${ref}?body-format=storage`);
-      if(!response.ok) return null;
-      const page=z.object({body:z.object({storage:z.object({value:z.string()})}),
-        version:z.object({number:z.number()})}).parse(await response.json());
-      sections=parseConfluenceStorage(page.body.storage.value);
-      version=String(page.version.number);
+      // This Jira-only manifest grants no Confluence read scope. Do not issue a
+      // request or fall back to an unverified page supplied by the client.
+      return null;
     }else{
       const match=/^([A-Z][A-Z0-9_]*-\d+)(?::(\d+))?$/.exec(ref);
       if(!match?.[1]) return null;
