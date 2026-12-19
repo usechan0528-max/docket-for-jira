@@ -1,0 +1,427 @@
+{
+  "rehearsal": [
+    {
+      "step": "REL-101 Baseline Completion Check",
+      "observed": "2/3 fulfilled · 1 waiting; Jira Done; CMT-101-5 absent",
+      "pass": true
+    },
+    {
+      "step": "Waiting On (Baseline)",
+      "observed": "REQ-101-APP listed under Waiting On for Priya Nair",
+      "pass": true
+    },
+    {
+      "step": "Transition A (Explicit Approval CMT-101-6)",
+      "observed": "REL-101 transitioned to 3/3 fulfilled",
+      "pass": true
+    },
+    {
+      "step": "Transition B (Withdrawal CMT-101-7)",
+      "observed": "REL-101 transitioned to 2/3 fulfilled · 1 needs review",
+      "pass": true
+    },
+    {
+      "step": "Agent Activity Audit Trail",
+      "observed": "Top entry shows withdrawal superseding prior approval (v1)",
+      "pass": true
+    }
+  ],
+  "screenshots": [
+    {
+      "filename": "01-completion-check-rel-101.png",
+      "screenName": "Completion Check (Narrow Jira Panel)",
+      "viewport": "420x850",
+      "theme": "light",
+      "fixtureNote": "demo-data/issues.json (REL-101)",
+      "overflowPx": 0
+    },
+    {
+      "filename": "03-evidence-detail-rel-101.png",
+      "screenName": "Evidence Detail (REL-101 Expanded Quotes)",
+      "viewport": "1200x850",
+      "theme": "light",
+      "fixtureNote": "demo-data/issues.json (REL-101)",
+      "overflowPx": 0
+    },
+    {
+      "filename": "02-waiting-on-rel.png",
+      "screenName": "Waiting On (Project REL)",
+      "viewport": "1200x850",
+      "theme": "light",
+      "fixtureNote": "demo-data/issues.json (REL-101)",
+      "overflowPx": 0
+    },
+    {
+      "filename": "04-agent-activity-rel-101.png",
+      "screenName": "Agent Activity (Approval & Withdrawal History)",
+      "viewport": "1200x850",
+      "theme": "light",
+      "fixtureNote": "demo-data/issues.json (REL-101)",
+      "overflowPx": 0
+    },
+    {
+      "filename": "05-workspace-overview.png",
+      "screenName": "Workspace Overview (My Workspace)",
+      "viewport": "1200x850",
+      "theme": "light",
+      "fixtureNote": "demo-data/issues.json (REL-101)",
+      "overflowPx": 0
+    },
+    {
+      "filename": "06-messenger.png",
+      "screenName": "Messenger (Personal Scope)",
+      "viewport": "1200x850",
+      "theme": "light",
+      "fixtureNote": "demo-data/issues.json (REL-101)",
+      "overflowPx": 0
+    },
+    {
+      "filename": "07-agent-studio.png",
+      "screenName": "Agent Studio (Atlas Release Team)",
+      "viewport": "1200x850",
+      "theme": "light",
+      "fixtureNote": "demo-data/issues.json (REL-101)",
+      "overflowPx": 0
+    },
+    {
+      "filename": "08-my-tasks.png",
+      "screenName": "My Tasks (Long Bilingual AI-Blocked Task)",
+      "viewport": "1200x850",
+      "theme": "light",
+      "fixtureNote": "demo-data/issues.json (REL-101)",
+      "overflowPx": 0
+    },
+    {
+      "filename": "09-approval-inbox.png",
+      "screenName": "Approval Inbox (REL-101 Follow-up Draft)",
+      "viewport": "1200x850",
+      "theme": "light",
+      "fixtureNote": "demo-data/issues.json (REL-101)",
+      "overflowPx": 0
+    },
+    {
+      "filename": "10-safety-center.png",
+      "screenName": "Safety Center (Usage, Budget & Guardian Gate)",
+      "viewport": "1200x850",
+      "theme": "light",
+      "fixtureNote": "demo-data/issues.json (REL-101)",
+      "overflowPx": 0
+    }
+  ],
+  "uiChecks": [
+    {
+      "screen": "Completion Check (docket-issue)",
+      "viewport": "320x850",
+      "theme": "light",
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "overflowPx": 0,
+      "focusableCount": 1,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Completion Check (docket-issue)",
+      "viewport": "480x850",
+      "theme": "light",
+      "scrollWidth": 480,
+      "innerWidth": 480,
+      "overflowPx": 0,
+      "focusableCount": 1,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Completion Check (docket-issue)",
+      "viewport": "768x850",
+      "theme": "light",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "overflowPx": 0,
+      "focusableCount": 1,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Completion Check (docket-issue)",
+      "viewport": "960x850",
+      "theme": "light",
+      "scrollWidth": 960,
+      "innerWidth": 960,
+      "overflowPx": 0,
+      "focusableCount": 1,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Completion Check (docket-issue)",
+      "viewport": "1200x850",
+      "theme": "light",
+      "scrollWidth": 1200,
+      "innerWidth": 1200,
+      "overflowPx": 0,
+      "focusableCount": 1,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Completion Check (docket-issue)",
+      "viewport": "320x850",
+      "theme": "dark",
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "overflowPx": 0,
+      "focusableCount": 1,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Completion Check (docket-issue)",
+      "viewport": "480x850",
+      "theme": "dark",
+      "scrollWidth": 480,
+      "innerWidth": 480,
+      "overflowPx": 0,
+      "focusableCount": 1,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Completion Check (docket-issue)",
+      "viewport": "768x850",
+      "theme": "dark",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "overflowPx": 0,
+      "focusableCount": 1,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Completion Check (docket-issue)",
+      "viewport": "960x850",
+      "theme": "dark",
+      "scrollWidth": 960,
+      "innerWidth": 960,
+      "overflowPx": 0,
+      "focusableCount": 1,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Completion Check (docket-issue)",
+      "viewport": "1200x850",
+      "theme": "dark",
+      "scrollWidth": 1200,
+      "innerWidth": 1200,
+      "overflowPx": 0,
+      "focusableCount": 1,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Waiting On (docket-project)",
+      "viewport": "320x850",
+      "theme": "light",
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "overflowPx": 0,
+      "focusableCount": 10,
+      "ariaLandmarks": 0
+    },
+    {
+      "screen": "Waiting On (docket-project)",
+      "viewport": "480x850",
+      "theme": "light",
+      "scrollWidth": 480,
+      "innerWidth": 480,
+      "overflowPx": 0,
+      "focusableCount": 10,
+      "ariaLandmarks": 0
+    },
+    {
+      "screen": "Waiting On (docket-project)",
+      "viewport": "768x850",
+      "theme": "light",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "overflowPx": 0,
+      "focusableCount": 10,
+      "ariaLandmarks": 0
+    },
+    {
+      "screen": "Waiting On (docket-project)",
+      "viewport": "960x850",
+      "theme": "light",
+      "scrollWidth": 960,
+      "innerWidth": 960,
+      "overflowPx": 0,
+      "focusableCount": 10,
+      "ariaLandmarks": 0
+    },
+    {
+      "screen": "Waiting On (docket-project)",
+      "viewport": "1200x850",
+      "theme": "light",
+      "scrollWidth": 1200,
+      "innerWidth": 1200,
+      "overflowPx": 0,
+      "focusableCount": 10,
+      "ariaLandmarks": 0
+    },
+    {
+      "screen": "Permission Withdrawal (docket-project)",
+      "viewport": "1200x850",
+      "theme": "light",
+      "observedText": "Docket is unavailable. Check your access and try again. Try again",
+      "leakedRel101": false
+    },
+    {
+      "screen": "Workspace Overview (docket-global)",
+      "viewport": "320x850",
+      "theme": "light",
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "overflowPx": 0,
+      "focusableCount": 2,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Workspace Overview (docket-global)",
+      "viewport": "480x850",
+      "theme": "light",
+      "scrollWidth": 480,
+      "innerWidth": 480,
+      "overflowPx": 0,
+      "focusableCount": 2,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Workspace Overview (docket-global)",
+      "viewport": "768x850",
+      "theme": "light",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "overflowPx": 0,
+      "focusableCount": 2,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Workspace Overview (docket-global)",
+      "viewport": "960x850",
+      "theme": "light",
+      "scrollWidth": 960,
+      "innerWidth": 960,
+      "overflowPx": 0,
+      "focusableCount": 2,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Workspace Overview (docket-global)",
+      "viewport": "1200x850",
+      "theme": "light",
+      "scrollWidth": 1200,
+      "innerWidth": 1200,
+      "overflowPx": 0,
+      "focusableCount": 2,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "My Tasks (Long Bilingual Input)",
+      "viewport": "320x850",
+      "theme": "light",
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "overflowPx": 0,
+      "focusableCount": 60,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "My Tasks (Long Bilingual Input)",
+      "viewport": "480x850",
+      "theme": "light",
+      "scrollWidth": 480,
+      "innerWidth": 480,
+      "overflowPx": 0,
+      "focusableCount": 60,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "My Tasks (Long Bilingual Input)",
+      "viewport": "768x850",
+      "theme": "light",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "overflowPx": 0,
+      "focusableCount": 60,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "My Tasks (Long Bilingual Input)",
+      "viewport": "960x850",
+      "theme": "light",
+      "scrollWidth": 960,
+      "innerWidth": 960,
+      "overflowPx": 0,
+      "focusableCount": 60,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "My Tasks (Long Bilingual Input)",
+      "viewport": "1200x850",
+      "theme": "light",
+      "scrollWidth": 1200,
+      "innerWidth": 1200,
+      "overflowPx": 0,
+      "focusableCount": 60,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Safety Center (docket-global)",
+      "viewport": "320x850",
+      "theme": "light",
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "overflowPx": 0,
+      "focusableCount": 5,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Safety Center (docket-global)",
+      "viewport": "480x850",
+      "theme": "light",
+      "scrollWidth": 480,
+      "innerWidth": 480,
+      "overflowPx": 0,
+      "focusableCount": 5,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Safety Center (docket-global)",
+      "viewport": "768x850",
+      "theme": "light",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "overflowPx": 0,
+      "focusableCount": 5,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Safety Center (docket-global)",
+      "viewport": "960x850",
+      "theme": "light",
+      "scrollWidth": 960,
+      "innerWidth": 960,
+      "overflowPx": 0,
+      "focusableCount": 5,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Safety Center (docket-global)",
+      "viewport": "1200x850",
+      "theme": "light",
+      "scrollWidth": 1200,
+      "innerWidth": 1200,
+      "overflowPx": 0,
+      "focusableCount": 5,
+      "ariaLandmarks": 1
+    },
+    {
+      "screen": "Keyboard Navigation (Safety Center)",
+      "viewport": "1200x850",
+      "theme": "light",
+      "firstTabFocusTag": "BUTTON",
+      "pageErrors": 0
+    }
+  ]
+}
