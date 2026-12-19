@@ -1,6 +1,8 @@
 import type { StoredDefinition, LeaderMode, LeaderPermissionPreset, AutonomyLevel } from "../../src/domain/library/types";
 import type { TeamDeployment } from "../../src/domain/deployments/types";
 import type { DefinitionVersionView } from "../../src/forge/studio-definition-journeys";
+import type { ReportDecision, ReportingSettings } from "../../src/domain/reports";
+import type { ReportingSettingsView } from "../../src/forge/studio-reporting";
 import type { PlaygroundPreviewResult } from "../../src/domain/playground/types";
 import type {
   StoredSkillDefinition, SkillExecutionResult, SkillValidationResult, SkillMountView, SkillShareRecord,
@@ -42,6 +44,12 @@ export interface TrackCBridgeClient {
   setTeamMembers?(scope: "personal" | "shared", definitionId: string, expectedVersion: number,
     change: { readonly add?: readonly string[]; readonly remove?: readonly string[] }): Promise<StoredDefinition>;
   removeDefinition?(scope: "personal" | "shared", definitionId: string, expectedVersion: number): Promise<null>;
+  // Reporting settings (P08), personal workspace only
+  getReportingSettings?(): Promise<ReportingSettingsView>;
+  saveReportingSettings?(expectedVersion: number, settings: ReportingSettings): Promise<ReportingSettingsView>;
+  snoozeReports?(expectedVersion: number, minutes: number, incidentId?: string): Promise<ReportingSettingsView>;
+  previewReport?(sample: { eventType: string; severity: string; issueKey?: string; leaderAvailable: boolean; hasChannel: boolean;
+    localMinute: number }): Promise<ReportDecision>;
   /** Replaces a team's single-level groups. Each group lists the members it holds. */
   setTeamGroups?(scope: "personal" | "shared", definitionId: string, expectedVersion: number,
     groups: readonly { readonly name: string; readonly roleDescription?: string; readonly members: readonly string[] }[]): Promise<StoredDefinition>;

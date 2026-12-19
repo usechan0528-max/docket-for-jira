@@ -9,6 +9,7 @@ import type { LibraryScope } from "../domain/library";
 import type { MemoryAgent } from "../domain/memory/types";
 import type { StudioDeploymentActor } from "./studio-deployments";
 import type { TrackCPersistentHost } from "./track-c-host";
+import type { StudioReportingStore } from "./studio-reporting";
 
 const id=z.string().trim().min(1).max(255);
 const project=z.string().regex(/^[1-9]\d{0,254}$/);
@@ -29,6 +30,8 @@ async function memoryAgents(host:TrackCPersistentHost,scope:LibraryScope):Promis
 export interface LivePorts {
   /** Approvals still waiting on this team. A leader change marks them for revalidation; it never inherits them. */
   readonly pendingApprovals?:(deploymentId:string)=>Promise<readonly string[]>;
+  /** The caller's saved reporting settings (P08). Without it the reports.* operations are unavailable. */
+  readonly reporting?:StudioReportingStore;
 }
 
 export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope,actor:StudioDeploymentActor,
@@ -233,6 +236,22 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
       if(name==="memory.delete") await km.deleteMemory(scope,memoryId);
       else await km.disableMemory(scope,memoryId);
       return null;
+    }
+    case "reports.settings.get":
+    case "reports.settings.save":
+    case "reports.settings.preview":
+    case "reports.snooze": {
+      const reporting=ports.reporting ?? deny();
+      if(actor.accountId!==scope.ownerAccountId) deny();
+      if(name==="reports.settings.get") { empty.parse(fields); return reporting.get(scope); }
+      if(name==="reports.settings.preview") return reporting.preview(scope,fields);
+      if(name==="reports.snooze") {
+        const a=z.strictObject({expectedVersion:z.number().int().nonnegative(),minutes:z.number().int().min(0).max(10080),
+          incidentId:id.optional()}).parse(fields);
+        return reporting.snooze(scope,a.expectedVersion,a.minutes,a.incidentId);
+      }
+      const a=z.strictObject({expectedVersion:z.number().int().nonnegative(),settings:z.unknown()}).parse(fields);
+      return reporting.save(scope,a.expectedVersion,a.settings);
     }
     case "insights.get": empty.parse(fields); return host.getInsightsAndCoach(actor,scope);
     case "insights.consent": {
