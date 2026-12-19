@@ -291,18 +291,27 @@ export class ProjectRuntime {
 
   /** Processes queued issues in priority order. Manual mode runs only with manualRun. */
   async runPending(options: { manualRun?: boolean; max?: number } = {}): Promise<void> {
+    await this.runPendingBatch(options);
+  }
+
+  /** Count attempted analyses so the event worker can bound its retry pass. */
+  async runPendingBatch(options: { manualRun?: boolean; max?: number }): Promise<number> {
     await this.settle();
-    if (!this.enabled || this.paused) return;
-    if (this.mode === "manual" && !options.manualRun) return;
+    if (!this.enabled || this.paused) return 0;
+    if (this.mode === "manual" && !options.manualRun) return 0;
     const eligible = (issue: Tracked) =>
       issue.phase === "pending" || issue.phase === "held" || (options.manualRun === true && issue.phase === "stale")
       || (issue.phase === "failed" && issue.failures < MAX_AUTOMATIC_RETRIES);
-    const queue = this.ordered().filter(eligible).slice(0, options.max);
+    const limit = Math.max(0, options.max ?? Infinity);
+    const queue = this.ordered().filter(eligible).slice(0, limit);
+    let attempts = 0;
     for (const issue of queue) {
-      if (!this.enabled || this.paused) return;
+      if (!this.enabled || this.paused) break;
       if (issue.phase === "held" && !this.budgetAvailable()) continue;
+      attempts++;
       await this.analyze(issue.issueId);
     }
+    return attempts;
   }
 
   /** Analyze now: one issue first. Respects pause, disable, exclusion and limits. */

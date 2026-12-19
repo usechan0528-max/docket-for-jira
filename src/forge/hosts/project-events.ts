@@ -149,12 +149,15 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
 
   await runtime.settle();
   if (reconcile) await runtime.reconcile({ maxPages: deps.limits?.maxPages ?? 20 });
-  await runtime.runPending({ max: deps.limits?.maxAnalyses ?? 50 });
+  const max = deps.limits?.maxAnalyses ?? 50;
+  const attempts = await runtime.runPendingBatch({ max });
   // A commit that lost a storage race to a concurrent invocation is re-queued; retry it once here.
   // Not after a stop fence: pause, disable or a new policy since the start means no more work here.
-  if (runtime.pendingIssueIds().length > 0) {
+  if (attempts < max && runtime.pendingIssueIds().length > 0) {
     const now = (await records.settings(deps.clock, deps.defaultPolicy)).value;
-    if (now.enabled && !now.paused && now.generation === settings.value.generation) await runtime.runPending({ max: RETRY_PASS });
+    if (now.enabled && !now.paused && now.generation === settings.value.generation) {
+      await runtime.runPending({ max: Math.min(RETRY_PASS, max - attempts) });
+    }
   }
 
   const next = runtime.exportRecord();
