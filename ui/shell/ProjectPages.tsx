@@ -1,3 +1,4 @@
+import { boundedRead, RevokeAccess, useVisibleRead, REVALIDATE_MS } from "./access";
 import { BusySpinner, LoadingSkeleton, type ProjectLayout } from "../components/Skeleton";
 import { hostResult } from "./hostResult";
 import React,{useCallback,useEffect,useRef,useState} from "react";
@@ -42,7 +43,7 @@ export async function hostCall(route:string,payload:Record<string,unknown>) {
 }
 
 /** Open views re-check access on focus and on this interval, so revoked content does not linger. */
-export const REVALIDATE_MS=60_000;
+export { REVALIDATE_MS };
 const UNAVAILABLE="No current result is available. Check configuration and access.";
 
 function useProject<T>(schema:z.ZodType<T>,action:string,layout:ProjectLayout,key?:string,tab?:string,zone="local",extra?:Record<string,unknown>) {
@@ -53,6 +54,7 @@ function useProject<T>(schema:z.ZodType<T>,action:string,layout:ProjectLayout,ke
   const analyzing = phase === "analysis";
   const [notice,setNotice]=useState("");
   const ticket=useRef(0);
+  const revoke=React.useContext(RevokeAccess);
   const idle=useRef(false);
   idle.current=phase==="idle";
   const query=useCallback(()=>({action,...(key?{issueKey:key}:{}),...(extra ?? {}),
@@ -68,35 +70,30 @@ function useProject<T>(schema:z.ZodType<T>,action:string,layout:ProjectLayout,ke
         if(current!==ticket.current) return;
         setPhase("loading");
       }
-      const result=schema.parse(await hostCall("project.call",query()));
+      const result=schema.parse(await boundedRead(hostCall("project.call",query())));
       if(ticket.current===current) {
         setData(result);
         if(mutation?.action==="background.set") setNotice(mutation.enabled?"Background access granted.":"Background access withdrawn.");
       }
     } catch(e) {
+      if(current===ticket.current && key && !mutation) return revoke();
       if(current===ticket.current) setError(e instanceof Error && Object.hasOwn(messages,e.message)?
         messages[e.message]!:UNAVAILABLE);
     } finally {if(current===ticket.current) setPhase("idle");}
-  },[schema,query]);
+  },[schema,query,revoke,key]);
   useEffect(()=>{void run();return ()=>{ticket.current++;};},[run]);
   // Quiet re-check: replace the content on success, remove it as soon as the host refuses.
   const revalidate=useCallback(async ()=>{
     if(!idle.current) return;
-    const current=ticket.current;
+    const current=++ticket.current;
     try {
-      const result=schema.parse(await hostCall("project.call",query()));
+      const result=schema.parse(await boundedRead(hostCall("project.call",query())));
       if(current===ticket.current && idle.current) setData(result);
     } catch {
-      if(current===ticket.current && idle.current) {setData(undefined);setNotice("");setError(UNAVAILABLE);}
+      if(current===ticket.current && idle.current) {if(key) return revoke();setData(undefined);setNotice("");setError(UNAVAILABLE);}
     }
-  },[schema,query]);
-  useEffect(()=>{
-    const check=()=>{if(document.visibilityState==="visible") void revalidate();};
-    const timer=setInterval(check,REVALIDATE_MS);
-    document.addEventListener("visibilitychange",check);
-    window.addEventListener("focus",check);
-    return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",check);window.removeEventListener("focus",check);};
-  },[revalidate]);
+  },[schema,query,revoke,key]);
+  useVisibleRead(revalidate);
   return {data,busy,run,analyzing,feedback:<>{busy && (analyzing
     ? <p role="status">Requesting issue analysis…</p>
     : <LoadingSkeleton layout={layout}>{key?"Checking issue access…":"Checking access…"}</LoadingSkeleton>)}
@@ -475,24 +472,19 @@ export function WaitingOnDetail({requestId,call=hostCall,onClose,overviewProject
     if(!quiet) {setBusy(true);setValue(undefined);setError("");}
     try {
       const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
-      const next=detail.parse(await call(overviewProject?"workspace.call":"project.call",{
+      const next=detail.parse(await boundedRead(call(overviewProject?"workspace.call":"project.call",{
         action:"waitingOn.detail",requestId,...(overviewProject?{detailProjectId:overviewProject}:{}),...(zone?{timeZone:zone}:{})
-      }));
+      })));
       if(next.request.id!==requestId) throw Error("NOT_AVAILABLE");
       if(current===ticket.current) setValue(next);
     } catch {
-      if(current===ticket.current) {setValue(undefined);setPending(undefined);setNotice("");
+      if(current===ticket.current) {setValue(undefined);setPending(undefined);setReason("");setNotice("");
         setError("This request is unavailable. It may have changed, or you may no longer have access.");}
     } finally {if(current===ticket.current) setBusy(false);}
   },[call,requestId,overviewProject]);
   useEffect(()=>{void load();return ()=>{ticket.current++;};},[load]);
-  useEffect(()=>{
-    const check=()=>{if(document.visibilityState==="visible") void load(true);};
-    const timer=setInterval(check,REVALIDATE_MS);
-    document.addEventListener("visibilitychange",check);
-    window.addEventListener("focus",check);
-    return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",check);window.removeEventListener("focus",check);};
-  },[load]);
+  const verifyDetail=useCallback(()=>load(true),[load]);
+  useVisibleRead(verifyDetail);
   async function confirm() {
     if(!value || !pending || busy) return;
     const action=pending;
@@ -588,6 +580,8 @@ export function Activity() {
   const [more,setMore]=useState<{rows:ActivityRowData[];next:string|null}>();
   const [now,setNow]=useState<Record<string,z.infer<typeof compared>["current"]|"unavailable">>({});
   const [loading,setLoading]=useState(false);
+  const latest=useRef(data);
+  latest.current=data;
   useEffect(()=>{setMore(undefined);setNow({});},[data]);
   const rows=[...(data?.items ?? []),...(more?.rows ?? [])];
   const next=more?more.next:data?.nextCursor ?? null;
@@ -596,6 +590,7 @@ export function Activity() {
     setLoading(true);
     try {
       const page=activity.parse(await hostCall("project.call",{action:"activity",...(filters ?? {}),cursor:next}));
+      if(!data || latest.current!==data) return;
       setMore({rows:[...(more?.rows ?? []),...page.items],next:page.nextCursor ?? null});
     } catch {void run();}
     finally {setLoading(false);}
@@ -603,6 +598,7 @@ export function Activity() {
   async function compare(rowId:string) {
     try {
       const result=compared.parse(await hostCall("project.call",{action:"activity.detail",rowId}));
+      if(!data || latest.current!==data) return;
       setNow(state=>({...state,[rowId]:result.current}));
     } catch {setNow(state=>({...state,[rowId]:"unavailable"}));}
   }

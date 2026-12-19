@@ -1,3 +1,4 @@
+import { boundedRead, RevokeAccess, useVisibleRead } from "./access";
 import { LoadingSkeleton } from "../components/Skeleton";
 import { hostResult } from "./hostResult";
 import { WorkView,workSnapshot,type TaskLayout,type OrderChange } from "./WorkView";
@@ -113,6 +114,7 @@ function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
   const [error,setError]=useState("");
   const serial=useRef(0);
   const writing=useRef(false);
+  const revoke=React.useContext(RevokeAccess);
   const refresh=useCallback(async (mutation?:Mutation|(()=>Promise<void>),afterSave?:()=>void)=>{
     if(writing.current) return;
     const id=++serial.current;
@@ -128,10 +130,11 @@ function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
           return;
         }
       }
-      const value=await load();
+      const value=await (label==="approvals"?boundedRead(load()):load());
       if(id===serial.current) setData(value);
     } catch(e) {
       if(id!==serial.current) return;
+      if(label==="approvals" && !mutation) return revoke();
       const code=e instanceof Error?e.message:"";
       setError(!mutation ? "Access could not be verified. Refresh to try again."
         : label==="approvals" ? "Decision unavailable. Refresh to verify the latest request before trying again."
@@ -139,8 +142,20 @@ function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
         : code==="INVALID_INPUT" ? "Check the task details and try again after refreshing."
         : "The change could not be confirmed. Refresh before trying again.");
     } finally { writing.current=false; }
-  },[load]);
+  },[load,label,revoke]);
   useEffect(()=>{ void refresh(); return ()=>{ serial.current++; }; },[refresh]);
+  const verify=useCallback(async ()=>{
+    if(!data || writing.current) return;
+    const id=++serial.current;
+    try {
+      const value=await boundedRead(load());
+      if(id!==serial.current) return;
+      if(JSON.stringify(value)!==JSON.stringify(data)) revoke();
+    } catch {
+      if(id===serial.current) revoke();
+    }
+  },[load,data,revoke]);
+  useVisibleRead(verify,label==="approvals" && !!data);
   return {data,refresh,notice:error ? <p role="alert">{error}</p> :
     !data ? <LoadingSkeleton layout={label}>Loading {label}…</LoadingSkeleton> : null};
 }
