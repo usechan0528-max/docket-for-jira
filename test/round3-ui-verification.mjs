@@ -6,6 +6,8 @@ import { buildOverview, DEFAULT_PERSONAL_WIDGET_ORDER } from "../dist/domain/ove
 import { computeInsights } from "../dist/domain/insights/index.js";
 import { planCoaching } from "../dist/domain/coach/index.js";
 import { StudioResolverService } from "../dist/forge/studio-resolvers.js";
+import { setup, fakeJira, minaCtx, mutation, ok } from "./fixtures/workspace-scenario.mjs";
+import { JIRA_ITEMS } from "./fixtures/my-work-scenario.mjs";
 
 const LONG_BILINGUAL_QUOTE =
   "결제 배포(PAY-42) 전 QA 회귀 검증 및 롤백 시나리오 확인 완료했습니다 — Verified checkout billing idempotency, webhook retry backoff, and database rollback safety across staging clusters before Friday 09:00 KST cutoff.";
@@ -161,6 +163,18 @@ try {
     );
   });
 
+  let canReadTask = true;
+  const {ws} = setup({jira:fakeJira(JIRA_ITEMS.slice(0,1),()=>canReadTask)});
+  ok(await ws.createTask(minaCtx,mutation({title:"Prepare handoff",dueDate:"2026-12-18",estimateMinutes:45})));
+  await page.exposeFunction("workspaceCall",async payload=>{
+    const request={...payload,requestId:"browser"};
+    if(payload.action==="myTasks") return ws.listMyTasks(minaCtx,request);
+    if(payload.action==="list") return ws.listTasks(minaCtx,request);
+    if(payload.action==="savePreferences") return ws.savePreferences(minaCtx,request);
+    if(payload.action==="applyMyDay") return ws.applyMyDay(minaCtx,request);
+    if(payload.action==="saveSmartList") return ws.saveSmartList(minaCtx,request);
+    return {ok:true,data:{items:[]}};
+  });
   await page.addInitScript(() => {
     window.__bridge = {
       callBridge: async (name, args) => {
@@ -177,7 +191,7 @@ try {
           return { ok: true, data: [] };
         }
         if (name === "invoke" && args.functionKey === "workspace.call") {
-          return { ok: true, data: { items: [] } };
+          return window.workspaceCall(args.payload);
         }
         if (name === "invoke" && args.functionKey === "approval.call") {
           return { ok: true, data: { items: [], total: 0 } };
@@ -239,6 +253,42 @@ try {
   await page.getByRole("heading", { name: "My Workspace" }).waitFor();
   await checkViewports("jira:globalPage");
   await checkLightAndDark("jira:globalPage");
+
+  await page.getByRole("button",{name:"My Tasks",exact:true}).click();
+  const tasks=page.locator(".work-view");
+  for(const view of ["List","Board","Calendar","Timeline"]){
+    const choice=tasks.getByRole("button",{name:view,exact:true});
+    if(view!=="List") await choice.click();
+    await tasks.locator('button[aria-pressed="true"]').filter({hasText:view}).waitFor();
+    await tasks.getByText("2 of 2").waitFor();
+    await tasks.locator("article").filter({hasText:"PAY-142"}).waitFor();
+    await tasks.getByRole("button",{name:"Mark done"}).waitFor();
+    await checkViewports("My Tasks "+view);
+  }
+  await tasks.getByText("Plan My Day").click();
+  await checkViewports("My Day");
+  await tasks.getByRole("checkbox",{name:/PAY-142/}).uncheck();
+  await tasks.getByRole("button",{name:"Save My Day (1)"}).click();
+  await tasks.locator("article").getByText("My Day",{exact:true}).waitFor();
+  await page.getByText("Create Smart List",{exact:true}).click();
+  await checkViewports("Smart List");
+  await page.getByLabel("List name").fill("Assigned today");
+  await page.getByLabel("Work source").selectOption("jira");
+  await page.getByLabel("Due window").selectOption("today");
+  await page.getByRole("button",{name:"Save Smart List"}).click();
+  await page.getByLabel("Saved list").selectOption({label:"Assigned today"});
+  await tasks.getByText("1 of 1").waitFor();
+  assert.equal((await tasks.textContent()).includes("Prepare handoff"),false);
+  assert.equal(await tasks.getByText("Plan My Day").count(),0);
+  await page.getByLabel("Saved list").selectOption("");
+  await tasks.getByText("2 of 2").waitFor();
+  canReadTask=false;
+  await button("Refresh tasks").click();
+  await tasks.getByText("1 of 1").waitFor();
+  assert.equal((await tasks.textContent()).includes("PAY-142"),false);
+  assert.equal(await tasks.getByRole("button",{name:"Timeline"}).getAttribute("aria-pressed"),"true");
+  await button("Back to workspace").click();
+  await page.getByRole("heading", { name: "My Workspace" }).waitFor();
 
   // Density Compact/Comfortable + Keyboard dialog Escape focus restoration
   const mainShell = page.getByRole("main");
@@ -336,6 +386,7 @@ try {
     themesVerified: ["light", "dark"],
     densitiesVerified: ["comfortable", "compact"],
     checksPassed: [
+      "my_tasks_four_views_my_day_smart_list_revocation",
       "keyboard_dialog_escape_focus_restore",
       "long_bilingual_korean_english_quote_no_overflow",
       "empty_states_studio_skills",

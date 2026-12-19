@@ -65,6 +65,7 @@ export interface MyTasksView extends TaskViewModel {
   assumedUtc: boolean;
   summary: MyTasksSummary;
   myDay: string[];
+  dayPreview: MyDayPreview;
   conflicts: Conflict[];
   candidates: CandidateView[];
   smartLists: SmartList[];
@@ -236,6 +237,34 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
     return fail("WRITE_UNKNOWN", requestId);
   }
 
+  function dayPreview(data: Awaited<ReturnType<typeof load>>): MyDayPreview {
+    const planned = data.prefs.myDay?.date === data.today ? data.prefs.myDay.itemIds : [];
+    const pool = data.items.filter(i => i.status !== "done" &&
+      (isDueToday(i, data.today) || isOverdue(i, data.today) || planned.includes(i.id)));
+    const rows = orderedRows(pool, {
+      today: data.today, sort: "recommended", projectImportance: data.prefs.projectImportance, capacityMinutes: data.prefs.capacityMinutes
+    });
+    const byId = new Map(pool.map(i => [i.id, i]));
+    const suggestions: MyDayPreview["suggestions"] = [];
+    const defer: string[] = [];
+    const missingEstimates: string[] = [];
+    let total = 0;
+    for (const row of rows) {
+      const estimate = byId.get(row.itemId)?.estimateMinutes ?? null;
+      if (estimate === null) missingEstimates.push(row.itemId);
+      if (estimate !== null && total + estimate > data.prefs.capacityMinutes && suggestions.length > 0) {
+        defer.push(row.itemId);
+        continue;
+      }
+      total += estimate ?? 0;
+      suggestions.push({ itemId: row.itemId, order: suggestions.length, estimateMinutes: estimate, score: row.priority.score });
+    }
+    return {
+      date: data.today, suggestions, defer, missingEstimates, totalMinutes: total, capacityMinutes: data.prefs.capacityMinutes,
+      conflicts: detectConflicts(pool, { from: data.today, to: data.today, capacityMinutes: data.prefs.capacityMinutes })
+    };
+  }
+
   const handlers = {
     /** tasks.list for My Tasks: List, Board, Calendar or Timeline with summary, conflicts and candidates. */
     async listMyTasks(ctx: CallerContext, payload: {
@@ -275,6 +304,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
         assumedUtc: data.zone.assumedUtc,
         summary: summarize(items, data.prefs, data.today),
         myDay: plan,
+        dayPreview: dayPreview({ ...data, items }),
         conflicts: detectConflicts(items, { from, to, capacityMinutes: data.prefs.capacityMinutes }),
         candidates: data.candidates.map(c => ({
           id: c.id, title: c.title, evidence: c.evidence, ...(c.suggestedDueDate ? { suggestedDueDate: c.suggestedDueDate } : {})
@@ -364,31 +394,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       const scope = personalScope(ctx);
       if (!scope) return fail("NOT_AVAILABLE", payload?.requestId);
       const data = await load(ctx, scope);
-      const planned = data.prefs.myDay?.date === data.today ? data.prefs.myDay.itemIds : [];
-      const pool = data.items.filter(i => i.status !== "done" &&
-        (isDueToday(i, data.today) || isOverdue(i, data.today) || planned.includes(i.id)));
-      const rows = orderedRows(pool, {
-        today: data.today, sort: "recommended", projectImportance: data.prefs.projectImportance, capacityMinutes: data.prefs.capacityMinutes
-      });
-      const byId = new Map(pool.map(i => [i.id, i]));
-      const suggestions: MyDayPreview["suggestions"] = [];
-      const defer: string[] = [];
-      const missingEstimates: string[] = [];
-      let total = 0;
-      for (const row of rows) {
-        const estimate = byId.get(row.itemId)?.estimateMinutes ?? null;
-        if (estimate === null) missingEstimates.push(row.itemId);
-        if (estimate !== null && total + estimate > data.prefs.capacityMinutes && suggestions.length > 0) {
-          defer.push(row.itemId);
-          continue;
-        }
-        total += estimate ?? 0;
-        suggestions.push({ itemId: row.itemId, order: suggestions.length, estimateMinutes: estimate, score: row.priority.score });
-      }
-      return success(payload.requestId, {
-        date: data.today, suggestions, defer, missingEstimates, totalMinutes: total, capacityMinutes: data.prefs.capacityMinutes,
-        conflicts: detectConflicts(pool, { from: data.today, to: data.today, capacityMinutes: data.prefs.capacityMinutes })
-      });
+      return success(payload.requestId, dayPreview(data));
     },
 
     /** Applies the owner's selection as today's My Day. Never changes Jira due dates or priorities. */
@@ -399,8 +405,9 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       const env = parseEnvelope(payload, false);
       if (typeof env === "string") return fail("INVALID_INPUT", requestId, env);
       const itemIds = idList(env.input.itemIds, 100);
-      if (!itemIds || Object.keys(env.input).some(k => k !== "itemIds")) return fail("INVALID_INPUT", env.requestId, "Invalid plan.");
+      if (!itemIds || Object.keys(env.input).some(k => k !== "itemIds" && k !== "date")) return fail("INVALID_INPUT", env.requestId, "Invalid plan.");
       const data = await load(ctx, scope);
+      if (env.input.date !== undefined && env.input.date !== data.today) return fail("VERSION_CONFLICT", env.requestId);
       const known = new Set(data.items.filter(i => i.status !== "done").map(i => i.id));
       if (itemIds.some(id => !known.has(id))) return fail("INVALID_INPUT", env.requestId, "Some items are no longer available.");
       return commitSettings(scope, env, "myDay.apply", prefs => ({ ...prefs, myDay: { date: data.today, itemIds } }));

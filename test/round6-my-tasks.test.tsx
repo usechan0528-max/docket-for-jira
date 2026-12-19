@@ -1,0 +1,55 @@
+import React from "react";
+import {renderToStaticMarkup} from "react-dom/server";
+import {expect,test,vi} from "vitest";
+import {loadPersonal,submitTask} from "../ui/shell/PersonalPages";
+import {WorkView,workSnapshot} from "../ui/shell/WorkView";
+
+const invoke=vi.hoisted(()=>vi.fn());
+vi.mock("@forge/bridge",()=>({invoke}));
+const row={itemId:"jira:42",kind:"jira",taskId:null,issueKey:"PAY-42",title:"Review <release>",
+  status:"in_progress",jiraStatus:{name:"In review"},dueDate:"2026-12-19",due:"today",
+  relations:[{type:"assigned"},{type:"promised"}],priority:{score:30,
+    factors:[{factor:"urgency",value:1,contribution:30},{factor:"promise",value:null,contribution:0}]}};
+const base={today:"2026-12-19",timeZone:"UTC",assumedUtc:true,versions:{settings:4},
+  dayPreview:{date:"2026-12-19",capacityMinutes:480,totalMinutes:60,
+    suggestions:[{itemId:"jira:42",estimateMinutes:60}],defer:[],conflicts:[]},
+  list:{rows:[row]},coverage:{jiraComplete:false},myDay:[],conflicts:[],total:1,smartLists:[]};
+const snapshots=[
+  {...base,view:"list"},
+  {...base,view:"board",board:{columns:[{id:"in_progress",itemIds:["jira:42"]}]}},
+  {...base,view:"calendar",calendar:{days:[{date:base.today,entries:[{itemId:"jira:42"}]},
+    {date:"2026-12-20",entries:[{itemId:"jira:42"}]}],outside:[],unscheduled:[]}},
+  {...base,view:"timeline",timeline:{bars:[{itemId:"jira:42",start:base.today,end:base.today}],unscheduled:[]}}
+];
+
+test.each(snapshots)("renders the authorized $view snapshot without counting occurrences twice",value=>{
+  const html=renderToStaticMarkup(<WorkView work={workSnapshot.parse(value)} filter="all"
+    onView={()=>{}} onPlan={()=>{}} personal={()=>null}/>);
+  expect(html).toContain("Plan My Day");
+  expect(html).toContain("60 min");
+  expect(html).toContain("PAY-42");
+  expect(html).toContain("Review &lt;release&gt;");
+  expect(html).toContain("1 of 1");
+  expect(html).toContain("UTC");
+  expect(html).toContain("Jira results may be incomplete");
+  expect(html).not.toContain("Mark done");
+});
+
+test("rejects duplicate work and missing projections",()=>{
+  expect(workSnapshot.safeParse({...base,view:"board"}).success).toBe(false);
+  expect(workSnapshot.safeParse({...base,view:"list",total:2,list:{rows:[row,row]}}).success).toBe(false);
+});
+
+test("reloads the saved server view and saves changes against the displayed settings version",async()=>{
+  invoke.mockImplementation(async (_,payload)=>({ok:true,data:payload.action==="myTasks"?snapshots[1]:{items:[]}}));
+  const data=await loadPersonal();
+  expect(data.work?.view).toBe("board");
+  expect(invoke).toHaveBeenCalledWith("workspace.call",{action:"myTasks",filters:{statuses:["todo","in_progress","done"]}});
+  await loadPersonal("sl-one");
+  expect(invoke).toHaveBeenCalledWith("workspace.call",{action:"myTasks",smartListId:"sl-one"});
+  await submitTask({action:"savePreferences",expectedVersion:4,input:{lastView:"timeline"}});
+  expect(invoke).toHaveBeenLastCalledWith("workspace.call",{action:"savePreferences",expectedVersion:4,
+    input:{lastView:"timeline"},idempotencyKey:expect.any(String)});
+  invoke.mockImplementation(async (_,payload)=>payload.action==="myTasks"?{ok:false,data:snapshots[1]}:{ok:true,data:{items:[]}});
+  expect((await loadPersonal()).work).toBeNull();
+});

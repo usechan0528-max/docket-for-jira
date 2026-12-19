@@ -57,7 +57,11 @@ test('the four views count the same work once', async () => {
   const { ws } = await scenario();
   const views = {};
   for (const name of ['list', 'board', 'calendar', 'timeline']) views[name] = await list(ws, { view: name });
-  for (const name of Object.keys(views)) assert.equal(views[name].total, 6, name);
+  for (const name of Object.keys(views)) {
+    assert.equal(views[name].total, 6, name);
+    assert.deepEqual(views[name].list.rows, views.list.list.rows, name);
+    assert.equal(JSON.stringify(views[name]).includes('my private sketch'), false);
+  }
   const board = views.board.board.columns;
   assert.deepEqual(board.map(c => [c.id, c.itemIds.length]), [['todo', 4], ['in_progress', 2], ['done', 0]]);
   const calendar = views.calendar.calendar;
@@ -121,13 +125,16 @@ test('Today follows the user time zone while My Day is the user plan for that da
   let view = await list(ws);
   assert.deepEqual(view.today, '2026-12-18');
   const preview = ok(await ws.previewMyDay(minaCtx, { requestId: 'p' }));
+  assert.deepEqual(view.dayPreview, preview);
+  const stale = await ws.applyMyDay(minaCtx, mutation({date:'2026-12-17',itemIds:[ids.demo]}, view.versions.settings));
+  assert.equal(stale.code, 'VERSION_CONFLICT');
   assert.deepEqual(preview.suggestions.map(s => s.itemId).sort(), ['jira:10142', ids.demo, ids.standup].sort());
   assert.equal(preview.suggestions[0].itemId, 'jira:10142');
   assert.ok(preview.conflicts.some(c => c.type === 'overlap'));
   assert.equal(view.summary.myDay, 0);
   const bad = await ws.applyMyDay(minaCtx, mutation({ itemIds: ['jira:99999'] }, view.versions.settings));
   assert.equal(bad.code, 'INVALID_INPUT');
-  ok(await ws.applyMyDay(minaCtx, mutation({ itemIds: ['jira:10142', ids.demo] }, view.versions.settings)));
+  ok(await ws.applyMyDay(minaCtx, mutation({ date:view.today,itemIds: ['jira:10142', ids.demo] }, view.versions.settings)));
   view = await list(ws);
   assert.equal(view.summary.myDay, 2);
   assert.deepEqual(view.myDay, ['jira:10142', ids.demo]);

@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { workSnapshot } from "../ui/shell/WorkView";
 import { expect, test } from "vitest";
 import type { Caller } from "../src/forge/hosts/common";
 import { workspaceHost, type WorkspaceHostDeps } from "../src/forge/hosts/workspace";
@@ -109,8 +110,11 @@ test("My Work merges readable Jira items with private tasks across views and rem
   expect(JSON.stringify(list)).not.toContain("SEC-9");
   expect(env.jiraCalls).toEqual([USER]);
 
-  for (const view of ["board", "calendar", "timeline"]) {
-    expect(await env.host({ action: "myTasks", view })).toMatchObject({ ok: true, data: { view, total: 2 } });
+  for (const view of ["list", "board", "calendar", "timeline"]) {
+    const result = await env.host({ action: "myTasks", view,filters:{statuses:["todo","in_progress","done"]} });
+    const work = workSnapshot.parse(data(result));
+    expect(work).toMatchObject({view,total:2,dayPreview:{date:"2026-12-18"}});
+    expect(JSON.stringify(work)).not.toContain("SEC-9");
   }
   data(await env.host({ action: "savePreferences", idempotencyKey: key(), input: { lastView: "board" } }));
   expect(await env.host({ action: "myTasks" })).toMatchObject({ ok: true, data: { view: "board" } });
@@ -118,5 +122,7 @@ test("My Work merges readable Jira items with private tasks across views and rem
   // Access lost between calls: the item and its count disappear on the next read.
   env.setReadable(() => false);
   expect(await env.host({ action: "myTasks", view: "list" })).toMatchObject({ ok: true, data: { total: 1, summary: { total: 1 } } });
+  expect(await env.host({action:"applyMyDay",expectedVersion:1,idempotencyKey:key(),
+    input:{date:"2026-12-18",itemIds:["jira:20001"]}})).toMatchObject({ok:false,code:"INVALID_INPUT"});
   expect(await env.host({ action: "myTasks", view: "agenda" })).toMatchObject({ ok: false, code: "INVALID_INPUT" });
 });

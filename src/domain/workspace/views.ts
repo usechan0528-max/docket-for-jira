@@ -166,7 +166,8 @@ export function buildTaskView(items: readonly WorkItem[], view: ViewName, option
   const itemIds = rows.map(r => r.itemId);
   const model: TaskViewModel = { view, total: new Set(itemIds).size, itemIds };
   const byId = new Map(items.map(i => [i.id, i]));
-  if (view === "list") model.list = { rows };
+  // Resolve every layout's IDs from this same permission-checked snapshot.
+  model.list = { rows };
   if (view === "board") {
     model.board = { columns: STATUSES.map(id => ({ id, itemIds: itemIds.filter(x => byId.get(x)?.status === id) })) };
   }
