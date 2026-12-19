@@ -57,7 +57,7 @@ async function runtimeFor(w: ReturnType<typeof world>, ids: { agentId: string; d
     model: "claude-approved", inputRate: 1, outputRate: 2, maxInputTokens, maxOutputTokens: 64,
     dailyCost: 500000, dailyCalls: 20, rootCost: 250000, rootCalls: 10, allowDraft: false }));
   sdk.list.mockResolvedValue({ models: [{ model: "claude-approved", status: "active" }] });
-  const port = studioAgentContextPort(w.revisions, async () => true, w.reader, () => w.state.now);
+  const port = studioAgentContextPort(w.revisions, async () => true, async () => w.reader, () => w.state.now);
   const runtime = (await createWorkflowRuntime({ agentContext: port })({ installationId: "inst", accountId: "mina" }, location, roomScope))!;
   const sourceId = "message:" + root;
   const job: Job = { callId: "c", kind: "model", rootTaskId: root, taskId: root, teamId: ids.deploymentId, target: ids.agentId,

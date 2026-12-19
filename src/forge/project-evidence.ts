@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import api, { route } from "@forge/api";
 import { z } from "zod";
 import { collectIssueFacts } from "./issue-facts.js";
@@ -107,10 +108,14 @@ export function projectEvidence(
       if (!facts) throw Error("SOURCE_INCOMPLETE");
       const {summary,creator,created}=first.data.fields;
       // Keep the summary distinct from the description. Only a title-only issue needs this fallback.
+      // Its revision is bound to the public title itself. Issue `updated` also moves for a restricted
+      // comment, which must neither hide a shared result nor cause another model call.
+      const titleRevision=()=>createHash("sha256")
+        .update(JSON.stringify(["title",projectId,issueId,creator.accountId,created,summary])).digest("hex");
       const sources=facts.complete && !facts.sources.some(s=>s.blocks.some(b=>b.kind==="text" && b.text.trim())) &&
         typeof summary==="string" && summary.trim() && typeof creator?.accountId==="string" && typeof created==="string"
         ? [...facts.sources,{id:"title",kind:"title" as const,issueId,authorId:creator.accountId,createdAt:created,
-            revision:updated,visibility:"public" as const,mentions:[],references:[],blocks:[{kind:"text" as const,text:summary}]}]
+            revision:titleRevision(),visibility:"public" as const,mentions:[],references:[],blocks:[{kind:"text" as const,text:summary}]}]
         : facts.sources;
       return { kind: "facts", labels, facts: { ...facts,sources, sourceVersion: Date.parse(updated) } };
     }

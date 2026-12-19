@@ -99,8 +99,11 @@ export interface ReportDeliveryPorts {
    * none can be named. Throw ACCESS_UNKNOWN when access cannot be checked right now: the report is held.
    */
   readonly recipients: (report: OutgoingReport) => Promise<ReportRecipients | null>;
-  /** Delivers one report. Must be idempotent on deliveryKey: a retry after a timeout reuses the key. */
-  readonly send: (report: SentReport) => Promise<void>;
+  /**
+   * Delivers one report. Must be idempotent on deliveryKey: a retry after a timeout reuses the key. `source` is
+   * the report as it was submitted, so the receiving side can keep what a later access check needs (its route).
+   */
+  readonly send: (report: SentReport, source: OutgoingReport) => Promise<void>;
   /** Writes the person's activity record for every decision except a replayed event. */
   readonly activity: (entry: DeliveryOutcome & { at: number }) => Promise<void>;
   /** The person's timezone offset at the evaluation instant. */
@@ -391,7 +394,7 @@ export class ReportDelivery {
         sending: { ...current.sending, attempted: true } } } }, result: undefined };
     });
     try {
-      await this.ports.send(sentFrom(decision));
+      await this.ports.send(sentFrom(decision), report);
     } catch {
       // Unknown whether it arrived. The retry reuses the key and is reconciled first.
       return commit(view("failed", decision, "send_failed"), r => ({ ...r,
