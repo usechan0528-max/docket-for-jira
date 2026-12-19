@@ -139,7 +139,7 @@ function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
   },[load]);
   useEffect(()=>{ void refresh(); return ()=>{ serial.current++; }; },[refresh]);
   return {data,refresh,notice:error ? <p role="alert">{error}</p> :
-    !data ? <LoadingSkeleton layout={label === "tasks" ? "tasks" : "list"}>Loading {label}…</LoadingSkeleton> : null};
+    !data ? <LoadingSkeleton layout={label}>Loading {label}…</LoadingSkeleton> : null};
 }
 
 const listStyle={display:"grid",gap:"var(--inset)",padding:0,listStyle:"none",margin:0} as const;

@@ -1,4 +1,4 @@
-import { BusySpinner, LoadingSkeleton } from "../components/Skeleton";
+import { BusySpinner, LoadingSkeleton, type ProjectLayout } from "../components/Skeleton";
 import { hostResult } from "./hostResult";
 import React,{useCallback,useEffect,useRef,useState} from "react";
 import {z} from "zod";
@@ -29,7 +29,7 @@ export async function hostCall(route:string,payload:Record<string,unknown>) {
   return result.data;
 }
 
-function useProject<T>(schema:z.ZodType<T>,action:string,key?:string,tab?:string) {
+function useProject<T>(schema:z.ZodType<T>,action:string,layout:ProjectLayout,key?:string,tab?:string) {
   const [data,setData]=useState<T>();
   const [error,setError]=useState("");
   const [phase,setPhase]=useState<"loading" | "analysis" | "idle">("loading");
@@ -59,7 +59,6 @@ function useProject<T>(schema:z.ZodType<T>,action:string,key?:string,tab?:string
     } finally {if(current===ticket.current) setPhase("idle");}
   },[schema,action,key,tab]);
   useEffect(()=>{void run();return ()=>{ticket.current++;};},[run]);
-  const layout = key || action === "settings.view" ? "panel" : "list";
   return {data,busy,run,analyzing,feedback:<>{busy && (analyzing
     ? <p role="status">Requesting issue analysis…</p>
     : <LoadingSkeleton layout={layout}>{key?"Checking issue access…":"Checking access…"}</LoadingSkeleton>)}
@@ -112,13 +111,14 @@ function TrialCheck(){
 }
 
 export function IssueResult({issueKey}:{issueKey:string}) {
-  const {data,busy,run,feedback,analyzing}=useProject(check,"completionCheck",issueKey);
+  const {data,busy,run,feedback,analyzing}=useProject(check,"completionCheck","issue",issueKey);
+  const rows = Object.values(data?.sections ?? {}).flat();
   return <>{feedback}
     {data && <div className="check-summary">
       {data.jiraStatus && <div><span>Jira status</span><strong>{data.jiraStatus.name}</strong></div>}
       <div><span>Docket assessment</span><strong>{data.label ?? data.phase ?? "No current assessment"}</strong></div>
     </div>}
-    {data?.sections && <Requests rows={Object.values(data.sections).flat()}/>}
+    {rows.length > 0 && <Requests rows={rows}/>}
     <button className="docket-primary" disabled={busy} onClick={()=>void run({action:"analysis.analyzeNow",issueKey})}>{analyzing && <BusySpinner />}Analyze now</button>
     {data?.trial && <TrialCheck key={issueKey}/>}
   </>;
@@ -175,8 +175,8 @@ function SolVerification({roles}:{roles:string[]}){
 }
 
 export function ProjectSettings() {
-  const {data,busy,run,feedback}=useProject(settings,"settings.view");
-  return <>{feedback}{data?.canEdit && <section>
+  const {data,busy,run,feedback}=useProject(settings,"settings.view","settings");
+  return <>{feedback}{data?.canEdit && <section className="docket-fade">
     <h3>Project analysis</h3>
     <p>{!data.enabled?"Off":data.paused?"Paused":"Enabled"} · {data.mode}</p>
     <div className="docket-tools">
@@ -196,38 +196,38 @@ export function ProjectSettings() {
     {data.policyVersion && <ProjectRules key={data.policyVersion} version={data.policyVersion} call={hostCall} refresh={()=>void run()}/>}
     {data.roles && data.enabled && !data.paused && data.mode==="automatic" && <SolVerification roles={data.roles}/>}
   </section>}
-    {!busy && <button onClick={()=>void run()}>Refresh settings</button>}</>;
+    {!busy && <button className="docket-fade" onClick={()=>void run()}>Refresh settings</button>}</>;
 }
 
 export function WaitingOn() {
   const [tab,select]=useState("others");
-  const {data,busy,run,feedback}=useProject(waiting,"waitingOn",undefined,tab);
+  const {data,busy,run,feedback}=useProject(waiting,"waitingOn","waitingOn",undefined,tab);
   return <><h2>Waiting On</h2><div className="docket-tools">
     {["others","me","team"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>select(t)}>{t==="others"?"Waiting on others":t==="me"?"Needs my reply":"Team requests"}</button>)}
     <button disabled={busy} onClick={()=>void run()}>Refresh requests</button></div>
-    {feedback}{data && (data.length?data.map(group=><section key={tab+group.accountId}>
+    {feedback}{data && <div className="docket-reveal">{data.length?data.map(group=><section key={tab+group.accountId}>
       {group.accountId && <h3>{tab==="me"?"Requested by":"Waiting on"} {group.accountId}</h3>}
       <Requests rows={group.requests} mine={tab==="others"}/>
-    </section>):<StatusNote title="No visible requests">Check another tab or refresh after analysis.</StatusNote>)}</>;
+    </section>):<StatusNote title="No visible requests">Check another tab or refresh after analysis.</StatusNote>}</div>}</>;
 }
 export function Activity() {
-  const {data,busy,run,feedback}=useProject(activity,"activity");
+  const {data,busy,run,feedback}=useProject(activity,"activity","activity");
   return <><h2>Agent Activity</h2>{feedback}
-    {data?.items.length===0 && <p>No visible activity.</p>}
-    <ul className="docket-list">{data?.items.map((event,i)=><li key={i}>
+    {data && <div className="docket-reveal">{data.items.length===0 && <p>No visible activity.</p>}
+    <ul className="docket-list">{data.items.map((event,i)=><li key={i}>
       <strong>{event.change.replaceAll("_"," ")}</strong> · {event.requestId}
       <p>{event.from.replaceAll("_"," ")} → {event.to.replaceAll("_"," ")}</p>
       <p><time dateTime={event.at}>{event.at}</time> · Rule {event.policyVersion}</p>
-    </li>)}</ul>
+    </li>)}</ul></div>}
     <button disabled={busy} onClick={()=>void run()}>Refresh activity</button></>;
 }
 
 const review=z.object({requests:z.array(request),reports:z.array(z.object({id:z.string(),at:z.string()}))});
 export function ReviewItems({reports}:{reports:boolean}) {
-  const {data,busy,run,feedback}=useProject(review,"needsReview");
+  const {data,busy,run,feedback}=useProject(review,"needsReview",reports?"reports":"risks");
   return <><h2>{reports?"Reports":"Risks"}</h2>{feedback}
-    {data && (reports ? <ul>{data.reports.map(r=><li key={r.id}>Open report · {r.at}</li>)}</ul> :
-      <Requests rows={data.requests}/>)}
-    {data && !(reports?data.reports:data.requests).length && <p>No visible items.</p>}
+    {data && <div className="docket-reveal">{reports ? <ul>{data.reports.map(r=><li key={r.id}>Open report · {r.at}</li>)}</ul> :
+      <Requests rows={data.requests}/>}
+    {!(reports?data.reports:data.requests).length && <p>No visible items.</p>}</div>}
     <button disabled={busy} onClick={()=>void run()}>Refresh</button></>;
 }

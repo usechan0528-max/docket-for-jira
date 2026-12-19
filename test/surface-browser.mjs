@@ -175,6 +175,12 @@ try {
   await button("Agent Activity").click();
   await page.getByText(/fulfilled → needs review/).waitFor();
   await page.getByText(/policy-2/).waitFor();
+  const activityResult = page.locator('[data-page="Agent Activity"] .docket-reveal');
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  assert.equal(await activityResult.evaluate(el=>getComputedStyle(el).animationDuration),"0.18s");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  assert.equal(await activityResult.evaluate(el=>getComputedStyle(el).animationName),"none");
+  await page.emulateMedia({reducedMotion:"no-preference"});
   await button("Back to project").click();
   await button("Private release team").click();
   await button("Create team").click();

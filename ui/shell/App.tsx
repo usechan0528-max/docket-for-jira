@@ -58,7 +58,7 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
   const [compact, setCompact] = useState(false);
   const density = compact ? "compact" : "comfortable";
   if (state.status === "loading") {
-    return <WorkspaceShell density={density}><LoadingSkeleton layout="panel">Checking access…</LoadingSkeleton></WorkspaceShell>;
+    return <WorkspaceShell density={density}><LoadingSkeleton layout="access">Checking access…</LoadingSkeleton></WorkspaceShell>;
   }
 
   if (state.status !== "ready" ||
@@ -82,7 +82,7 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
         </button>
         <span className="docket-scope">{personal ? "Personal" : "Project · "+projectKey}</span>
       </header>
-      <React.Suspense key={page} fallback={<LoadingSkeleton shared={!personal} layout={pages.find(name => name === page) ?? "list"}>Opening {page}…</LoadingSkeleton>}>
+      <React.Suspense key={page} fallback={<LoadingSkeleton shared={!personal} layout={pages.find(name => name === page) ?? "inline"}>Opening {page}…</LoadingSkeleton>}>
         {page==="Approval Inbox" ? <ApprovalInbox/> : page==="My Tasks" ? <MyTasks/> :
           page==="Waiting On" ? <WaitingOn/> : page==="Agent Activity" ? <Activity/> :
           page==="Risks" || page==="Reports" ? <ReviewItems reports={page==="Reports"}/> :
@@ -107,7 +107,7 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
     return <WorkspaceShell density={density}>
       <header><button type="button" onClick={() => {setShowRelease(false); onRetry();}}>Back to project</button>
       <span className="docket-scope">Personal · {projectKey}</span></header>
-      <React.Suspense fallback={<LoadingSkeleton layout="panel">Opening release team…</LoadingSkeleton>}>
+      <React.Suspense fallback={<LoadingSkeleton layout="release">Opening release team…</LoadingSkeleton>}>
         <ReleaseRoom />
       </React.Suspense>
     </WorkspaceShell>;

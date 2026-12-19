@@ -127,7 +127,7 @@ export function ReleaseRoom() {
 
   if (data) return <ReleasePanel key={JSON.stringify([data.team.teamId, data.team.version])}
     data={data} busy={busy} onSubmit={request} />;
-  if (busy) return <LoadingSkeleton layout="panel">Loading private release team…</LoadingSkeleton>;
+  if (busy) return <LoadingSkeleton layout="release">Loading private release team…</LoadingSkeleton>;
   return (
     <div>
       <p role="alert">Unable to verify your private team. Reload to check the latest changes.</p>

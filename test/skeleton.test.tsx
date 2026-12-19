@@ -23,11 +23,14 @@ for (const page of ["Overview", "Studio", "Skills", "Knowledge", "Coach"] as con
 
 test("personal and project lists show placeholders before access is verified", () => {
   expectLoading(<MyTasks />, "tasks");
-  for (const view of [ <ApprovalInbox />, <Activity />, <WaitingOn />,
-    <ReviewItems reports />, <ReviewItems reports={false} />]) expectLoading(view, "list");
-  expectLoading(<IssueResult issueKey="PAY-42" />, "panel");
-  expectLoading(<ReleaseRoom />, "panel");
-  expectLoading(<ProjectSettings />, "panel");
+  expectLoading(<ApprovalInbox />, "approvals");
+  expectLoading(<Activity />, "activity");
+  expectLoading(<WaitingOn />, "waitingOn");
+  expectLoading(<ReviewItems reports />, "reports");
+  expectLoading(<ReviewItems reports={false} />, "risks");
+  expectLoading(<IssueResult issueKey="PAY-42" />, "issue");
+  expectLoading(<ReleaseRoom />, "release");
+  expectLoading(<ProjectSettings />, "settings");
 });
 
 test("overview reserves its toolbar, navigation, six default widgets and commands", () => {
@@ -43,4 +46,12 @@ test("task placeholders reserve input and action rows without exposing controls"
   const html = renderToStaticMarkup(<MyTasks />);
   expect(html).toContain("skeleton-task");
   expect(html).not.toMatch(/<input|<select|<textarea/);
+});
+
+test("builder and library views reserve their own panels before data arrives", () => {
+  for (const [page, count] of [["Studio", 4], ["Skills", 8], ["Knowledge", 4], ["Coach", 1]] as const) {
+    const html = renderToStaticMarkup(<StudioRoutes page={page} scope="personal" density="comfortable" />);
+    expect(html.match(/class="skeleton-panel/g)).toHaveLength(count);
+    expect(html).not.toMatch(/<button|<input|<textarea/);
+  }
 });
