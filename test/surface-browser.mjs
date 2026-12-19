@@ -66,9 +66,10 @@ try {
   },payload);
   });
   let rooms = null;
+  let verifyRoom;
   const messages = [];
   await page.exposeFunction("chat", (operation, payload) => {
-    if (operation === "messenger.rooms") return rooms;
+    if (operation === "messenger.rooms") return verifyRoom ? verifyRoom.promise.then(()=>rooms) : rooms;
     if (operation === "messenger.apply") {
       messages.push(payload);
       if (!rooms) return { ok: false };
@@ -298,13 +299,29 @@ try {
   await draft.fill("/task Check release");
   await button("Send").click();
   await page.getByRole("listitem").filter({hasText:"/task Check release"}).getByRole("button",{name:"View thread"}).click();
+  // Force a real render while access is checked instead of depending on React batching.
+  verifyRoom=Promise.withResolvers();
   await button("Check status").click();
+  await page.getByText("Checking conversations…").waitFor();
+  assert.doesNotMatch(await page.locator("body").textContent(), /Check release|Check pending approvals/);
+  verifyRoom.resolve();
+  verifyRoom=undefined;
   await page.getByText(/T1.*paused/).waitFor();
   await page.getByText("Review the build",{exact:true}).waitFor();
   await responsive("messenger");
   await button("Close").focus();
   await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(()=>document.activeElement?.textContent),"View thread");
+  await page.getByRole("listitem").filter({hasText:"/task Check release"}).getByRole("button",{name:"View thread"}).click();
+  verifyRoom=Promise.withResolvers();
+  await button("Check status").click();
+  await page.getByText("Checking conversations…").waitFor();
+  rooms.rooms[0].messages=rooms.rooms[0].messages.filter(m=>m.command!=="/task");
+  verifyRoom.resolve();
+  verifyRoom=undefined;
+  await heading("My room");
+  assert.doesNotMatch(await page.locator("body").textContent(), /Check release|Review the build|T1.*paused/);
+  assert.equal(await button("Close").count(),0);
   await draft.fill("/skill");
   await button("Send").click();
   await button("Save draft").waitFor();

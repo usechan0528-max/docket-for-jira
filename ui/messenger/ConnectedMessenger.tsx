@@ -25,14 +25,16 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
   const [notice, setNotice] = useState("");
   const [failed, setFailed] = useState(false);
   const ticket = useRef(0);
+  const [restoredThread,setRestoredThread]=useState("");
 
-  const reload = useCallback(async (roomId = "", notice = "", expectedScope="", summary=false, drafts:Proposal[]=[]) => {
+  const reload = useCallback(async (roomId = "", notice = "", expectedScope="", summary=false, drafts:Proposal[]=[], threadId="") => {
     const current = ++ticket.current;
     setFailed(false);
     setSnapshot(undefined);
     setSelected("");
     setProposals([]);
     setNotice("");
+    setRestoredThread("");
     try {
       const value = body<Snapshot | null>(await invoke("messenger.rooms", {}));
       if (current !== ticket.current) return;
@@ -43,7 +45,11 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
       }
       setSnapshot(value);
       setSelected(roomId);
-      if (value.scopeKey===expectedScope && value.rooms.some(room=>room.id===roomId)) {
+      const refreshed=value.rooms.find(room=>room.id===roomId);
+      // Keep only the ID across the permission gap. Never restore an old message or draft.
+      if (value.scopeKey===expectedScope && refreshed && (!threadId ||
+          (refreshed.canSend && refreshed.messages.some(m=>m.id===threadId && m.command)))) {
+        setRestoredThread(threadId);
         setProposals(drafts);
         setNotice(notice);
         setSummary(summary);
@@ -79,7 +85,8 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
         : result.refreshRequired ? "Message stored. Refresh this room after the delivery time to check delivery."
         : result.intent==="/schedule" ? "Message scheduled. Access will be checked again at delivery."
         : result.unconfirmed ? "Message saved. Workflow not confirmed. Check its status before trying again." : "";
-      await reload(roomId,feedback,scopeKey,result.intent==="/summary",flow?.proposals);
+      await reload(roomId,feedback,scopeKey,result.intent==="/summary",flow?.proposals,
+        action.type==="workflow"?action.messageId:"");
     } catch {
       if (current !== ticket.current) return;
       client.clear();
@@ -124,7 +131,7 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
         {active.messages.filter((m,i,all)=>m.pinned || i>=all.length-3).map(m=>
           <p key={m.id}><strong>{m.author}</strong> {m.text.slice(0,240)}</p>)}
       </section>}
-      <Messenger scopeKey={snapshot.scopeKey} rooms={snapshot.rooms} room={active}
+      <Messenger scopeKey={snapshot.scopeKey} rooms={snapshot.rooms} room={active} initialThread={restoredThread}
         onRoom={roomId => void reload(roomId)} onAction={apply} />
     </>
   );

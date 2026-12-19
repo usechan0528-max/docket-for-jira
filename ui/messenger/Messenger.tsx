@@ -31,6 +31,7 @@ export type Action =
   | { type: "forward"; messageId: string; destinationId: string; recipients: string[]; excerpt: string };
 
 type Props = {
+  initialThread?: string;
   scopeKey: string; room: RoomView | null; rooms: Channel[];
   onRoom: (roomId: string) => void;
   onAction: (scopeKey: string, roomId: string, action: Action) => Promise<void>;
@@ -69,7 +70,7 @@ export function composeMessage(room: RoomView, draft: Draft) {
     sendAt: draft.scheduledAt ? Date.parse(draft.scheduledAt) : undefined };
 }
 
-export function Messenger({ room, rooms, scopeKey, onRoom, onAction }: Props) {
+export function Messenger({ room, rooms, scopeKey, onRoom, onAction, initialThread }: Props) {
   const channels = rooms.filter(item => item.scopeKey === scopeKey);
   const active = room && channels.some(item => roomKey(item) === roomKey(room)) ? room : null;
   return (
@@ -84,7 +85,7 @@ export function Messenger({ room, rooms, scopeKey, onRoom, onAction }: Props) {
             </button>
           ))}
         </nav>
-        {active ? <Conversation key={JSON.stringify([roomKey(active), active.canSend])} room={active} onAction={onAction} /> :
+        {active ? <Conversation key={JSON.stringify([roomKey(active), active.canSend])} room={active} onAction={onAction} initialThread={initialThread} /> :
           <p role="status">Select an available conversation.</p>}
       </div>
     </div>
@@ -103,10 +104,10 @@ function AuthorMessage({ message }: { message: Message }) {
   );
 }
 
-function Conversation({ room, onAction }: { room: RoomView; onAction: Props["onAction"] }) {
+function Conversation({ room, onAction, initialThread }: { room: RoomView; onAction: Props["onAction"]; initialThread?:string }) {
   const [level, setLevel] = useState<Level>("Progress");
   const [search, setSearch] = useState("");
-  const [selected, select] = useState("");
+  const [selected, select] = useState(initialThread ?? "");
   const [draft, setDraft] = useState<Draft>({ text: "" });
   const [targetId, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
@@ -119,6 +120,9 @@ function Conversation({ room, onAction }: { room: RoomView; onAction: Props["onA
     opener.current?.focus();
   };
   const current = messages.find(message => message.id === selected);
+  React.useEffect(() => {
+    if (initialThread && current?.id===initialThread) thread.current?.focus();
+  },[initialThread,current?.id]);
   const recipient = room.forwardTargets?.find(target => target.id === targetId);
   const message = composeMessage(room, draft);
   const commands = allowedCommands(room);
@@ -158,8 +162,8 @@ function Conversation({ room, onAction }: { room: RoomView; onAction: Props["onA
             <li key={m.id}>
               <AuthorMessage message={m} />
               <button type="button" aria-pressed={m.id === current?.id}
-                onClick={event => {
-                  opener.current = event.currentTarget;
+                ref={m.id===current?.id ? opener : undefined}
+                onClick={() => {
                   select(m.id);
                   setTarget("");
                   requestAnimationFrame(() => thread.current?.focus());
