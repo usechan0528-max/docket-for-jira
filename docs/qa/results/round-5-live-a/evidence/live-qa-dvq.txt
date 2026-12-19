@@ -1,0 +1,118 @@
+Round 5 live A - QA site observations (sanitized)
+Site docket-jira-qa-2026.atlassian.net, project DVQ (id 10001), Forge environment r5-live-a,
+installation 119b53c3-ebc1-4376-8969-b69ad0da32dc. All times UTC, 2026-12-19.
+Role: one signed-in account that is site administrator and DVQ project administrator
+(ADMINISTER, ADMINISTER_PROJECTS, BROWSE_PROJECTS, CREATE_ISSUES all true). The same account owns
+the personal team. No second account was used, so no cross-user observation was made here.
+Everything below was read from the app screen or the Jira REST API in the browser. No account id,
+email, token, prompt or model response is recorded. Source wording of synthetic comments is shown
+because this worker wrote it.
+
+Baseline before any change (07:23)
+  r5-live-a project analysis: Off, automatic, authorization generation 0, labels blank, limit blank.
+  DVQ: 32 issues (DVQ-1..32), 0 with label r5a or r5b, 0 updated in the last 30 minutes.
+
+Synthetic fixtures created by this worker (Jira REST, own account)
+  07:24:01  DVQ-33..DVQ-58 (issue ids 10035..10060), summary "R5A-NN Synthetic release check NN", label r5a.
+  07:24     DVQ-33 moved to Done. Comments added to DVQ-33, DVQ-34, DVQ-35.
+  07:48:49  comment on DVQ-40 (id 10026)   - added while analysis was paused
+  07:57:54  comment on DVQ-45 (id 10027)   07:57:58 comment on DVQ-46 (id 10028)
+  08:07:35  comment on DVQ-47 (id 10029)
+  No existing issue or comment (DVQ-1..32, KAN, DD) was edited. Nothing was deleted.
+
+Independent Jira inventory (07:40:37, JQL "project = DVQ ORDER BY key ASC")
+  58 issues, DVQ-1..58, no gap. Status category: indeterminate 1,2,6; done 5,7,8,9,33; new for the rest.
+
+--- TC-A-M02 / TC-A-T03: personal team, QA check then PM report -------------------------------
+Build 2.3.0 (source 75d67e8), about 07:29-07:33.
+  1. Private release team room: created "Release Review Team" (PM lead + QA Engineer), badge Private.
+  2. Start review for DVQ-34, clicked twice in quick succession: one review appeared. Without a
+     review grant it stopped at "Waiting for model access", QA attempts 0, PM attempts 0, model calls 0.
+     "Authorization details" showed the team, project and issue ids an operator needs. No model call.
+  3. After a review grant bound to this installation, account, team, project 10001, issue 10036,
+     generation 1 and an expiry was deployed: "Check model access again".
+     Injected fault (test control, QA stage, attempt 1, error): status "Partly failed",
+     QA Engineer check "Failed - Attempts 1 - The model did not respond.", PM report "Not run",
+     "Model calls in this review - 1". No PM report text was produced from the failed QA step.
+  4. "Retry QA check" (double-clicked): one retry. Status "Completed", QA attempts 2, PM attempts 1,
+     model calls 3 (1 injected attempt that made no provider call + 2 real provider calls).
+  5. "Open report": "Not ready", one unresolved item naming the QA regression results request from
+     the DVQ-34 comment. The report did not claim an approval or a QA result that the issue lacks.
+  6. Source link from the report opened the DVQ-34 issue. Whether the linked comment was focused
+     was not confirmed.
+  Not observed on this site: the "stall" fault mode, a second user trying to see the room,
+  a QA attempt-limit exhaustion.
+
+--- TC-A-T06 / TC-B-M03: project analysis --------------------------------------------------
+Delivery log as shown by the app (ids and counts only). Columns: time, event, issue id, outcome,
+analyses, retry allowance, still queued. "-" means the column was empty.
+
+  build 2.3.0 (75d67e8)
+  07:30:18  created:issue   10048  processed            6   0   -
+  07:33:18  reconcile       -      reconcile_requested  -   -   -     daily limit 0
+            Forge log 07:35:18: "Function timed out. Limit of 120.00 seconds" - progress lost   (DEFECT, fixed in 4ed1545)
+  07:36:17  reconcile       -      processed            6   10  -     platform redelivery, limit 0, all held
+  build 2.4.0 (4ed1545)
+  07:40:28  reconcile       -      reconcile_requested  -   -   -     daily limit 0
+  07:40:36  reconcile       -      processed            0   10  2     58 tracked; DVQ-1,2 pending, rest held
+  build 2.5.0 (a136468, project grant limited to issue ids 10035..10060)
+  07:45:38  reconcile       -      reconcile_requested  -   -   -     daily limit 9 (6 calls already used today)
+  07:46:16  reconcile       -      processed            3   10  2
+  07:46:49  reconcile       -      processed            2   0   0     second hop of the same check
+            Status line: "Daily limit reached". Exactly 3 further model calls were made (9 total).
+            The per-state count table was not shown while the limit banner was shown.        (FINDING)
+  07:48:00  reconcile       -      reconcile_requested  -   -   -     limit cleared
+  ~07:48:35 Pause analysis clicked (authorization generation 1 -> 2)
+  07:48:37  reconcile       -      ignored              -   -   -     in-flight run fenced by the pause
+  07:48:55  commented:issue 10042  parked               -   -   -     comment added 07:48:49 while paused
+  ~07:51    Resume analysis (generation 3). Grants re-issued for generation 3 (build 2.6.0).
+            "Allow background reads" on 2.6.0 showed "No current result is available..."    (DEFECT, fixed in 932819d)
+  build 2.7.0 (932819d): "Allow background reads" -> "Background access granted." at once
+  07:55:33  reconcile       -      processed            12  0   0     parked DVQ-40 change picked up
+  07:57:35  reconcile       -      hold:10047:1         -   -   -
+  07:57:45  reconcile       -      hold:10048:1         -   -   -
+  07:57:58  commented:issue 10047  held                 -   -   -
+  07:58:14  commented:issue 10048  held                 -   -   -
+  07:58:27  commented:issue 10048  released             -   -   -     "Release reversed twice":
+  07:58:27  commented:issue 10048  released             -   -   -     later event first, each sent twice
+  07:58:27  commented:issue 10047  released             -   -   -
+  07:58:27  commented:issue 10047  released             -   -   -
+  07:59:46  commented:issue 10048  processed            15  0   0
+  08:00:36  commented:issue 10048  duplicate            -   -   -
+  08:03:09  reconcile       -      processed            27  0   0     hourly trigger
+  08:07:20  reconcile       -      hold:10049:1         -   -   -
+  08:08:12  commented:issue 10047  processed            31  0   0     about 10 min after release           (FINDING)
+  08:08:31  commented:issue 10049  held                 -   -   -     comment added 08:07:35
+  08:10:13  commented:issue 10049  discarded            -   -   -     the delivery was dropped on purpose
+  08:10:25  reconcile       -      reconcile_requested  -   -   -
+  08:11:43  reconcile       -      processed            27  0   0
+  08:14:20  commented:issue 10047  duplicate            -   -   -
+
+  Largest "analyses + retry allowance" in one invocation: 31 (limit 50).
+
+Checks against the expected result
+  Out-of-order and duplicate: the reversed, doubled deliveries produced one processed run and one
+    "duplicate" row per issue. DVQ-45 and DVQ-46 stayed "current" once each.
+  Lost event: after the DVQ-47 delivery was discarded, the full check ran. The DVQ-47 issue panel then
+    showed "0/1 fulfilled - 0 waiting - 1 review" with the security scan request from the 08:07:35
+    comment and one evidence item. The dropped change was recovered.
+  Pause/resume: the run in flight at the pause wrote nothing ("ignored"); the comment made while
+    paused was "parked" and analysed after resume and re-authorisation.
+  Old completed issue: DVQ-33 (Done) and the older Done issues DVQ-5,7,8,9 are in the inventory.
+    No fixture older than 60 days exists on this site, so "completed 60 days ago" was not exercised.
+  Analyze now: double-clicked on the DVQ-47 issue panel at about 08:14. The panel returned the same
+    result. No second result or error was visible. The per-click model call count was not readable.
+  Scope and limit: the daily limit stopped analysis at the configured count (see 07:46).
+    Excluded labels were not exercised on this site.
+
+Tracked inventory shown by the app at 08:15 ("Showing 58 of 58 tracked - 0 withheld - 0 parked event(s)")
+  DVQ-1..32   held     (outside the grant's issue list - never sent to a model)
+  DVQ-33..58  current  (26 issues)
+  Jira status category per row matched the 07:40 JQL result (33 done, others as above).
+  Compared with JQL: 58 = 58, no missing key, no duplicate key.
+
+Restoration on this site (08:16-08:17)
+  Withdraw access -> "Background access withdrawn."
+  Disable analysis -> "Off - automatic - Authorization generation 4", labels blank, limit blank, 0 holds.
+  The generation counter cannot be reset (baseline was 0). The personal team and its review task,
+  and the R5A issues and comments, were left in place as test history.
