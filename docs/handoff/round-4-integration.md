@@ -1,5 +1,13 @@
 # 4차 A·B·C·QA 통합 검증
 
+## 2026-12-19 개발 환경 재검증
+
+180건 중 169건 통과, 실패 0건, 차단 11건. P0 116/127, P1 53/53. 전체 대비 통과율 93.9%, 수행 기준 통과율 100%. 미검증 P0가 남아 출시 판단은 보류한다.
+
+[실측과 잔여 11건](../qa/results/development/README.md) · [실행 Excel](../qa/results/development/Docket-QA-R4-Development.xlsx)
+
+3.17.0에서 승인·철회·접근 회수·규칙 복원 검증 후 Jira 상태만 바뀔 때의 조회 오류를 afaefad에서 수정했다. 3.18.0에서 양쪽 재검증, 3.19.0에서 임시 허가 제거 및 네 진입점 확인을 마쳤다. DVQ·DVD의 분석은 꺼져 있고 규칙은 v3에 v1 내용을 복원했다. 시험 계정 역할은 Member다. 운영 배포와 Git 푸시는 하지 않았다.
+
 ## 2026-12-19 P0 재검증
 
 [상세 판정과 잔여 조건](../qa/results/p0/README.md) · [최신 Excel](../qa/results/p0/Docket-QA-R4-P0.xlsx)
