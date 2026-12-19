@@ -5,6 +5,8 @@ import { ProjectRuntime } from "../project/runtime.js";
 import type { ProjectJiraPort, RefreshSignals, RuntimeEvent } from "../project/types.js";
 import type { RevisionStore } from "../storage.js";
 import { fencedStore, projectModels, ProjectRecords, runtimeSettings, type ParkedEvent } from "./project.js";
+import { changedIncidents, type GuardianEventPort } from "../guardian-events.js";
+import { ProjectResultStore } from "../project-results.js";
 
 /**
  * Jira product events and the scheduled reconcile for shared project analysis (P02, P14,
@@ -41,6 +43,11 @@ export interface ProjectEventDeps {
   now?: () => number;
   /** Attempts made by one invocation, the bound left for its retry pass and the issues still queued. Counts only. */
   observe?: (run: { projectId: string; attempts: number; retryLimit: number; pending: number }) => void;
+  /**
+   * P18: each newly committed analysis version is reported once, after it is saved. The port
+   * applies the release gate and code triage; it never blocks or fails this path.
+   */
+  guardian?: GuardianEventPort;
 }
 
 export type ProjectEventOutcome =
@@ -157,6 +164,10 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
     return { outcome: { projectId, outcome: "parked" }, known };
   }
 
+  const results = deps.guardian
+    ? new ProjectResultStore(deps.revisions, { installationId: deps.installationId, area: "project", projectId }) : null;
+  const before = results
+    ? new Map((await results.list()).map(r => [r.assessment.issueId, r.resultVersion] as const)) : null;
   const cache = await records.cache();
   const runtime = ProjectRuntime.restore({
     installationId: deps.installationId, projectId, jira: grant.jira, interpreter: grant.model?.interpreter ?? deps.interpreter, budget: grant.model?.budget ?? deps.budget,
@@ -196,5 +207,12 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
   const next = runtime.exportRecord();
   await records.saveTracking(tracking, { runtime: next, parked: [] }, consumed);
   await records.saveCache(cache, runtime.interpretations(), next.issues.map(i => i.issueId));
+  if (deps.guardian && results && before) {
+    try {
+      for (const incident of changedIncidents(deps.installationId, projectId, before, await results.list())) {
+        await deps.guardian.submit(incident);
+      }
+    } catch { /* Analysis is already committed; Guardian reporting is best effort and never retried here. */ }
+  }
   return { outcome: { projectId, outcome }, known };
 }
