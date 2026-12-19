@@ -1,7 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
 import { RevisionStore, scopeKey } from "../src/forge/storage";
-import { projectHost, PROJECT_RESOURCES, type ProjectHostDeps } from "../src/forge/hosts/project";
+import { workspaceHost } from "../src/forge/hosts/workspace";
+import { projectWorkSource, projectHost, PROJECT_RESOURCES, type ProjectHostDeps } from "../src/forge/hosts/project";
 import { projectEventHandler, type ProjectEventDeps } from "../src/forge/hosts/project-events";
 import type { Caller } from "../src/forge/hosts/common";
 // @ts-expect-error untyped JS fixtures (no network, no real Jira or model)
@@ -75,6 +76,84 @@ function world() {
 }
 
 const tally = async (w: ReturnType<typeof world>, viewer = MINA) => (await w.call(viewer, { action: "completionCheck" }, PAY)).data.tally;
+
+test("My Tasks joins viewer-checked shared requests without running analysis or writing project state",async()=>{
+  const w=world();
+  await w.start();
+  const issue={projectId:PROJECT,issueId:PAY,issueKey:PAY,summary:"Release",assigneeId:JIN,
+    status:{name:"Done",category:"done" as const},priority:null,dueDate:null};
+  const work=async(accountId:string)=>{
+    const caller={installationId:INSTALL,accountId,cloudId:"cloud",moduleKey:"docket-global"};
+    const result=await workspaceHost({
+      revisions:w.host.revisions,clock:{now:w.clock.now},directory:{team:async()=>null,personalTeams:async()=>[]},
+      runs:{stopTask:async()=>{}},requests:projectWorkSource(w.host,caller),
+      jira:()=>({workItems:async()=>({items:[issue],complete:true}),canRead:async()=>true})
+    },caller,{action:"myTasks",filters:{statuses:["done"]}});
+    expect(result.ok).toBe(true);
+    if(!result.ok) throw Error("Unexpected denial");
+    return result.data as import("../src/domain/workspace").MyTasksView;
+  };
+  const before=w.projectRows();
+  w.permissionCalls.length=0;
+  const mine=await work(JIN);
+  expect(mine.total).toBe(1);
+  expect(mine.list!.rows[0]?.relations).toEqual(expect.arrayContaining([
+    expect.objectContaining({type:"requested",requestId:Q3}),
+    expect.objectContaining({type:"promised",requestId:Q3,date:"2026-12-18"})
+  ]));
+  expect(JSON.stringify(mine)).not.toContain("금요일");
+  expect(w.permissionCalls).not.toContain("issue:"+JIN+":"+OPS);
+  expect((await work(MINA)).summary.waitingOnOthers).toBe(1);
+  expect(w.projectRows()).toEqual(before);
+  expect(w.writes).toEqual([]);
+  expect((await w.call(MINA,{action:"hide",requestId:Q3})).ok).toBe(true);
+  expect((await work(MINA)).summary.waitingOnOthers).toBe(0);
+  expect((await work(JIN)).list!.rows[0]?.relations.some(r=>r.type==="requested")).toBe(true);
+  w.revoked.add(JIN+":"+PAY);
+  expect((await work(JIN)).list!.rows[0]?.relations).toEqual([{type:"assigned",issueId:PAY}]);
+  w.revoked.clear();
+  w.jira.addSource(PAY,{...C5,issueId:PAY});
+  expect((await work(JIN)).list!.rows[0]?.relations).toEqual([{type:"assigned",issueId:PAY}]);
+  await w.reconcile();
+  expect((await work(JIN)).list!.rows[0]?.relations).toEqual([{type:"assigned",issueId:PAY}]);
+  w.jira.addSource(PAY,{...C6,issueId:PAY});
+  await w.reconcile();
+  expect((await work(JIN)).summary.needsReview).toBe(1);
+  expect((await w.call(JIN,{action:"workspace.requests",issueIds:[PAY]})).ok).toBe(false);
+});
+
+test("work relations respect scope, reviewer exclusions, source limits and concurrent personal hiding",async()=>{
+  const w=world();
+  w.jira.touch(PAY,{category:"indeterminate"});
+  await w.start();
+  const caller={installationId:INSTALL,accountId:MINA,cloudId:"cloud",moduleKey:"docket-global"};
+  const source=projectWorkSource(w.host,caller);
+  const targets=[{projectId:PROJECT,issueId:PAY}];
+  const read=()=>source.requestsFor(caller,targets);
+  expect(await source.requestsFor({...caller,accountId:JIN},targets)).toEqual({items:[],complete:false});
+  expect(await source.requestsFor(caller,Array.from({length:6},(_,i)=>({projectId:String(30+i),issueId:"99"}))))
+    .toEqual({items:[],complete:false});
+  expect(await read()).toMatchObject({items:[{id:Q3}],complete:true});
+  const correct=(decision:string,expectedVersion:number)=>w.call(ALEX,{action:"correct",requestId:Q3,
+    decision,reason:"Review scope",expectedVersion});
+  expect((await correct("exclude",0)).ok).toBe(true);
+  expect(await read()).toEqual({items:[],complete:true});
+  expect((await correct("restore",1)).ok).toBe(true);
+  const jira=w.host.jira;
+  let hidden=false;
+  w.host.jira=(c,p)=>{
+    const reader=jira(c,p);
+    return {...reader,getIssue:async id=>{
+      if(!hidden){
+        hidden=true;
+        await w.call(MINA,{action:"hide",requestId:Q3});
+      }
+      return reader.getIssue(id);
+    }};
+  };
+  expect(await read()).toEqual({items:[],complete:false});
+  expect(await read()).toEqual({items:[],complete:true});
+});
 
 test("M04 T05: preview and reverse a link-only rule after the live model grant expires",async()=>{
   const w=world();

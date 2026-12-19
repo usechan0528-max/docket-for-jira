@@ -3,7 +3,8 @@ import {isDeepStrictEqual} from "node:util";
 import {issueFingerprint} from "../../domain/requests/sources";
 import {StudioWorkspaceDataStore} from "../studio-workspace-data";
 import { z } from "zod";
-import type { BudgetPort, Interpreter, RequestPolicy } from "../../domain/requests/types.js";
+import type { RequestSourcePort } from "../../domain/workspace/index.js";
+import type { AssessedRequest, BudgetPort, Interpreter, RequestPolicy } from "../../domain/requests/types.js";
 import { ProjectRuntime } from "../project/runtime.js";
 import type { ProjectRuntimeOptions, RuntimeRecord, RuntimeSettings } from "../project/runtime.js";
 import { ProjectReviewService } from "../project/surfaces.js";
@@ -356,9 +357,44 @@ export async function projectHost(deps: ProjectHostDeps, caller: Caller | null, 
   });
 }
 
+// Server-internal only. Project IDs come from the viewer-scoped Jira work list, never Bridge input.
+type WorkspaceRead = {
+  action: "workspace.requests";
+  ids: Set<string>;
+  remaining: number;
+  complete: boolean;
+  items: AssessedRequest[];
+};
+
+export function projectWorkSource(deps: ProjectHostDeps, caller: Caller): RequestSourcePort {
+  return { async requestsFor(ctx, issues) {
+    if (ctx.installationId !== caller.installationId || ctx.accountId !== caller.accountId)
+      return { items: [], complete: false };
+    const groups = new Map<string, Set<string>>();
+    for (const {projectId, issueId} of issues) {
+      const ids = groups.get(projectId) ?? new Set<string>();
+      ids.add(issueId);
+      groups.set(projectId, ids);
+    }
+    // Each full evidence read can paginate comments. Bound work across the whole invocation.
+    const read: WorkspaceRead = { action: "workspace.requests", ids: new Set(), remaining: 8,
+      complete: groups.size <= 5, items: [] };
+    for (const [projectId, ids] of [...groups].slice(0, 5)) {
+      read.ids = ids;
+      try {
+        const permission = await deps.permissions.project(caller.accountId, projectId);
+        if (!permission?.browse) { read.complete = false; continue; }
+        const result = await invoke(deps, caller, projectId, false, read);
+        if (!result.ok) read.complete = false;
+      } catch { read.complete = false; }
+    }
+    return { items: read.items, complete: read.complete };
+  }};
+}
+
 type Parsed = z.output<typeof payload>;
 
-async function invoke(deps: ProjectHostDeps, caller: Caller, projectId: string, admin: boolean, input: Parsed): Promise<HostResult<unknown>> {
+async function invoke(deps: ProjectHostDeps, caller: Caller, projectId: string, admin: boolean, input: Parsed | WorkspaceRead): Promise<HostResult<unknown>> {
   const viewer = caller.accountId;
   const records = new ProjectRecords(deps.revisions, caller.installationId, projectId);
   const personalScope = records.personalScope(viewer);
@@ -377,9 +413,26 @@ async function invoke(deps: ProjectHostDeps, caller: Caller, projectId: string, 
   const userJira = deps.jira(caller, projectId);
   const settingsAtRead=runtimeSettings(settings.value);
   const store=fencedStore(records,settings.value,deps.clock,{allowRemove:false});
+  // Check the exact assessment snapshot projected into My Tasks, even during a refresh.
+  const readResults = store.list;
+  let snapshot: Awaited<ReturnType<typeof readResults>> | undefined;
+  if (input.action === "workspace.requests") {
+    if (!settings.value.enabled || settings.value.paused) return ok(null);
+    snapshot = (await readResults()).filter(({assessment:a}) =>
+      input.ids.has(a.issueId) && a.installationId === caller.installationId && a.projectId === projectId &&
+      a.requests.some(r => r.requesterId === viewer || r.responderIds.includes(viewer)));
+    if (!snapshot.length) return ok(null);
+    const rows = snapshot;
+    store.list = async () => rows;
+  }
   const load=async()=>new Map((await store.list()).map(r=>[r.assessment.issueId,r.assessment]));
   let stored:ReturnType<typeof load>|undefined;
   async function canProject(account:string,id:string) {
+    if (input.action === "workspace.requests") {
+      if (!input.ids.has(id)) return false;
+      if (input.remaining <= 0) { input.complete = false; return false; }
+      input.remaining--;
+    }
     const permission=await deps.permissions.issue(account,id);
     if(!permission?.browse || permission.projectId!==projectId) return false;
     if(input.action==="analysis.analyzeNow") return true;
@@ -427,6 +480,23 @@ async function invoke(deps: ProjectHostDeps, caller: Caller, projectId: string, 
     previews: Object.fromEntries(Object.entries(personal.value.previews).map(([t, p]) => [t, { ...p, actor: viewer }])),
     pendingRestore: personal.value.pendingRestore
   };
+  // Return before all persistence paths. No analysis, model calls, project edits or cache writes.
+  if (input.action === "workspace.requests") {
+    const projection = new ProjectReviewService({ runtime, access, clock: deps.clock, state });
+    const items = await projection.personalRequests(viewer);
+    if (!items.length) return ok(null);
+    const [latest, latestTracking, latestReview, latestPersonal, latestResults] = await Promise.all([
+      records.settings(deps.clock, deps.defaultPolicy), records.tracking(),
+      records.load(records.project, PROJECT_RESOURCES.review, () => null),
+      records.load(personalScope, personalResource, () => null), readResults()
+    ]);
+    const current = new Map(latestResults.map(row => [row.assessment.issueId,row]));
+    if (!snapshot?.every(row => same(row,current.get(row.assessment.issueId)))) return fail("VERSION_CONFLICT");
+    if (latest.rev !== settings.rev || latestTracking.rev !== tracking.rev ||
+      latestReview.rev !== review.rev || latestPersonal.rev !== personal.rev) return fail("VERSION_CONFLICT");
+    input.items.push(...items);
+    return ok(null);
+  }
   const service = new ProjectReviewService({
     runtime, access, clock: deps.clock, state, ...(deps.directory ? { directory: deps.directory } : {})
   });

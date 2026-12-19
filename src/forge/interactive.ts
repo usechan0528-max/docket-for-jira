@@ -8,7 +8,7 @@ import api, {route,getAppContext,fetch} from "@forge/api";
 import {randomUUID} from "node:crypto";
 import {z} from "zod";
 import {callerFrom,fail,guarded,ok,type Caller} from "./hosts/common";
-import {projectHost,ProjectRecords,runtimeSettings,type ProjectHostDeps} from "./hosts/project";
+import {projectHost,projectWorkSource,ProjectRecords,runtimeSettings,type ProjectHostDeps} from "./hosts/project";
 import {workspaceFor,workspaceHost,type WorkspaceHostDeps} from "./hosts/workspace";
 import {liveApprovals} from "./action-policy";
 import {jiraActionsHost} from "./hosts/jira-actions";
@@ -125,7 +125,10 @@ export async function automaticGrant(store:RevisionStore,installationId:string,p
 
 export function workspaceDeps(store:RevisionStore,caller:Caller):WorkspaceHostDeps {
   return {revisions:store,clock:{now},directory:studioTeamDirectory(store,caller),
-    jira:()=>forgeJiraWorkPort(),requests:{requestsFor:async()=>[]},
+    jira:()=>forgeJiraWorkPort(),requests:projectWorkSource({
+      ...rulesOnly,revisions:store,permissions:forgePermissions(caller.accountId),
+      jira:(_,projectId)=>projectEvidence({installationId:caller.installationId,projectId})
+    },caller),
     runs:{async stopTask(scope,taskId) {
       if(scope.ownerId!==caller.accountId || scope.installationId!==caller.installationId) disabled();
       const target={kind:"task" as const,taskId};

@@ -188,6 +188,14 @@ export class ProjectReviewService {
     return visible;
   }
 
+  /** Personal-only projection. Apply team decisions first, then the viewer's hidden list. */
+  async personalRequests(viewer: AccountId): Promise<AssessedRequest[]> {
+    const hidden = this.hidden.get(viewer);
+    return (await this.visibleAssessments(viewer)).flatMap(a => a.requests.filter(r =>
+      r.issueId === a.issueId && (r.state === "waiting" || r.state === "needs_review") &&
+      !hidden?.has(r.id) && (r.requesterId === viewer || r.responderIds.includes(viewer))));
+  }
+
   async visibleIssueIds(viewer:AccountId) {
     return new Set((await this.visibleAssessments(viewer)).map(a=>a.issueId));
   }

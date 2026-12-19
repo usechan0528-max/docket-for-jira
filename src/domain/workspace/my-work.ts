@@ -23,7 +23,8 @@ export interface JiraWorkPort {
 
 /** Request engine port: confirmed assessments relevant to the viewer (src/domain/requests). */
 export interface RequestSourcePort {
-  requestsFor(ctx: CallerContext): Promise<AssessedRequest[]>;
+  requestsFor(ctx: CallerContext, issues: readonly Pick<JiraWorkItem,"issueId"|"projectId">[]):
+    Promise<AssessedRequest[] | { items: AssessedRequest[]; complete: boolean }>;
 }
 
 export interface MyWorkDeps extends PrivateTaskDeps {
@@ -166,7 +167,12 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       jiraItems.push({...item, links});
     }
     const readableRequests: AssessedRequest[] = [];
-    for (const request of await requests.requestsFor(ctx)) if (await canRead(request.issueId)) readableRequests.push(request);
+    const targets = jiraItems.filter(item => !prefs.excludedProjectIds.includes(item.projectId))
+      .map(({issueId,projectId}) => ({issueId,projectId}));
+    const result = await requests.requestsFor(ctx, targets);
+    for (const request of Array.isArray(result) ? result : result.items) {
+      if (await canRead(request.issueId)) readableRequests.push(request);
+    }
     const owned = (await ownedTasks(scope)).map(rev => rev.value);
     const merged = mergeWorkItems({
       viewerId: scope.ownerId, jiraItems, requests: readableRequests, tasks: owned,
@@ -192,7 +198,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
     return {
       projects: [...projects.values()].sort((a,b) => a.key.localeCompare(b.key)),
       zone, now, today, settings, prefs, items: merged.items, unresolvedRequests: merged.unresolvedRequests,
-      jiraComplete: fetched.complete && (checked?.complete ?? true), book, candidates, owned
+      jiraComplete: fetched.complete && (checked?.complete ?? true) && (Array.isArray(result) || result.complete), book, candidates, owned
     };
   }
 
