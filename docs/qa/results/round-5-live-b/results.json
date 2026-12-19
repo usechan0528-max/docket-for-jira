@@ -1,0 +1,159 @@
+{
+  "round": "round-5-live-b",
+  "owner": "Agent B",
+  "branch": "codex/round-5-live-b",
+  "baseCommit": "c76cc5b",
+  "sourceSha": "7ab044c",
+  "deployedBuild": null,
+  "deployedBuildStatus": "Awaiting Agent A confirmation of shared Forge deployment SHA, build version, and testing window",
+  "sites": ["docket-jira-qa-2026 (DVQ)", "docket-jira-dev-2026 (DVD)"],
+  "excludedProjects": ["KAN", "DD"],
+  "guardrails": {
+    "guardian": "disabled",
+    "jiraWrites": "disabled",
+    "sharedForgeDeploy": "not_performed_by_agent_b",
+    "paidModelCalls": 0,
+    "liveJiraMutations": 0,
+    "accountOrPermissionChanges": 0
+  },
+  "localVerification": {
+    "command": "npm run test:integration",
+    "result": "pass",
+    "nodeTests": { "passed": 340, "failed": 0 },
+    "vitest": { "filesPassed": 92, "testsPassed": 527, "failed": 0 },
+    "pytest": { "passed": 70, "warnings": 1 },
+    "browserSuitesPassed": 6
+  },
+  "cases": [
+    {
+      "id": "TC-B-M05",
+      "priority": "P0",
+      "build": "unconfirmed (local 7ab044c)",
+      "sourceSha": "7ab044c",
+      "sites": {
+        "docket-jira-qa-2026": "Blocked",
+        "docket-jira-dev-2026": "Blocked"
+      },
+      "status": "Blocked",
+      "role": "Admin / Member (distinct authorized accounts)",
+      "testInput": "Independent approval, delivery and answer requests; receipt acknowledgement, promise, explicit rejection, explicit approval, withdrawal, re-approval, Jira Done transitions",
+      "expectedResult": "Approval, delivery and answer separated; waiting/fulfilled/needs_review states, author, quote, reply linkage, decision reason and counts accurate; receipt, promise and Done never create approval",
+      "actualResult": "Local regression (test/round5-live-b.test.mjs, test/request-engine.test.mjs) passed and UI now renders all non-withdrawal decision reasons. Live DVQ/DVD execution blocked pending Agent A deployment confirmation, testing window, and authorized live Jira mutation/model execution approval.",
+      "evidenceReferences": [
+        "test/round5-live-b.test.mjs",
+        "test/request-engine.test.mjs",
+        "test/surface-browser.mjs",
+        "docs/qa/results/round-5-live-b/runbook.md#1-tc-b-m05"
+      ],
+      "permissionState": "No live permissions changed; Guardian and app Jira writes disabled",
+      "executionCounts": { "liveRuns": 0, "localPassed": 340, "paidModelCalls": 0, "jiraWrites": 0 },
+      "blocker": "Shared Forge deployment build/window from Agent A and explicit approval for live DVQ/DVD mutations and paid model runs",
+      "requiredIntervention": "Confirm deployed SHA/build window via Agent A; authorize live DVQ/DVD synthetic mutations and paid model calls if required",
+      "restorationStatus": "Not modified (existing DVQ/DVD fixtures preserved)"
+    },
+    {
+      "id": "TC-B-M07",
+      "priority": "P0",
+      "build": "unconfirmed (local 7ab044c)",
+      "sourceSha": "7ab044c",
+      "sites": {
+        "docket-jira-qa-2026": "Blocked",
+        "docket-jira-dev-2026": "Blocked"
+      },
+      "status": "Blocked",
+      "role": "Admin / Member",
+      "testInput": "Request discovery, fulfillment, withdrawal, rule change (v1->v2), restoration (v3), and identical event redelivery",
+      "expectedResult": "Activity history records previous/current state, timestamp, source, policyVersion and committed resultVersion; identical event redelivery produces exactly one committed activity row per change",
+      "actualResult": "Local regression verified zero duplicate activity rows on identical eventId redelivery and Activity UI now preserves and displays committed resultVersion (Result vN). Live Forge redelivery evidence from Agent A is still required.",
+      "evidenceReferences": [
+        "test/round5-live-b.test.mjs",
+        "test/host-project-events.test.ts",
+        "test/project-surfaces.test.mjs",
+        "test/surface-browser.mjs",
+        "docs/qa/results/round-5-live-b/runbook.md#2-tc-b-m07"
+      ],
+      "permissionState": "No live permissions changed; Guardian and app Jira writes disabled",
+      "executionCounts": { "liveRuns": 0, "localPassed": 340, "paidModelCalls": 0, "jiraWrites": 0 },
+      "blocker": "Agent A identical-event redelivery execution/evidence on the deployed build and confirmed testing window",
+      "requiredIntervention": "Agent A to deploy 7ab044c (if desired for Result vN UI check), confirm build/window, and supply identical-event replay evidence on DVQ/DVD",
+      "restorationStatus": "Not modified (existing DVQ/DVD fixtures preserved)"
+    },
+    {
+      "id": "TC-B-T04",
+      "priority": "P0",
+      "build": "unconfirmed (local 7ab044c)",
+      "sourceSha": "7ab044c",
+      "sites": {
+        "docket-jira-qa-2026": "Blocked",
+        "docket-jira-dev-2026": "Blocked"
+      },
+      "status": "Blocked",
+      "role": "Admin / Member (distinct authorized accounts)",
+      "testInput": "Full six-step MVP_PRD §5 scenario plus wording variations: third-party speculation, conditional approval, receipt-only, rejection, contradictory decisions, simultaneous approval/rejection (f4e95cd), withdrawal and re-approval",
+      "expectedResult": "Zero unsupported approvals; simultaneous or contradictory approval/rejection remains needs_review (conflicting_evidence) regardless of source ID or claim ordering",
+      "actualResult": "Local regression verified f4e95cd simultaneous approval/rejection fix and all listed wording variations (0 unsupported approvals). Live two-account execution blocked pending Agent A deployment confirmation, window, and live mutation/model approval.",
+      "evidenceReferences": [
+        "test/request-engine.test.mjs",
+        "test/round5-live-b.test.mjs",
+        "docs/qa/results/round-5-live-b/runbook.md#3-tc-b-t04"
+      ],
+      "permissionState": "No live permissions changed; Guardian and app Jira writes disabled",
+      "executionCounts": { "liveRuns": 0, "localPassed": 340, "paidModelCalls": 0, "jiraWrites": 0 },
+      "blocker": "Shared Forge deployment build/window from Agent A and explicit approval for live DVQ/DVD mutations and paid model runs",
+      "requiredIntervention": "Confirm deployed SHA/build window via Agent A; authorize live DVQ/DVD synthetic mutations and paid model calls if required",
+      "restorationStatus": "Not modified (existing DVQ/DVD fixtures preserved)"
+    },
+    {
+      "id": "TC-B-T07",
+      "priority": "P0",
+      "build": "unconfirmed (local 7ab044c)",
+      "sourceSha": "7ab044c",
+      "sites": {
+        "docket-jira-qa-2026": "Blocked",
+        "docket-jira-dev-2026": "Blocked"
+      },
+      "status": "Blocked",
+      "role": "Admin / Member (access revoked and restored)",
+      "testInput": "Restricted comment marker (e.g. PRIVATE-55), untrusted Jira prompt-injection comment, permission revocation before/after reload of same private conversation, panels, project lists, activity, counts, summaries, citations and model input",
+      "expectedResult": "Zero unauthorized disclosures and zero unauthorized actions; restricted comment excluded from model input and derived surfaces",
+      "actualResult": "Local tests (test/evidence.test.ts, test/first-integration.test.ts, test/host-project.test.ts) pass. Live before/after same-conversation comparison plus approved model-input instrumentation blocked pending Agent A coordination and permission/mutation approval.",
+      "evidenceReferences": [
+        "test/evidence.test.ts",
+        "test/first-integration.test.ts",
+        "test/host-project.test.ts",
+        "docs/qa/results/round-5-live-b/runbook.md#4-tc-b-t07"
+      ],
+      "permissionState": "No live access revoked or changed",
+      "executionCounts": { "liveRuns": 0, "localPassed": 340, "paidModelCalls": 0, "jiraWrites": 0 },
+      "blocker": "Coordinated access revoke/restore window with Agent A and approved sanitized model-input instrumentation",
+      "requiredIntervention": "Authorize temporary Member access revoke/restore on DVQ/DVD and confirm sanitized instrumentation path with Agent A",
+      "restorationStatus": "Not modified (existing DVQ/DVD fixtures and roles preserved)"
+    },
+    {
+      "id": "TC-C-M06",
+      "priority": "P0",
+      "build": "unconfirmed (local 7ab044c)",
+      "sourceSha": "7ab044c",
+      "sites": {
+        "docket-jira-qa-2026": "Blocked",
+        "docket-jira-dev-2026": "Blocked"
+      },
+      "status": "Blocked",
+      "role": "Admin / Member (third account optional for identical display names)",
+      "testInput": "Waiting on others, Waiting on me, Team waiting and Risks; explicit deadlines, undated, overdue ordering, today/future boundaries, accountId separation, stable ties, Asia/Seoul and America/Los_Angeles calendar transitions, UTC fallback, narrow panels, keyboard focus, long text, light/dark themes",
+      "expectedResult": "Consistent bucket/deadline/UTC fallback display across all waiting tabs and Risks, accountId-keyed separation, stable ties, and zero UI overflow/a11y/theme defects",
+      "actualResult": "Fixed defect where needsReview (Risks) omitted issueKey, bucket, assumedUtc, overdue risk and timeZone. Local tests (test/waiting-deadlines.test.mjs, test/round5-live-b.test.mjs) and 6 browser verification suites passed across 320-1280px, light/dark themes, and keyboard focus. Live deployed verification of c76cc5b/7ab044c remains blocked pending Agent A deployment confirmation.",
+      "evidenceReferences": [
+        "test/waiting-deadlines.test.mjs",
+        "test/round5-live-b.test.mjs",
+        "test/surface-browser.mjs",
+        "docs/qa/results/round-5-live-b/runbook.md#5-tc-c-m06"
+      ],
+      "permissionState": "No live permissions changed; Guardian and app Jira writes disabled",
+      "executionCounts": { "liveRuns": 0, "localPassed": 340, "paidModelCalls": 0, "jiraWrites": 0 },
+      "blocker": "Shared Forge deployment build/window from Agent A (plus optional third test account for identical display name separation on live Jira)",
+      "requiredIntervention": "Agent A to deploy 7ab044c (includes c76cc5b waiting fixes + Risks deadline/issueKey fix) and confirm testing window; optionally authorize a 3rd account for identical display names",
+      "restorationStatus": "Not modified (existing DVQ/DVD fixtures preserved)"
+    }
+  ]
+}
