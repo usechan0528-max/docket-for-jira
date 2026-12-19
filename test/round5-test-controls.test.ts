@@ -155,8 +155,10 @@ function project(count:number) {
       issue:async(_a:string,id:string)=>({projectId:PROJECT,issueKey:id,browse:true})}},caller,payload);
   const controls:TestControls={installationId:INSTALL,projectId:PROJECT,accountId:MINA,expiresAt:Date.now()+hour,events:true};
   const pushed:unknown[]=[];
+  const queued:unknown[]=[];
   const consume=(body:unknown,active:TestControls|null=controls)=>consumeProject({store,installationId:INSTALL,controls:active,
-    clock:clock.now,process:(event,observe)=>projectEventHandler({...deps,observe},event)},body);
+    clock:clock.now,push:async next=>{queued.push(next);},projects:async()=>[PROJECT],
+    process:(event,observe)=>projectEventHandler({...deps,observe},event)},body);
   const delivery=(type:string,issueId:string,stamp:number)=>queuedProjectEvent({eventType:"avi:jira:"+type,
     issue:{id:issueId,fields:{project:{id:PROJECT},updated:jira.issues.get(issueId)?.updatedAt}},timestamp:stamp});
   const panel=eventControls(store,INSTALL,PROJECT,clock.now);
@@ -167,22 +169,79 @@ function project(count:number) {
     const view:any=await call({action:"settings.view"});
     expect((await call({action:"settings.update",expectedVersion:view.data.version,enabled:true}) as any).ok).toBe(true);
   };
-  return {store,jira,model,ids,deps,consume,delivery,panel,act,pushed,results,enable,clock};
+  return {store,jira,model,ids,deps,consume,delivery,panel,act,pushed,queued,results,enable,clock};
 }
 
-test("without controls the queue consumer is the product path: no log, no reconcile body, no hold",async()=>{
+test("without controls the queue consumer is the product path: no log and no hold",async()=>{
   const w=project(2);
   await w.enable();
   await w.panel.hold(w.ids[0]!,1);
   const before=await w.panel.view();
-  expect(await w.consume({type:"reconcile",projectId:PROJECT},null)).toBeNull();
   expect(await w.consume(w.delivery("created:issue",w.ids[0]!,1),null)).toEqual([{projectId:PROJECT,outcome:"processed"}]);
   expect(await w.consume({junk:true},null)).toBeNull();
-  expect(await w.panel.view()).toEqual(before);
-  // Controls for another installation or project are the same as none.
+  expect(await w.consume({type:"reconcile",projectId:PROJECT,extra:1},null)).toBeNull();
+  expect(await w.consume({type:"reconcile",projectId:PROJECT,hop:65},null)).toBeNull();
+  // Controls for another installation are the same as none.
   const other={installationId:"other",projectId:PROJECT,accountId:MINA,expiresAt:Date.now()+hour,events:true};
-  expect(await w.consume({type:"reconcile",projectId:PROJECT},other)).toBeNull();
-  expect(await w.consume({type:"reconcile",projectId:"999"})).toBeNull();
+  expect(await w.consume({type:"reconcile",projectId:PROJECT},other)).toEqual([{projectId:PROJECT,outcome:"processed"}]);
+  expect(await w.panel.view()).toEqual(before);
+  expect(await w.results()).toHaveLength(2);
+});
+
+test("M03: the hourly check fans out per project and a project that is not enabled does nothing",async()=>{
+  const w=project(1);
+  expect(await w.consume({type:"reconcile"},null)).toEqual([]);
+  expect(w.queued).toEqual([{type:"reconcile",projectId:PROJECT,hop:0}]);
+  expect(await w.consume(w.queued[0],null)).toEqual([{projectId:PROJECT,outcome:"ignored"}]);
+  expect(w.queued).toHaveLength(1);
+  expect(w.model.calls).toHaveLength(0);
+});
+
+test("T06: an invocation stops at its work deadline, saves what it analysed and queues the rest, up to the hop limit",async()=>{
+  const w=project(7);
+  await w.enable();
+  // Each analysis takes 30 seconds of wall clock; the invocation may work for 75.
+  let wall=0;
+  const interpret=w.deps.interpreter.interpret.bind(w.deps.interpreter);
+  w.deps.interpreter={...w.deps.interpreter,interpret:async(input:Parameters<typeof interpret>[0])=>{
+    wall+=30_000;
+    return interpret(input);
+  }} as ProjectEventDeps["interpreter"];
+  w.deps.now=()=>wall;
+  expect(await w.consume({type:"reconcile",projectId:PROJECT})).toEqual([{projectId:PROJECT,outcome:"processed"}]);
+  expect(await w.results()).toHaveLength(3);
+  expect(w.queued).toEqual([{type:"reconcile",projectId:PROJECT,hop:1}]);
+  expect((await w.panel.view()).log.at(-1)).toMatchObject({outcome:"processed",attempts:3,retryLimit:0,pending:4});
+  await w.consume(w.queued[0]);
+  expect(await w.results()).toHaveLength(6);
+  expect(w.queued[1]).toEqual({type:"reconcile",projectId:PROJECT,hop:2});
+  await w.consume(w.queued[1]);
+  expect(await w.results()).toHaveLength(7);
+  expect(w.queued).toHaveLength(2);
+  expect(w.model.calls).toHaveLength(7);
+
+  // At the hop limit nothing more is queued even when work remains.
+  const capped=project(7);
+  await capped.enable();
+  let later=0;
+  const base=capped.deps.interpreter.interpret.bind(capped.deps.interpreter);
+  capped.deps.interpreter={...capped.deps.interpreter,interpret:async(input:Parameters<typeof base>[0])=>{
+    later+=80_000;
+    return base(input);
+  }} as ProjectEventDeps["interpreter"];
+  capped.deps.now=()=>later;
+  await capped.consume({type:"reconcile",projectId:PROJECT,hop:8});
+  expect(await capped.results()).toHaveLength(1);
+  expect(capped.queued).toEqual([]);
+});
+
+test("M03: nothing is queued again when an invocation analysed nothing",async()=>{
+  const w=project(3);
+  await w.enable();
+  w.deps.limits={maxAnalyses:0};
+  await w.consume({type:"reconcile",projectId:PROJECT});
+  expect((await w.panel.view()).log.at(-1)).toMatchObject({attempts:0,pending:3});
+  expect(w.queued).toEqual([]);
 });
 
 test("T06: held deliveries replay duplicated and reversed, a discarded one is recovered by reconcile, with one result each",async()=>{

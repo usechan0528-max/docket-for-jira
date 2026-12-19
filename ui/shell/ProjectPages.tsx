@@ -250,7 +250,7 @@ function Inventory() {
 const testEvents=z.object({holds:z.record(z.string(),z.number()),
   captured:z.array(z.object({eventType:z.string(),issueId:z.string(),eventId:z.string()})),
   log:z.array(z.object({at:z.string(),eventType:z.string(),issueId:z.string().nullable(),eventId:z.string().nullable(),
-    outcome:z.string(),attempts:z.number().nullable(),retryLimit:z.number().nullable()}))});
+    outcome:z.string(),attempts:z.number().nullable(),retryLimit:z.number().nullable(),pending:z.number().nullish()}))});
 
 /** Shown only while an operator has enabled development test controls for this project and admin. */
 export function TestEvents({call=hostCall}:{call?:typeof hostCall}) {
@@ -286,9 +286,9 @@ export function TestEvents({call=hostCall}:{call?:typeof hostCall}) {
     {view && <p role="status">{Object.keys(view.holds).length} hold(s) · {view.captured.length} held delivery(ies) · {view.log.length} log row(s)</p>}
     {view && view.log.length>0 && <table><caption>Delivery log (ids and counts only)</caption>
       <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Event</th><th scope="col">Issue id</th><th scope="col">Delivery</th>
-        <th scope="col">Outcome</th><th scope="col">Analyses</th><th scope="col">Retry allowance</th></tr></thead>
+        <th scope="col">Outcome</th><th scope="col">Analyses</th><th scope="col">Retry allowance</th><th scope="col">Still queued</th></tr></thead>
       <tbody>{view.log.map((r,i)=><tr key={i}><td>{r.at}</td><td>{r.eventType.replace("avi:jira:","")}</td><td>{r.issueId ?? "—"}</td>
-        <td>{r.eventId?r.eventId.slice(0,12):"—"}</td><td>{r.outcome}</td><td>{r.attempts ?? "—"}</td><td>{r.retryLimit ?? "—"}</td></tr>)}</tbody>
+        <td>{r.eventId?r.eventId.slice(0,12):"—"}</td><td>{r.outcome}</td><td>{r.attempts ?? "—"}</td><td>{r.retryLimit ?? "—"}</td><td>{r.pending ?? "—"}</td></tr>)}</tbody>
     </table>}
   </section>;
 }

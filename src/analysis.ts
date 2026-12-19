@@ -5,6 +5,7 @@ import {automaticGrant,rulesOnly} from "./forge/interactive";
 import type {AsyncEvent} from "@forge/events";
 import {queuedProjectEvent,projectEventHandler,type ProjectEventDeps} from "./forge/hosts/project-events";
 import {consumeProject,pushProject,PROJECT_QUEUE} from "./forge/project-queue";
+import {ProjectRecords} from "./forge/hosts/project";
 import {activeTestControls} from "./forge/test-controls";
 
 function processEvent(event:unknown,observe?:ProjectEventDeps["observe"]) {
@@ -21,11 +22,14 @@ export async function intake(event:unknown) {
 export async function consume(event:AsyncEvent) {
   if(event.queueName!==PROJECT_QUEUE) return;
   const context=getAppContext();
-  const outcomes=await consumeProject({store:revisions,installationId:context.installationAri.installationId,
+  const installationId=context.installationAri.installationId;
+  const outcomes=await consumeProject({store:revisions,installationId,push:pushProject,
+    projects:()=>ProjectRecords.indexed(revisions,installationId),
     controls:activeTestControls(()=>context.environmentType),process:processEvent},event.body);
   if(outcomes && process.env.DOCKET_PROJECT_GRANTS) console.info("Docket project event",outcomes.map(o=>o.outcome).join(",") || "untracked");
 }
 export async function reconcile() {
-  await Promise.all([processEvent({type:"reconcile"}),
+  // The hourly trigger only queues the check: analysis runs in the queue consumer, within its time limit.
+  await Promise.all([pushProject({type:"reconcile"}),
     reconcileConfiguredBilling(revisions,getAppContext().installationAri.installationId)]);
 }

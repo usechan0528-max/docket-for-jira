@@ -72,13 +72,16 @@ export interface EventLogRow {
   outcome:string;
   attempts:number|null;
   retryLimit:number|null;
+  /** Issues still queued when the invocation saved. */
+  pending?:number|null;
 }
 interface EventState {holds:Record<string,number>;captured:QueuedEvent[];log:EventLogRow[]}
 const empty=():EventState=>({holds:{},captured:[],log:[]});
 const scopeOf=(installationId:string,projectId:string)=>({area:"project" as const,installationId,projectId});
-const row=(at:string,event:QueuedEvent|null,outcome:string,attempts:number|null=null,retryLimit:number|null=null):EventLogRow=>({
+const row=(at:string,event:QueuedEvent|null,outcome:string,attempts:number|null=null,retryLimit:number|null=null,
+  pending:number|null=null):EventLogRow=>({
   at,eventType:event?.eventType ?? "reconcile",issueId:event?.issue.id ?? null,eventId:event?.timestamp ?? null,
-  outcome,attempts,retryLimit
+  outcome,attempts,retryLimit,pending
 });
 const append=(state:EventState,rows:EventLogRow[]):EventState=>{
   const log=[...state.log,...rows];
@@ -104,8 +107,8 @@ export function eventControls(store:RevisionStore,installationId:string,projectI
       if(left>1) holds[event.issue.id]=left-1; else delete holds[event.issue.id];
       return {state:append({...state,holds,captured:[...state.captured,event]},[row(clock(),event,"held")]),result:true};
     }),
-    record:(event:QueuedEvent|null,outcome:string,attempts:number|null,retryLimit:number|null)=>
-      change(state=>({state:append(state,[row(clock(),event,outcome,attempts,retryLimit)]),result:undefined})),
+    record:(event:QueuedEvent|null,outcome:string,attempts:number|null,retryLimit:number|null,pending:number|null=null)=>
+      change(state=>({state:append(state,[row(clock(),event,outcome,attempts,retryLimit,pending)]),result:undefined})),
     /**
      * Takes every withheld delivery. "discard" drops them (a missed event); otherwise they are
      * returned oldest or newest first, each repeated `copies` times, for the caller to queue.
