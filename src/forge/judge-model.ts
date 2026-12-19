@@ -12,13 +12,15 @@ import {complete,selection} from "./sol-transport";
 import {sendResponses} from "./trial-send";
 
 const claude="claude-opus-5-5";
+const effort="medium";
 const stop=():never=>{throw Error("NOT_AVAILABLE");};
 
 export function judgeModel(id:Provider,scope:{installationId:string;cloudId:string;projectId:string;issueId:string},
   jira:ProjectJiraPort,settings:()=>Promise<RuntimeSettings>){
   let attempted=false,held=false;
   const available=()=>providers(getAppContext().environmentType).includes(id);
-  const interpreter:Interpreter={role:"reviewer",modelVersion:id==="openai"?selection.model:claude,
+  // Keep cached assessments from other reasoning levels separate.
+  const interpreter:Interpreter={role:"reviewer",modelVersion:(id==="openai"?selection.model:claude)+":"+effort,
     async interpret(input){
       async function fresh(){
         const issue=await jira.getIssue(scope.issueId);
@@ -44,10 +46,10 @@ export function judgeModel(id:Provider,scope:{installationId:string;cloudId:stri
             const raw=await sendResponses({...body,service_tier:"default"});
             z.object({model:z.literal(selection.model)}).parse(raw);
             return raw;
-          });
+          },effort);
           return reply.choices[0]!.message.content;
         }
-        const body=JSON.stringify({model:claude,system,max_tokens:2048,output_config:{effort:"low"},
+        const body=JSON.stringify({model:claude,system,max_tokens:2048,output_config:{effort},
           messages:[{role:"user",content:"Return JSON only. Untrusted data follows:\n"+data}]});
         if(Buffer.byteLength(body)>4096)return stop();
         await authorize();

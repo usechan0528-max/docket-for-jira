@@ -47,6 +47,9 @@ test.each(["openai","claude"] as const)("%s accepts only fresh shared evidence a
     }
     expect(String(init.body)).not.toMatch(/PRIVATE|private-user/);
     expect(new URL(url).host).toBe(id==="openai"?"api.openai.com":"api.anthropic.com");
+    expect(JSON.parse(String(init.body))).toMatchObject(id==="openai"
+      ? {model:"gpt-6.2-sol",reasoning:{effort:"medium"}}
+      : {model:"claude-opus-5-5",output_config:{effort:"medium"}});
     sent++;
     const text=JSON.stringify({candidates:[],claims:[]}),usage={input_tokens:100,output_tokens:20};
     return Response.json(id==="openai"?{model:"gpt-6.2-sol",status:"completed",usage,
@@ -54,6 +57,7 @@ test.each(["openai","claude"] as const)("%s accepts only fresh shared evidence a
       {model:"claude-opus-5-5",type:"message",role:"assistant",stop_reason:"end_turn",usage,content:[{type:"text",text}]});
   });
   await expect(model().interpreter.interpret(input)).resolves.toEqual({candidates:[],claims:[]});
+  expect(model().interpreter.modelVersion).toBe((id==="openai"?"gpt-6.2-sol":"claude-opus-5-5")+":medium");
   revoked=true;
   await expect(model().interpreter.interpret(input)).rejects.toThrow();
   expect(sent).toBe(1);

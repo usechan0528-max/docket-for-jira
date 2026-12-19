@@ -88,6 +88,8 @@ try {
 
 ## 심사용 운영 패키지
 
+- 심사용 모델은 `gpt-6.2-sol`과 `claude-opus-5-5`로 고정한다. 두 모델 모두 추론 수준은 `medium`이다. 이전 추론 수준의 결과는 재분석 시 캐시에서 재사용하지 않는다.
+
 - Jira 이슈의 Completion Check에서 모델을 선택하면 해당 이슈에 한해 외부 전송에 동의한다. 신규 프로젝트는 수동 분석으로 시작한다. 기존 프로젝트의 비활성화, 일시 정지, 제외 라벨, 일일 제한과 접근권은 유지한다. 백그라운드 권한이나 게시 권한은 부여하지 않는다.
 - 운영자는 Forge production에 OPENAI_API_KEY, ANTHROPIC_API_KEY, DOCKET_JUDGE_SECRET(무작위 32바이트 이상), DOCKET_JUDGE_URL을 암호화해 저장한다. 키와 전체 트리거 주소는 명령행 인수, 로그, Git에 남기지 않는다. DOCKET_JUDGE_HUB는 예산 관리용 QA 운영 설치 UUID다. DOCKET_JUDGE_START는 최초 활성화 시각(Unix ms)이며 60일 후 자동 차단된다. 중단하려면 START를 해제하고 재배포한다. 재배포 시 시작 시각을 변경하지 않는다.
 - 최초 1회 npm run check 후 node scripts/forge-package.mjs --judging으로 준비 패키지를 생성하고 출력된 디렉터리에서 운영 배포 및 QA 설치를 실행한다. 해당 설치의 judge-reserve 웹 트리거(v1)를 생성한다. 이후 모든 배포는 로컬 DOCKET_JUDGE_ORIGIN에 이 트리거의 HTTPS origin만 지정해 동일한 패키지 명령으로 빌드한다. 생성된 디렉터리에서 운영 배포하고 필요한 설치 업그레이드를 진행한다. 기본 패키지와 개발 시험 패키지는 심사 배포에 사용하지 않는다.
