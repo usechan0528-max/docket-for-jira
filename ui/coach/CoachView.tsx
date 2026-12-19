@@ -34,6 +34,31 @@ function utcTime(ms: number) {
   return Number.isFinite(date.valueOf()) ? date.toISOString().replace("T", " ").slice(0, 19) : "Unavailable";
 }
 
+/** Unknown is shown as unknown, never as zero. */
+function minutes(value: number | null) {
+  return value === null ? "Unknown" : `${value} min`;
+}
+
+function rate(value: number | null) {
+  return value === null ? "Unknown" : `${Math.round(value * 100)}%`;
+}
+
+function DataQuality({ insights }: { insights: InsightsResult }) {
+  const q = insights.dataQuality;
+  if (!q) return null;
+  const parts = [`${q.sampleSize} task${q.sampleSize === 1 ? "" : "s"} in this period`];
+  if (q.initialDueUnknown > 0) parts.push(`first due date unknown for ${q.initialDueUnknown}`);
+  if (q.requestFactsUnknown > 0) parts.push(`request times unavailable for ${q.requestFactsUnknown}`);
+  if (q.aiEvidenceUnknown > 0) parts.push(`AI run record unavailable for ${q.aiEvidenceUnknown}`);
+  if (q.requestsWithTimes === 0) parts.push("no linked requests with recorded times");
+  return (
+    <p className="coach-muted" aria-label="Data completeness">
+      Data: {parts.join(" · ")}
+      {q.completeness !== null && <> · {Math.round(q.completeness * 100)}% complete</>}
+    </p>
+  );
+}
+
 function SampleDetails({ insights }: { insights: InsightsResult }) {
   const { provenance, metrics } = insights;
   if (!provenance || !metrics) return null;
@@ -136,25 +161,37 @@ export function CoachView({
                     <td>{insights.metrics.previousPeriod.loggedMinutesUnion} min</td>
                   </tr>
                   <tr>
-                    <th scope="row">Response / Fulfillment median</th>
+                    <th scope="row">On time (first / current due date)</th>
                     <td>
-                      {insights.metrics.currentPeriod.medianResponseMinutes ?? "N/A"}m /{" "}
-                      {insights.metrics.currentPeriod.medianFulfillmentMinutes ?? "N/A"}m
+                      {rate(insights.metrics.currentPeriod.initialDueOnTimeRate)} /{" "}
+                      {rate(insights.metrics.currentPeriod.currentDueOnTimeRate)}
                     </td>
                     <td>
-                      {insights.metrics.previousPeriod.medianResponseMinutes ?? "N/A"}m /{" "}
-                      {insights.metrics.previousPeriod.medianFulfillmentMinutes ?? "N/A"}m
+                      {rate(insights.metrics.previousPeriod.initialDueOnTimeRate)} /{" "}
+                      {rate(insights.metrics.previousPeriod.currentDueOnTimeRate)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th scope="row">First reply / Fulfilled (median)</th>
+                    <td>
+                      {minutes(insights.metrics.currentPeriod.medianResponseMinutes)} /{" "}
+                      {minutes(insights.metrics.currentPeriod.medianFulfillmentMinutes)}
+                    </td>
+                    <td>
+                      {minutes(insights.metrics.previousPeriod.medianResponseMinutes)} /{" "}
+                      {minutes(insights.metrics.previousPeriod.medianFulfillmentMinutes)}
                     </td>
                   </tr>
                 </tbody>
               </table>
+              <DataQuality insights={insights} />
               <SampleDetails insights={insights} />
 
               <p className="coach-muted">
                 AI assistance:{" "}
                 {insights.metrics.aiAssistance.insufficientSample
-                  ? "Insufficient comparison samples to estimate time saved."
-                  : `Estimated ${insights.metrics.aiAssistance.estimatedMinutesSaved} minutes saved.`}
+                  ? `Not enough tasks to compare (${insights.metrics.aiAssistance.assistedCount} with a recorded AI run, ${insights.metrics.aiAssistance.unassistedCount} without).`
+                  : `Estimated ${insights.metrics.aiAssistance.estimatedMinutesSaved} minutes saved, from recorded AI runs and logged time.`}
               </p>
             </section>
 

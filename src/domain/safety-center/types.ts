@@ -29,6 +29,8 @@ export interface WorkItem {
 }
 
 export interface ScopeControl {
+  /** Optional area binding for controls over non-global job identifiers. */
+  area?: Area;
   target: ControlTarget;
   state: "active" | "paused" | "terminated";
   version: number;

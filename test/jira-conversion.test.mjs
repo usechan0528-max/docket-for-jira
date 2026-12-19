@@ -261,6 +261,10 @@ test('an unresolved lost create is never resent; a later reconcile links the iss
   const retry = await confirmWith(env, previewed, { idempotencyKey: 'convert-2' });
   assert.equal(retry.code, 'WRITE_UNKNOWN');
   assert.equal(env.jira.writes.length, 1);
+  env.personal.tasks.get('task-1').version++;
+  const edited = await confirmWith(env, await preview(env), { idempotencyKey: 'after-edit' });
+  assert.equal(edited.code, 'WRITE_UNKNOWN');
+  assert.equal(env.jira.writes.length, 1);
   visible = true;
   const recovered = await reconcileConversion({ caller: caller(), taskId: 'task-1', draftVersion: 3 }, env.deps);
   assert.equal(recovered.ok, true, recovered.code);

@@ -41,7 +41,9 @@ export type Admission = { ok: true } | { ok: false; reason: "STOPPED" | "TERMINA
  */
 export function admit(state: ControlState,
                       work: Pick<WorkItem, "area" | "teamId" | "agentId" | "taskId" | "enqueuedAt">): Admission {
-  const scopes = enclosingTargets(work).map(t => state.scopes[scopeKey(t)]).filter((s): s is ScopeControl => !!s);
+  const targets = new Set(enclosingTargets(work).map(scopeKey));
+  const scopes = Object.values(state.scopes).filter(control =>
+    (!control.area || areaKey(control.area) === areaKey(work.area)) && targets.has(scopeKey(control.target)));
   if (scopes.some(s => s.state === "terminated")) return { ok: false, reason: "TERMINATED" };
   if (scopes.some(s => s.state === "paused")) return { ok: false, reason: "STOPPED" };
   if (scopes.some(s => s.stoppedAt !== null && work.enqueuedAt <= s.stoppedAt)) return { ok: false, reason: "STALE" };

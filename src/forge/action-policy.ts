@@ -1,3 +1,4 @@
+import type {TeamDeployment} from "../domain/deployments/types";
 import {conversationEvidence} from "./conversation-evidence";
 import type { Ledger } from "../domain/runs";
 import { stopCheck } from "../domain/safety-center/controls";
@@ -39,8 +40,27 @@ async function currentSources(record:Readonly<ApprovalRecord>,revisions:Revision
     const scope=record.visibility==="private" ?
       {area:"personal" as const,installationId:caller.installationId,ownerId:caller.accountId} :
       {area:"project" as const,installationId:caller.installationId,projectId:record.target.projectId};
+    // Bind to the exact room assignment, never another team in the same project.
+    type Directory={version:number;rooms:{id:string;deploymentId:string;deployment?:TeamDeployment}[];
+      deployments?:TeamDeployment[]};
+    const row=await revisions.read<Directory>(scope,"messenger:deployments");
+    if(!row || row.version!==row.value.version) return false;
+    const rooms=row.value.rooms.filter(r=>r.id===conversationId);
+    const room=rooms[0];
+    if(!room || rooms.length!==1) return false;
+    const matches=row.value.deployments?.filter(d=>d.deploymentId===room.deploymentId);
+    const deployment=matches ? (matches.length===1 ? matches[0] : undefined) : room.deployment;
+    if(!deployment || deployment.deploymentId!==room.deploymentId ||
+      deployment.status!=="Active" || deployment.leaderSuspended) return false;
+    // Equality is ambiguous at millisecond precision. A new request is required.
+    if(deployment.leaderChangedAt!==undefined){
+      const changed=Date.parse(deployment.leaderChangedAt);
+      if(!Number.isSafeInteger(record.createdAt) || !Number.isFinite(changed) ||
+        record.createdAt<=changed) return false;
+    }
     const current=await conversationEvidence(revisions,scope,caller,conversationId,messages[0].sourceId.slice(8));
-    if(!current || current.revision!==messages[0].revision) return false;
+    if(!current || current.revision!==messages[0].revision ||
+      (await revisions.read(scope,"messenger:deployments"))?.version!==row.version) return false;
   } else if(messages.length) return false;
   const taskRefs=record.evidence.filter(ref=>ref.sourceId.startsWith("task:"));
   if(taskId){
@@ -77,9 +97,10 @@ export function liveApprovals(revisions:RevisionStore, caller:Caller):ApprovalsH
     },
     access:()=>({accountId,
       writeGuardResource:record=>record.links.conversationId?"messenger:deployments":undefined,
-      current:record=>record.visibility!=="team",
+      current:record=>!!record.links.conversationId ||
+        (record.visibility!=="team" && record.executor.kind==="user"),
       async executionVersion(record){
-        if(record.history.at(-1)?.kind!=="approved") return undefined;
+        if(!["approved","claimed"].includes(record.history.at(-1)?.kind ?? "")) return undefined;
         const {installationId}=caller;
         const row=await revisions.read<Ledger>({area:"execution",installationId},"ledger");
         const controls=row?.value.controls;
@@ -92,8 +113,8 @@ export function liveApprovals(revisions:RevisionStore, caller:Caller):ApprovalsH
       async revalidate(record,op){
         if(!await currentSources(record,revisions,caller)) return false;
         if(op==="read") return true;
-        if(record.history.at(-1)?.kind==="approved" &&
-          (record.visibility!=="private" || record.action!=="save_memory" || record.executor.kind!=="user")) return false;
+        if(["approved","claimed"].includes(record.history.at(-1)?.kind ?? "") &&
+          ((record.visibility!=="private" && record.visibility!=="team") || record.executor.userId!==accountId || record.action!=="save_memory" || record.executor.kind!=="user")) return false;
         const version=await forgeTargetVersion(record.target);
         return version!==null && (record.status==="cancelled" || version===record.target.sourceVersion);
       }

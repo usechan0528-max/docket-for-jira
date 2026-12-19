@@ -1,0 +1,45 @@
+{
+  "generatedAt": "2026-12-19T12:20:00.000Z",
+  "baselineCommit": "9cda95e3feebdc252c648dcbbf3cdcec2f3ed320",
+  "confirmedProductDefects": [],
+  "notesAndOpenItems": [
+    {
+      "id": "PERF-001",
+      "priority": "info",
+      "prd": "P19",
+      "testedCommit": "9cda95e3feebdc252c648dcbbf3cdcec2f3ed320",
+      "owner": "Claude",
+      "reproduction": "node test/closure-local-benchmark.mjs",
+      "expected": "Unchanged passes reuse cached facts for active working sets.",
+      "actual": "At 100 and 1,000 issues (1 or 5 scopes), 0 extra preprocess calls occur. At 5,000 concurrent issues in one sweep, src/domain/facts.ts:61 evicts entries above 2,048, causing 5,000 re-preprocesses and 10,240 decide calls per sweep.",
+      "evidence": "docs/qa/results/closure-local/performance.json"
+    },
+    {
+      "id": "NOTE-001",
+      "priority": "low",
+      "prd": "P14",
+      "testedCommit": "9cda95e3feebdc252c648dcbbf3cdcec2f3ed320",
+      "owner": "Claude",
+      "reproduction": "npx.cmd vitest run test/final-local-approval-execution.test.ts",
+      "expected": "Confirm product rule: should 'conditional' remain 'waiting' (never auto-approved) or escalate to 'needs_review'?",
+      "actual": "In src/domain/requests/evaluate.ts:139, 'conditional' keeps state='waiting' with reason='conditional' and fulfilledBy=null.",
+      "evidence": "test/final-local-approval-execution.test.ts"
+    },
+    {
+      "id": "ENV-001",
+      "priority": "info",
+      "prd": "Local Harness",
+      "testedCommit": "9cda95e3feebdc252c648dcbbf3cdcec2f3ed320",
+      "owner": "Environment",
+      "reproduction": "node scripts/forge-pins.mjs --check",
+      "expected": "Pass when node_modules is installed directly inside the worktree.",
+      "actual": "Fails only when node_modules is linked via a Windows directory junction because realpath resolves to the shared checkout.",
+      "evidence": "local command output"
+    }
+  ],
+  "trackedIntegrationGapsFromFinalReview": {
+    "source": "docs/FINAL_INTEGRATION_REVIEW.md",
+    "codex": ["P05 (copy-only / write release gate)", "P07 (cross-retry identity live check)", "P12 (multi-source & 3rd-account live check)", "P13 (convertPreview/convertReconcile only)", "P16 (per-task/team/agent controls beyond area)", "P17 (per-scope editable limits & live billing)", "P18 (Guardian execution disabled by release gate)"],
+    "claude": ["P03 (consistent published version wiring)", "P04 (leaderChangedAt approval revalidation)", "P08 (messenger-workflow.ts hardcoded accountId channel/fallback)", "P09 (assembleAgentContext host invocation)", "P10 (live citation/permission enforcement)", "P11 (host memory scoping & de-identification)", "P15 (studio-feed.ts aiAssisted hardcoded false)"]
+  }
+}

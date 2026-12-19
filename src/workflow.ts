@@ -3,13 +3,15 @@ import {getAppContext} from "@forge/api";
 import type {AsyncEvent} from "@forge/events";
 import {revisions} from "./forge/database";
 import {backgroundAccountAccess,backgroundProjectAccess} from "./forge/jira-evidence";
-import {workflowRuntime} from "./forge/workflow-runtime";
+import {studioAgentContextPort} from "./forge/studio-agent-runtime";
+import {createWorkflowRuntime} from "./forge/workflow-runtime";
 import {consumeWorkflow,workflowProvider,type WorkflowPorts} from "./forge/workflow-runner";
 
 const queue="docket-workflows";
 const ports:WorkflowPorts={
   sources:scope=>channelSources(revisions,scope),
-  runtime:workflowRuntime,account:backgroundAccountAccess,access:backgroundProjectAccess,
+  runtime:createWorkflowRuntime({agentContext:studioAgentContextPort(revisions,backgroundProjectAccess)}),
+  account:backgroundAccountAccess,access:backgroundProjectAccess,
   async publish(ticket){
     const {Queue}=await import("@forge/events");
     await new Queue({key:queue}).push({body:{ticket},concurrency:{key:"docket-execution",limit:2}});
