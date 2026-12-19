@@ -31,3 +31,20 @@ test("the runtime requires complete public evidence with the original revision",
   facts.complete=false;
   expect(check()).toBe(false);
 });
+
+test("analysis consent binds the author, synthetic issue, public corpus, expiry and installation",async()=>{
+  const {snapshotGrant}=await import("../src/forge/snapshot-grant");
+  const active=activation("dev","22","DEVELOPMENT",1000,config)!;
+  const source={id:"comment:5",issueId:"31",visibility:"public",revision:"5",mentions:[],references:[],
+    blocks:[{kind:"text",text:"Test data"}]};
+  const facts={complete:true,installationId:"dev",issueId:"31",issueKey:"DVD-63",projectId:"22",sources:[source]};
+  const make=()=>snapshotGrant(active,"actor",facts as never,["r5b"]);
+  expect(make()).toMatchObject({issueKey:"DVD-63",expiresAt:2000,model:"claude-haiku-4-5-20251001"});
+  expect(JSON.stringify(make())).not.toContain("Test data");
+  expect(snapshotGrant(active,"actor",facts as never,[])).toBeNull();
+  source.visibility="restricted";
+  expect(make()).toBeNull();
+  source.visibility="public";
+  facts.projectId="99";
+  expect(make()).toBeNull();
+});

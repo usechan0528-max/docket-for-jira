@@ -21,7 +21,7 @@ const status=z.object({state:z.string(),reasons:z.array(z.string()),discovering:
 const settings=z.object({roles:z.array(z.string()).optional(),enabled:z.boolean(),paused:z.boolean(),version:z.number(),mode:z.string(),canEdit:z.boolean(),
   policyVersion:z.number().int().positive().optional(),excludedLabels:z.array(z.string()).optional(),
   dailyLimit:z.number().nullable().optional(),reviewers:z.array(z.string()).nullable().optional(),generation:z.number().optional(),status:status.optional(),
-  testControls:z.boolean().optional()});
+  reviewProject:z.string().optional(),testControls:z.boolean().optional()});
 const inventory=z.object({items:z.array(z.object({issueId:z.string(),issueKey:z.string(),phase:z.string(),statusCategory:z.string()})),
   total:z.number(),next:z.string().nullable(),discovering:z.boolean(),parked:z.number()});
 const activityRow=z.object({id:z.string().optional(),issueId:z.string().optional(),change:z.string(),requestId:z.string(),at:z.string(),
@@ -340,6 +340,28 @@ export function TestEvents({call=hostCall}:{call?:typeof hostCall}) {
   </section>;
 }
 
+function ReviewConsent({project}:{project:string}){
+  const [note,setNote]=useState("");
+  const [saving,setSaving]=useState(false);
+  return <section><h3>Synthetic issue review</h3>
+    <p>Allow Anthropic to review current public text on the eight r5b test issues {project}-59 through {project}-66.
+      Edits require new consent. Review is limited to the active development window.</p>
+    <button disabled={saving} onClick={async()=>{
+      setSaving(true);
+      const saved:string[]=[];
+      for(let i=59;i<=66;i++){
+        const issueKey=project+"-"+i;
+        try{
+          const r=await hostCall("project.call",{action:"analysis.consent",confirmed:true,issueKey});
+          if(z.object({issueKey:z.literal(issueKey)}).safeParse(r).success) saved.push(issueKey);
+        }catch{/* Keep unverified issues excluded. */}
+        setNote("Authorized "+saved.length+" of 8 · "+saved.join(", "));
+      }
+      setSaving(false);
+    }}>Authorize eight public snapshots</button>
+    <p role="status">{note}</p></section>;
+}
+
 export function ProjectSettings() {
   const {data,busy,run,feedback}=useProject(settings,"settings.view","settings");
   return <>{feedback}{data?.canEdit && <section className="docket-fade">
@@ -357,6 +379,7 @@ export function ProjectSettings() {
     </div>
     <AnalysisScope key={data.version} data={data} run={run}/>
     {data.enabled && <Inventory/>}
+    {data.reviewProject && data.enabled && !data.paused && <ReviewConsent project={data.reviewProject}/>}
     {data.testControls && <TestEvents/>}
     <h3>Background access</h3>
     <p>Allow Docket to read shared issue content under your account for this project. Reauthorize after a stop or policy change.</p>

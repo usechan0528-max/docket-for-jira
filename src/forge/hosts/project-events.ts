@@ -5,6 +5,7 @@ import { ProjectRuntime } from "../project/runtime.js";
 import type { ProjectJiraPort, RefreshSignals, RuntimeEvent } from "../project/types.js";
 import type { RevisionStore } from "../storage.js";
 import { fencedStore, projectModels, ProjectRecords, runtimeSettings, type ParkedEvent } from "./project.js";
+import {snapshots} from "../snapshot-grant";
 import { changedIncidents, type GuardianEventPort } from "../guardian-events.js";
 import { ProjectResultStore } from "../project-results.js";
 
@@ -175,7 +176,8 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
   const cache = await records.cache();
   const runtime = ProjectRuntime.restore({
     installationId: deps.installationId, projectId, jira: grant.jira, interpreter: grant.model?.interpreter ?? deps.interpreter, budget: grant.model?.budget ?? deps.budget,
-    modelFor: !grant.model && grant.accountId ? projectModels(records, settings.value, grant.accountId, grant.jira, deps.clock, true) : undefined,
+    modelFor: !grant.model && grant.accountId ? projectModels(records, settings.value, grant.accountId, grant.jira, deps.clock, true,
+      await snapshots(deps.revisions,deps.installationId,projectId,settings.value.generation)) : undefined,
     clock: deps.clock, store: fencedStore(records, settings.value, deps.clock, { allowRemove: true }),
     ...(deps.signals ? { signals: deps.signals } : {})
   }, runtimeSettings(settings.value), tracking.value.runtime, cache.value);

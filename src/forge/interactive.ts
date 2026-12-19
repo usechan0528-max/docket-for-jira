@@ -1,3 +1,4 @@
+import {snapshotGrant,revision,consentResource,type Snapshots} from "./snapshot-grant";
 import {activation} from "./activation";
 import {contentHash} from "../domain/actions";
 import {guardianPreferences} from "./hosts/guardian-preferences";
@@ -278,6 +279,23 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       if(cmd.actionId!==actionId || cmd.payloadHash!==payloadHash || contentHash(payload)!==payloadHash) return fail("STALE_DRAFT");
       return jiraActionsHost(deps,caller,{action:"confirm",actionId,payloadHash,draftVersion,confirmed:true,idempotencyKey:"post-"+actionId});
     }
+    if(action==="analysis.consent" && enabled?.guardian && moduleKey==="docket-project"){
+      const {issueKey}=z.strictObject({action:z.literal("analysis.consent"),confirmed:z.literal(true),
+        issueKey:z.string().regex(/^(DVD|DVQ)-(59|6[0-6])$/)}).parse(input);
+      if(!issueKey.startsWith(enabled.key+"-") || !(await forgePermissions(accountId).project(accountId,projectId))?.admin) return fail();
+      const res=await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=project`);
+      const issue=res.ok && await res.json();
+      if(issue?.key!==issueKey || issue.fields?.project?.id!==projectId) return fail();
+      const live=await projectEvidence({installationId,projectId}).getIssue(issue.id);
+      if(live.kind!=="facts") return fail();
+      const snapshot=snapshotGrant(enabled,accountId,live.facts,live.labels);
+      const records=new ProjectRecords(store,installationId,projectId);
+      const settings=(await records.settings(now)).value;
+      if(!snapshot || !settings.enabled || settings.paused || await epoch(store,installationId,projectId)===null) return fail();
+      await store.transition<Snapshots,void>(records.project,consentResource,{},state=>({
+        state:{...state,[issueKey]:{snapshot,revision:revision(live.facts),generation:settings.generation}},result:undefined}));
+      return ok({issueKey});
+    }
     if(["sol.sync","sol.role","sol.usage"].includes(action)){
       if(!["docket-settings","docket-project"].includes(moduleKey) || !integrationEnabled(installationId) ||
          !(await forgePermissions(accountId).project(accountId,projectId))?.admin) return fail();
@@ -334,7 +352,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
     if(action==="background.set" && moduleKey!=="docket-issue") {
       const change=z.strictObject({action:z.literal("background.set"),enabled:z.boolean()}).parse(input);
       if(!await authorizeBackground(store,context,change.enabled))return fail();
-      if(change.enabled && (integrationEnabled(installationId) || process.env.DOCKET_SOL_PROJECT_GRANT)){
+      if(change.enabled && (enabled?.guardian || integrationEnabled(installationId) || process.env.DOCKET_SOL_PROJECT_GRANT)){
         // The first full check can take minutes: the queue consumer runs it, not this request.
         await pushProject({type:"reconcile",projectId,hop:0});
       }
@@ -358,6 +376,8 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
     const result=await projectHost({...rulesOnly,...scopedModel,useProjectModel:!scopedModel,
       revisions:store,permissions:forgePermissions(accountId),
       jira:()=>projectEvidence({installationId,projectId})},caller,command);
+    if(action==="settings.view" && result.ok && enabled?.guardian && moduleKey==="docket-project" && (result.data as {canEdit?:boolean}).canEdit)
+      return ok({...result.data as object,reviewProject:enabled.key,...(testing?{testControls:true}:{})});
     if(action==="settings.view" && result.ok && testing && (result.data as {canEdit?:boolean}).canEdit)
       return ok({...result.data as object,testControls:true});
     if(action==="settings.view" && result.ok && integrationEnabled(installationId) &&

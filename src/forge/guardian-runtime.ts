@@ -1,3 +1,5 @@
+import {snapshots} from "./snapshot-grant";
+import {ProjectRecords} from "./hosts/project";
 import {activation} from "./activation";
 import {chat} from "./anthropic";
 import {guardianEvents,ledgerGuardianBudget,type GuardianEventPort} from "./guardian-events";
@@ -42,7 +44,10 @@ export function projectGuardian(store:RevisionStore,installationId:string,projec
     const current=async()=>{
       if(!activation(installationId,projectId)?.guardian) return false;
       const source=await grant.jira.getIssue(issueId);
-      return source.kind==="facts" && currentIncident(event,source.facts,enabled.key);
+      if(source.kind!=="facts" || !source.labels.includes("r5b") || !currentIncident(event,source.facts,enabled.key)) return false;
+      const settings=(await new ProjectRecords(store,installationId,projectId).settings(()=>new Date().toISOString())).value;
+      const consent=await snapshots(store,installationId,projectId,settings.generation);
+      return settings.enabled && !settings.paused && !!consent?.(source.facts,accountId);
     };
     if(!await current()) return;
     const port=guardianEvents({

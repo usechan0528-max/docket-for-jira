@@ -34,11 +34,11 @@ async function request(model:string,body?:string,guardianProject?:string):Promis
 }
 
 // Resolve only configured IDs. Aliases resolving to a different ID are ineligible.
-export async function list(ids:readonly string[]){
+export async function list(ids:readonly string[],projectId?:string){
   const models:{model:string;status:string}[]=[];
   for(const model of new Set(ids)){
     const info=z.object({type:z.literal("model"),id:z.literal(model),
-      status:z.literal("active").optional()}).safeParse(await request(model));
+      status:z.literal("active").optional()}).safeParse(await request(model,undefined,projectId));
     if(info.success) models.push({model,status:"active"});
   }
   return {models};

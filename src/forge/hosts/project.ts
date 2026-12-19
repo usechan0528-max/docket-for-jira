@@ -1,3 +1,4 @@
+import {snapshots} from "../snapshot-grant";
 import {projectInterpreter} from "../project-model";
 import {isDeepStrictEqual} from "node:util";
 import {issueFingerprint, sanitisedText, shareableSources} from "../../domain/requests/sources";
@@ -279,7 +280,7 @@ export function fencedStore(records: ProjectRecords, start: ProjectSettingsRecor
 // ── Host ─────────────────────────────────────────────────────────────────────
 
 export function projectModels(records: ProjectRecords, start: ProjectSettingsRecord, accountId: string,
-  jira: ProjectJiraPort, clock: () => string, background: boolean): ProjectRuntimeOptions["modelFor"] {
+  jira: ProjectJiraPort, clock: () => string, background: boolean,consent?:Awaited<ReturnType<typeof snapshots>>): ProjectRuntimeOptions["modelFor"] {
   return (facts, policy, previous) => {
     if (facts.installationId !== records.installationId || facts.projectId !== records.projectId) return null;
     return projectInterpreter(records.revisions, accountId, facts, policy, async () => {
@@ -290,7 +291,7 @@ export function projectModels(records: ProjectRecords, start: ProjectSettingsRec
       const fresh = await jira.getIssue(facts.issueId);
       return fresh.kind === "facts" && !fresh.labels.some(l => live.excludedLabels.includes(l)) &&
         isDeepStrictEqual(fresh.facts, facts);
-    }, background, previous);
+    }, background, previous,consent?.(facts,accountId));
   };
 }
 
@@ -509,7 +510,8 @@ async function invoke(deps: ProjectHostDeps, caller: Caller, projectId: string, 
     installationId: caller.installationId, projectId, clock: deps.clock, interpreter: deps.interpreter, budget: deps.budget,
     store,
     modelFor: deps.useProjectModel && input.action === "analysis.analyzeNow"
-      ? projectModels(records, settings.value, viewer, userJira, deps.clock, false) : undefined,
+      ? projectModels(records, settings.value, viewer, userJira, deps.clock, false,
+          await snapshots(deps.revisions,caller.installationId,projectId,settings.value.generation)) : undefined,
     ...(deps.signals ? { signals: deps.signals } : {}),
     jira: {
       listIssues: () => Promise.reject(Error("NOT_AVAILABLE")),

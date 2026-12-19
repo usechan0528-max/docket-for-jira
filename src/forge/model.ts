@@ -19,10 +19,10 @@ export type ModelPolicy = z.infer<typeof policy>;
 export type ModelMode = "Auto" | ModelPolicy["mode"];
 export type ModelSelection = ModelPolicy & { maxCost: number };
 
-export async function activeModels(ids:readonly string[]): Promise<string[]> {
+export async function activeModels(ids:readonly string[],projectId?:string): Promise<string[]> {
   try {
     const otherIds=ids.filter(id=>id!==SOL);
-    const {models}=otherIds.length ? await list(otherIds) : {models:[]};
+    const {models}=otherIds.length ? await list(otherIds,projectId) : {models:[]};
     const solModels=ids.includes(SOL) ? (await solList()).models : [];
     return [...models,...solModels].filter(item => item.status === "active").map(item => item.model);
   } catch {
@@ -147,7 +147,7 @@ export function modelAuthority(
 
 // QA and PM use different domain validators in releaseReviewWorker. Never send tools.
 export async function reviewCompletion(selection:ModelSelection,role:"qa"|"pm",input:unknown,
-  record:(meter:Meter)=>void,fixedOrSender:boolean|Send=false):Promise<unknown>{
+  record:(meter:Meter)=>void,fixedOrSender:boolean|Send=false,projectId?:string):Promise<unknown>{
   const selected=selectModel(selection.mode,[selection],[selection.model],selection.maxCost);
   const fail=():never=>{throw Error("REVIEW_UNAVAILABLE");};
   if(!selected || !selected.maxCost || selected.maxCost!==selection.maxCost) return fail();
@@ -185,7 +185,7 @@ export async function reviewCompletion(selection:ModelSelection,role:"qa"|"pm",i
   ];
   if(Buffer.byteLength(JSON.stringify(messages),"utf8")>selected.maxInputTokens) return fail();
   try{
-    const result=await dispatch({model:selected.model,messages,max_completion_tokens:selected.maxOutputTokens},selected,send);
+    const result=await dispatch({model:selected.model,messages,max_completion_tokens:selected.maxOutputTokens},selected,send,projectId);
     const usage=usageSchema.parse(result.usage);
     record({model:selected.model,inputTokens:usage.input_tokens,outputTokens:usage.output_tokens});
     if(usage.input_tokens>selected.maxInputTokens || usage.output_tokens>selected.maxOutputTokens) return fail();
@@ -194,8 +194,8 @@ export async function reviewCompletion(selection:ModelSelection,role:"qa"|"pm",i
   }catch{return fail();}
 }
 
-function dispatch(input:Parameters<typeof chat>[0],selection:ModelSelection,send?:Send){
+function dispatch(input:Parameters<typeof chat>[0],selection:ModelSelection,send?:Send,projectId?:string){
   if(selection.model===SOL) return solChat(input,selection,send);
   if(send) throw Error("INVALID_MODEL");
-  return chat(input);
+  return chat(input,projectId);
 }
