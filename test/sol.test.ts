@@ -104,6 +104,30 @@ test("production grant does not carry across projects, generations, or expiry",a
   }finally{vi.unstubAllEnvs();}
 });
 
+test("a project grant with an issue allow-list holds other issues before any model input is built",async()=>{
+  const {authorizedProject}=await import("../src/forge/sol-project");
+  const scope={installationId:"i",accountId:"user",generation:3,projectId:"p"};
+  const config={...scope,expiresAt:Date.now()+10000,dailyCalls:10,dailyMicroUsd:200000,issueIds:["101","102"]};
+  const jira={getIssue:vi.fn()};
+  const resolve=vi.fn(async()=>"103");
+  try{
+    vi.stubEnv("DOCKET_SOL_GRANTS","enabled");
+    vi.stubEnv("OPENAI_API_KEY","fake");
+    vi.stubEnv("DOCKET_SOL_PROJECT_GRANT",JSON.stringify(config));
+    const model=authorizedProject({} as any,scope,jira as any,async()=>({enabled:true,paused:false,dailyLimit:null}) as any,resolve)!;
+    const request={role:"reviewer",estimateUnits:1};
+    expect(model.budget.reserve({...request,rootTaskId:"project:p:103"})).toEqual({ok:false,reason:"not_authorized"});
+    expect(model.budget.reserve({...request,rootTaskId:"project:p:101"}).ok).toBe(true);
+    // Even with a reservation, the input for an issue outside the list is never read or sent.
+    await expect(model.interpreter.interpret({issueKey:"P-3",policyVersion:"1",sources:[]})).rejects.toThrow();
+    expect(jira.getIssue).not.toHaveBeenCalled();
+    for(const issueIds of [[],["x"],"101"]){
+      vi.stubEnv("DOCKET_SOL_PROJECT_GRANT",JSON.stringify({...config,issueIds}));
+      expect(authorizedProject({} as any,scope,jira as any,vi.fn(),vi.fn())).toBeUndefined();
+    }
+  }finally{vi.unstubAllEnvs();}
+});
+
 test("trial usage only shows the currently authorized issue phase",async()=>{
   const {trialPhases}=await import("../src/forge/sol");
   const tracked=[{issueId:"1",phase:"current"},{issueId:"2",phase:"pending"}];
