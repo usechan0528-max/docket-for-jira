@@ -1,0 +1,363 @@
+import { createHash } from "node:crypto";
+import type { LibraryScope } from "../domain/library/types.js";
+import type { ReportRecipients } from "../domain/reports.js";
+import type { Ledger } from "../domain/runs.js";
+import type { RoomGrant } from "./chat.js";
+import type { RevisionStore, Scope } from "./storage.js";
+import type { PersistedDeploymentRecord, StudioDeploymentState } from "./studio-deployments.js";
+import { ACCESS_UNKNOWN, ReportDelivery, REPORT_RETRY_MS, deploymentLeader, type DeliveryOutcome,
+  type OutgoingReport, type SentReport } from "./studio-report-delivery.js";
+import { StudioReportingStore } from "./studio-reporting.js";
+
+/**
+ * Runtime wiring for proactive reports (P08). Events from the messenger workflow, the request
+ * timeline and other producers become OutgoingReports here; one ReportDelivery per person decides
+ * them; a bounded wake index lets the existing five-minute scheduled trigger decide held reports
+ * again; and an internal outbox is the delivery adapter. Nothing here posts outside the app,
+ * spends model budget or reads Jira itself: access checks are ports.
+ */
+
+type Area = Exclude<Scope, { area: "execution" }>;
+type Actor = { installationId: string; accountId: string };
+type Reference = Parameters<RoomGrant["canRead"]>[1];
+
+export type RoomRoute = { kind: "room"; scope: Area; roomId: string; scopeKey: string; teamId: string };
+export type DeploymentRoute = { kind: "deployment"; scope: LibraryScope; deploymentId: string };
+export type OwnerRoute = { kind: "owner" };
+export type ReportRouteSpec = RoomRoute | DeploymentRoute | OwnerRoute;
+
+const WAKE = "studio:report-wake:v1";
+const OUTBOX = "studio:report-outbox:v1";
+const MAX_WAKE = 5000;
+const MAX_OUTBOX = 200;
+const deploymentsResource = "studio:deployments:v1";
+const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+export interface ReportRuntimePorts {
+  /** The room as its owner sees it now. Null when it is gone or the owner lost it. Throw when it cannot be checked. */
+  readonly room?: (owner: Actor, route: RoomRoute) => Promise<RoomGrant | null>;
+  /** Current access of one account to evidence references such as issue keys. "unknown" when it cannot be checked. */
+  readonly evidenceAccess?: (subject: Actor, refs: readonly string[]) => Promise<boolean | "unknown">;
+  /** Optional transport behind the internal outbox. Must accept a repeated deliveryKey. Tests use a fake. */
+  readonly transport?: (sent: SentReport & { ownerAccountId: string }) => Promise<void>;
+  /** The person's timezone offset at an instant. */
+  readonly offsetMinutes?: (owner: Actor, now: number) => number;
+}
+
+export interface OutboxEntry extends SentReport { readonly ownerAccountId: string; readonly at: number; readonly acknowledged: boolean }
+interface Outbox { entries: OutboxEntry[] }
+interface ActivityRow { entries: (DeliveryOutcome & { at: number })[] }
+interface Wake { owners: Record<string, number> }
+
+const personal = (installationId: string, ownerAccountId: string): LibraryScope =>
+  ({ scopeType: "personal", ownerAccountId, installationId });
+const personalArea = (installationId: string, ownerId: string): Area => ({ installationId, area: "personal", ownerId });
+const channelArea = (scope: LibraryScope): Area => scope.scopeType === "personal"
+  ? { installationId: scope.installationId, area: "personal", ownerId: scope.ownerAccountId }
+  : { installationId: scope.installationId, area: "project", projectId: scope.projectId };
+
+/** Evidence references as strings: "issue:PAY-1", "task:x", "attachment:x", "message:<taskId>" or "run:<callId>". */
+export function referenceString(ref: Reference) { return ref.kind + ":" + ref.id; }
+function parseReference(ref: string): Reference | "workflow" | null {
+  const at = ref.indexOf(":");
+  if (at < 1) return null;
+  const kind = ref.slice(0, at), id = ref.slice(at + 1);
+  if (!id) return null;
+  if (kind === "message" || kind === "run") return "workflow";
+  return kind === "issue" || kind === "task" || kind === "attachment" ? { kind, id } : null;
+}
+
+/**
+ * The leader a report may go to now. A deployment that is not active, a leader that was removed from
+ * the team or whose consent was withdrawn names nobody: no one inherits the role. A paused AI leader is
+ * named but unavailable, so the person's explicit fallback applies.
+ */
+export function currentLeader(record: PersistedDeploymentRecord | undefined, ownerAccountId: string): ReportRecipients["leader"] {
+  if (!record || record.deployment.status !== "Active") return null;
+  const leader = deploymentLeader(record.deployment, ownerAccountId);
+  if (!leader || leader.kind !== "ai") return leader;
+  const member = record.deployment.members.find(m => !m.isHuman && m.agentId === leader.id);
+  if (!member || record.agentConsents[leader.id] === false) return null;
+  return leader;
+}
+
+/** Whether a stopped, paused or superseded execution still owns this report. */
+export function rootState(ledger: Ledger | undefined, report: OutgoingReport): boolean | "paused" {
+  if (!ledger) return report.stopEpoch === undefined || report.stopEpoch === 0;
+  if (ledger.safety.stopped || (report.stopEpoch !== undefined && ledger.safety.stopEpoch !== report.stopEpoch)) return false;
+  let paused = false;
+  for (const control of Object.values(ledger.controls?.scopes ?? {})) {
+    const t = control.target;
+    const hit = t.kind === "installation" ||
+      (t.kind === "task" && (t.taskId === report.rootTaskId || t.taskId === report.taskId)) ||
+      (t.kind === "team" && !!report.deploymentId && t.teamId === report.deploymentId) ||
+      (t.kind === "agent" && !!report.agentId && t.agentId === report.agentId);
+    if (!hit || control.state === "active") continue;
+    if (control.state === "terminated") return false;
+    paused = true;
+  }
+  return paused ? "paused" : true;
+}
+
+export class StudioReportRuntime {
+  constructor(private readonly store: RevisionStore, private readonly ports: ReportRuntimePorts = {},
+    private readonly clock: () => number = Date.now) {}
+
+  /** One person's delivery queue with live ports. */
+  delivery(installationId: string, ownerAccountId: string): ReportDelivery {
+    const owner = { installationId, accountId: ownerAccountId };
+    return new ReportDelivery(this.store, {
+      settings: new StudioReportingStore(this.store, this.clock),
+      recipients: report => this.recipients(owner, report),
+      send: sent => this.send(owner, sent),
+      reconcile: key => this.reconcile(owner, key),
+      activity: entry => this.activity(owner, entry),
+      active: async report => rootState((await this.store.read<Ledger>({ installationId, area: "execution" }, "ledger"))?.value, report),
+      offsetMinutes: this.ports.offsetMinutes ? now => this.ports.offsetMinutes!(owner, now) : undefined
+    }, this.clock);
+  }
+
+  /** Registers a report-producing event for its owner and schedules any later decision. */
+  async emit(owner: Actor, report: OutgoingReport): Promise<DeliveryOutcome> {
+    const delivery = this.delivery(owner.installationId, owner.accountId);
+    const scope = personal(owner.installationId, owner.accountId);
+    const outcome = await delivery.submit(scope, report);
+    await this.schedule(owner, await delivery.nextDueAt(scope));
+    return outcome;
+  }
+
+  /** The person acknowledged an incident: reminders and escalation stop. */
+  async acknowledge(owner: Actor, incidentId: string): Promise<void> {
+    const scope = personal(owner.installationId, owner.accountId);
+    const delivery = this.delivery(owner.installationId, owner.accountId);
+    await delivery.acknowledge(scope, incidentId, owner);
+    await this.store.transition<Outbox, void>(personalArea(owner.installationId, owner.accountId), OUTBOX, { entries: [] }, state =>
+      ({ state: { entries: state.entries.map(e => e.incidentId === incidentId ? { ...e, acknowledged: true } : e) }, result: undefined }));
+    await this.schedule(owner, await delivery.nextDueAt(scope, owner), true);
+  }
+
+  /** Saved settings changed: decide waiting reports again at the next run. */
+  async settingsChanged(owner: Actor): Promise<void> {
+    const scope = personal(owner.installationId, owner.accountId);
+    const delivery = this.delivery(owner.installationId, owner.accountId);
+    await delivery.settingsChanged(scope, owner);
+    await this.schedule(owner, await delivery.nextDueAt(scope, owner), true);
+  }
+
+  /** Reports delivered to the person, newest first. Only their own; nothing from anyone else's queue. */
+  async inbox(owner: Actor): Promise<readonly OutboxEntry[]> {
+    const row = await this.store.read<Outbox>(personalArea(owner.installationId, owner.accountId), OUTBOX);
+    return [...(row?.value.entries ?? [])].reverse();
+  }
+
+  async activityLog(owner: Actor): Promise<readonly (DeliveryOutcome & { at: number })[]> {
+    return (await this.store.read<ActivityRow>(personalArea(owner.installationId, owner.accountId), "studio:report-activity:v1"))?.value.entries ?? [];
+  }
+
+  /**
+   * Called by the scheduled trigger. Decides due queues, earliest first, for at most `maxOwners` people
+   * and `maxIncidents` reports each. Anything left stays due and is taken by the next run, so a long
+   * backlog drains over several runs instead of one unbounded loop. Returns how many reports were sent.
+   */
+  async tick(installationId: string, options: { maxOwners?: number; maxIncidents?: number } = {}): Promise<number> {
+    const now = this.clock();
+    const wake = (await this.store.read<Wake>({ installationId, area: "execution" }, WAKE))?.value ?? { owners: {} };
+    const due = Object.entries(wake.owners).filter(([, at]) => at <= now).sort(([, a], [, b]) => a - b)
+      .slice(0, Math.max(1, Math.min(options.maxOwners ?? 10, 50)));
+    let sent = 0;
+    for (const [accountId] of due) {
+      const owner = { installationId, accountId };
+      const scope = personal(installationId, accountId);
+      const delivery = this.delivery(installationId, accountId);
+      try {
+        const outcomes = await delivery.reevaluate(scope, owner, options.maxIncidents ?? 20);
+        sent += outcomes.filter(o => o.outcome === "delivered").length;
+        await this.schedule(owner, await delivery.nextDueAt(scope, owner), true);
+      } catch {
+        // Leave this person due a little later; the others still run.
+        await this.schedule(owner, now + REPORT_RETRY_MS, true);
+      }
+    }
+    return sent;
+  }
+
+  /** Earliest pending wake-up across everyone, for diagnostics and tests. */
+  async nextWake(installationId: string): Promise<number | null> {
+    const owners = (await this.store.read<Wake>({ installationId, area: "execution" }, WAKE))?.value.owners ?? {};
+    const times = Object.values(owners);
+    return times.length ? Math.min(...times) : null;
+  }
+
+  private async schedule(owner: Actor, dueAt: number | null, replace = false) {
+    await this.store.transition<Wake, void>({ installationId: owner.installationId, area: "execution" }, WAKE, { owners: {} }, state => {
+      const owners = { ...state.owners };
+      const prior = owners[owner.accountId];
+      if (dueAt === null) { if (replace) delete owners[owner.accountId]; }
+      else owners[owner.accountId] = replace || prior === undefined ? dueAt : Math.min(prior, dueAt);
+      // Bounded index: when full, the latest wake-ups are dropped first; their queues are still decided on the next event.
+      const entries = Object.entries(owners).sort(([, a], [, b]) => a - b).slice(0, MAX_WAKE);
+      return { state: { owners: Object.fromEntries(entries) }, result: undefined };
+    });
+  }
+
+  private async send(owner: Actor, sent: SentReport) {
+    const area = personalArea(owner.installationId, owner.accountId);
+    // The transport is told first and is idempotent on the key; the outbox entry is what proves it arrived.
+    await this.ports.transport?.({ ...sent, ownerAccountId: owner.accountId });
+    await this.store.transition<Outbox, void>(area, OUTBOX, { entries: [] }, state => {
+      if (state.entries.some(e => e.deliveryKey === sent.deliveryKey)) return { state, result: undefined };
+      return { state: { entries: [...state.entries, { ...sent, ownerAccountId: owner.accountId, at: this.clock(), acknowledged: false }]
+        .slice(-MAX_OUTBOX) }, result: undefined };
+    });
+  }
+
+  private async reconcile(owner: Actor, key: string): Promise<"delivered" | "absent" | "unknown"> {
+    const row = await this.store.read<Outbox>(personalArea(owner.installationId, owner.accountId), OUTBOX);
+    // The transport is idempotent on the key, so an attempt that left no outbox entry is safe to repeat.
+    return row?.value.entries.some(e => e.deliveryKey === key) ? "delivered" : "absent";
+  }
+
+  private async activity(owner: Actor, entry: DeliveryOutcome & { at: number }) {
+    await this.store.transition<ActivityRow, void>(personalArea(owner.installationId, owner.accountId), "studio:report-activity:v1",
+      { entries: [] }, state => ({ state: { entries: [...state.entries, entry].slice(-MAX_OUTBOX) }, result: undefined }));
+  }
+
+  /** Recipients right now, from the report's own route. Never from anything the browser sent. */
+  private async recipients(owner: Actor, report: OutgoingReport): Promise<ReportRecipients | null> {
+    const route = report.route as ReportRouteSpec | undefined;
+    if (!route || route.kind === "owner") return this.ownerOnly(owner, report);
+    if (route.kind === "room") return this.roomRecipients(owner, report, route);
+    if (route.kind === "deployment") return this.deploymentRecipients(owner, report, route);
+    return null;
+  }
+
+  private async evidence(subject: Actor, refs: readonly string[]): Promise<boolean> {
+    const checked = refs.filter(r => parseReference(r) !== "workflow");
+    if (!checked.length) return true;
+    if (!this.ports.evidenceAccess) return false;
+    const result = await this.ports.evidenceAccess(subject, checked).catch(() => "unknown" as const);
+    if (result === "unknown") throw Error(ACCESS_UNKNOWN);
+    return result === true;
+  }
+
+  private async ownerOnly(owner: Actor, report: OutgoingReport): Promise<ReportRecipients> {
+    const ok = await this.evidence(owner, report.sourceRefs);
+    return { owner: owner.accountId, leader: null, channel: null, permitted: id => ok && id === owner.accountId };
+  }
+
+  private async readDeployment(scope: LibraryScope, deploymentId: string) {
+    const state = (await this.store.read<StudioDeploymentState>(channelArea(scope), deploymentsResource))?.value;
+    return state?.deployments.find(d => d.deployment.deploymentId === deploymentId);
+  }
+
+  private async deploymentRecipients(owner: Actor, report: OutgoingReport, route: DeploymentRoute): Promise<ReportRecipients> {
+    if (route.scope.installationId !== owner.installationId ||
+        (route.scope.scopeType === "personal" && route.scope.ownerAccountId !== owner.accountId)) return this.ownerOnly(owner, report);
+    const record = await this.readDeployment(route.scope, route.deploymentId);
+    const leader = currentLeader(record, owner.accountId);
+    const ownerOk = await this.evidence(owner, report.sourceRefs);
+    // An AI leader works within its owner's access: it may read only what the owner may read now.
+    return { owner: owner.accountId, leader, channel: null,
+      permitted: id => ownerOk && (id === owner.accountId || (!!leader && leader.kind === "ai" && id === leader.id)) };
+  }
+
+  private async roomRecipients(owner: Actor, report: OutgoingReport, route: RoomRoute): Promise<ReportRecipients> {
+    if (!this.ports.room || route.scope.installationId !== owner.installationId ||
+        (route.scope.area === "personal" && route.scope.ownerId !== owner.accountId)) return this.ownerOnly(owner, report);
+    let grant: RoomGrant | null;
+    try { grant = await this.ports.room(owner, route); }
+    catch { throw Error(ACCESS_UNKNOWN); }
+    // The room is gone or the owner lost it: nobody is told, and the record says nothing it may not.
+    if (!grant || !grant.current() || grant.room.id !== route.roomId || grant.scopeKey !== route.scopeKey ||
+        grant.room.teamId !== route.teamId) return { owner: owner.accountId, leader: null, channel: null, permitted: () => false };
+    const room = grant.room;
+    const members = new Map(room.members.map(m => [m.id, m]));
+    const scopeOf = route.scope.area === "personal"
+      ? personal(route.scope.installationId, route.scope.ownerId)
+      : { scopeType: "shared" as const, projectId: route.scope.projectId, installationId: route.scope.installationId };
+    let leader = currentLeader(await this.readDeployment(scopeOf, route.teamId), owner.accountId);
+    // The room must still list the leader as its leader and member. A removed leader is not reached through the room.
+    if (leader?.kind === "ai" && (room.leaderId !== leader.id || members.get(leader.id)?.kind !== "agent")) leader = null;
+    const humans = room.members.filter(m => m.kind === "human");
+    const reads = (id: string, refs: readonly string[]) => grant!.current() && members.has(id) && refs.every(ref => {
+      const parsed = parseReference(ref);
+      return parsed === "workflow" || (parsed !== null && grant!.canRead(id, parsed) === true);
+    });
+    // Personal work never reaches a project room, whatever the producer marked it as.
+    const channel = room.kind !== "dm" && (route.scope.area === "personal" || report.origin === "shared") ? room.id : null;
+    return { owner: owner.accountId, leader, channel,
+      permitted: (id, refs) => {
+        if (channel && id === channel) return humans.length > 0 && humans.every(h => reads(h.id, refs));
+        if (id === owner.accountId || (leader && id === leader.id)) return reads(id, refs);
+        return false;
+      } };
+  }
+}
+
+// -------------------------------------------------------------------------------------------------
+// Event producers. Each returns an OutgoingReport with a stable eventId so a replay is decided once.
+// -------------------------------------------------------------------------------------------------
+
+export interface WorkflowReportSource {
+  readonly taskId: string;
+  readonly rootTaskId: string;
+  readonly teamId: string;
+  readonly scope: Area;
+  readonly roomId: string;
+  readonly roomKind: "dm" | "team" | "project" | "meeting";
+  readonly scopeKey: string;
+  readonly dependencies: readonly Reference[];
+  readonly stopEpoch: number;
+  readonly agentId?: string;
+}
+
+const origin = (scope: Area) => scope.area === "project" ? "shared" as const : "personal" as const;
+
+/** A /report command posted in a room. */
+export function commandReport(source: WorkflowReportSource, severity: OutgoingReport["severity"], text: string, version = 1): OutgoingReport {
+  return {
+    eventId: "report:" + hash([source.taskId, version]), incidentId: "report:" + source.taskId, version,
+    eventType: severity === "Critical" || severity === "High" ? "risk_detected" : "completion_check", severity,
+    sourceRefs: ["message:" + source.taskId, ...source.dependencies.map(referenceString)].slice(0, 50),
+    rootTaskId: source.rootTaskId, taskId: source.taskId, origin: origin(source.scope), channelScope: origin(source.scope),
+    summary: text.slice(0, 4000), deploymentId: source.teamId, ...(source.agentId ? { agentId: source.agentId } : {}),
+    stopEpoch: source.stopEpoch,
+    route: { kind: "room", scope: source.scope, roomId: source.roomId, scopeKey: source.scopeKey, teamId: source.teamId }
+  };
+}
+
+const workflowOutcome: Record<string, { eventType: OutgoingReport["eventType"]; severity: OutgoingReport["severity"]; text: string }> = {
+  accepted: { eventType: "task_completed", severity: "Normal", text: "Delegated work was completed and accepted." },
+  "review-required": { eventType: "completion_check", severity: "High", text: "Delegated work needs your review." },
+  "human-review": { eventType: "completion_check", severity: "High", text: "Delegated work needs your review." },
+  failed: { eventType: "analysis_failed", severity: "High", text: "Delegated work failed." },
+  partial: { eventType: "completion_check", severity: "Normal", text: "Delegated work finished partially." }
+};
+
+/** A delegated workflow reached a state the owner should hear about. Null for states nobody is told about. */
+export function workflowReport(source: WorkflowReportSource, status: string, version: number): OutgoingReport | null {
+  const shape = workflowOutcome[status];
+  if (!shape || !Number.isSafeInteger(version) || version < 0) return null;
+  return {
+    eventId: "workflow:" + hash([source.taskId, status, version]), incidentId: "workflow:" + source.taskId, version,
+    eventType: shape.eventType, severity: shape.severity,
+    sourceRefs: ["message:" + source.taskId, ...source.dependencies.map(referenceString)].slice(0, 50),
+    rootTaskId: source.rootTaskId, taskId: source.taskId, origin: origin(source.scope), channelScope: origin(source.scope),
+    summary: shape.text, deploymentId: source.teamId, ...(source.agentId ? { agentId: source.agentId } : {}),
+    stopEpoch: source.stopEpoch,
+    route: { kind: "room", scope: source.scope, roomId: source.roomId, scopeKey: source.scopeKey, teamId: source.teamId }
+  };
+}
+
+/** A tracked request the owner depends on became overdue or got its reply. Refs are issue keys the owner reads. */
+export function requestReport(input: { requestId: string; issueKey: string; change: "waiting_overdue" | "reply_received";
+  version: number; rootTaskId?: string; deployment?: DeploymentRoute; summary: string }): OutgoingReport {
+  const incidentId = "request:" + input.requestId;
+  return {
+    eventId: "request:" + hash([input.requestId, input.change, input.version]), incidentId, version: input.version,
+    eventType: input.change, severity: input.change === "waiting_overdue" ? "High" : "Normal",
+    sourceRefs: ["issue:" + input.issueKey], rootTaskId: input.rootTaskId ?? incidentId, taskId: incidentId,
+    origin: "personal", summary: input.summary.slice(0, 4000),
+    ...(input.deployment ? { deploymentId: input.deployment.deploymentId, route: input.deployment } : { route: { kind: "owner" } })
+  };
+}

@@ -4,6 +4,7 @@ import {z} from "zod";
 import {activeModels,modelAuthority,selectModel} from "./model";
 import type {RuntimeProvider} from "./command-router";
 import type {BudgetLimit} from "../domain/budget";
+import type {WorkflowRuntime} from "./messenger-workflow";
 
 const id=z.string().trim().min(1).max(255);
 const positive=z.number().int().positive();
@@ -33,7 +34,11 @@ type RoomScope=NonNullable<Parameters<RuntimeProvider>[2]>;
  */
 export type AgentContextPort=(request:{actor:Parameters<RuntimeProvider>[0];scope:RoomScope;deploymentId:string;
   agentId:string;rootTaskId:string})=>Promise<AgentExecutionInput|null>;
-export interface WorkflowRuntimePorts { agentContext?:AgentContextPort }
+export interface WorkflowRuntimePorts {
+  agentContext?:AgentContextPort;
+  /** Proactive report delivery for events this run produces (P08). It spends no model budget. */
+  reports?:NonNullable<WorkflowRuntime["reportEvents"]>;
+}
 
 // A trusted operator authorizes one account, room and team. No Bridge override.
 export const workflowRuntime:RuntimeProvider=(actor,location,scope)=>createWorkflowRuntime()(actor,location,scope);
@@ -63,6 +68,7 @@ export function createWorkflowRuntime(ports:WorkflowRuntimePorts={}):RuntimeProv
     // Transport must bind a server-issued ticket before any enqueue.
     publish:async()=>{throw Error("NOT_AVAILABLE");},
     reports:{...p.reportSchedule,offsetMinutes:p.reportSchedule?.offsetMinutes ?? 0,allowDraft:p.allowDraft},
+    ...(ports.reports ? {reportEvents:ports.reports} : {}),
     authority:async(job,facts)=>{
       if(!current() || job.kind!=="model" || job.rootTaskId!==root || job.teamId!==p.teamId ||
          !p.targets.includes(job.target) || !facts || facts[0]?.sourceId!=="message:"+root ||
