@@ -85,6 +85,8 @@ export function analysisIncident(input: { installationId: string; projectId: str
 }
 
 export interface GuardianLedgerOptions {
+  userId?: string;
+  version?: string;
   /** Server-derived limits for a root task: must include installation, root:<id> and guardian. */
   limits(rootTaskId: string): Promise<BudgetLimit[]>;
   now(): number;
@@ -104,8 +106,9 @@ export function ledgerGuardianBudget(store: RevisionStore, installationId: strin
   const scope = { installationId, area: "execution" as const };
   const ledgerId = (callId: string) => "guardian-" + hash(callId, 40);
   const areas = new Map<string, Area>();
+  const inputVersion = options.version ? hash(options.version) : GUARDIAN_TARGET;
   const gate = (area: Area, now: number, limits: BudgetLimit[], maxCost: number | null): Gate => ({
-    now, area, authorized: true, approvalValid: true, inputVersion: GUARDIAN_TARGET, limits, maxCost
+    now, area, userId: options.userId, authorized: true, approvalValid: true, inputVersion, limits, maxCost
   });
   const apply = (callId: string, step: (state: Ledger, id: string) => Ledger) =>
     store.transition<Ledger, void>(scope, "ledger", initialLedger(), state => ({ state: step(state, ledgerId(callId)), result: undefined }));
@@ -135,11 +138,13 @@ export function ledgerGuardianBudget(store: RevisionStore, installationId: strin
         const limits = await options.limits(request.rootTaskId);
         const now = options.now();
         await apply(request.callId, (state, id) => {
+          const parent = state.jobs.find(j => j.rootTaskId === request.rootTaskId);
+          const deadline = now + (options.deadlineMs ?? 10 * 60_000);
           const job: Job = {
             rootTaskId: request.rootTaskId, taskId: request.rootTaskId, runId: id, agentRunId: id,
-            skillRunId: GUARDIAN_TARGET, teamId: GUARDIAN_TARGET, callId: id, action: "guardian.review",
-            target: GUARDIAN_TARGET, inputVersion: GUARDIAN_TARGET, path: [GUARDIAN_TARGET],
-            sourceRefs: [GUARDIAN_TARGET], deadline: now + (options.deadlineMs ?? 10 * 60_000),
+            skillRunId: GUARDIAN_TARGET, teamId: parent?.teamId ?? GUARDIAN_TARGET, callId: id, action: "guardian.review",
+            target: GUARDIAN_TARGET, inputVersion, path: [GUARDIAN_TARGET],
+            sourceRefs: [GUARDIAN_TARGET], deadline: Math.min(deadline, parent?.deadline ?? deadline),
             stopEpoch: state.safety.stopEpoch, kind: "guardian"
           };
           const at = gate(request.area, now, limits, request.maxCost);

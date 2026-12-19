@@ -1,4 +1,5 @@
 import {snapshots} from "./snapshot-grant";
+import {ProjectResultStore} from "./project-results";
 import {ProjectRecords} from "./hosts/project";
 import {activation,judgingLimit} from "./activation";
 import {parseReview} from "./model";
@@ -8,7 +9,7 @@ import {forgePermissions} from "./permissions";
 import type {RevisionStore} from "./storage";
 import type {IncidentEvent,InstallationGuardianPolicy,ReviewerInput} from "../domain/guardian";
 import type {IssueFacts} from "../domain/requests/types";
-import {modelSources,shareableSources} from "../domain/requests/sources";
+import {issueFingerprint,modelSources,shareableSources} from "../domain/requests/sources";
 import type {BackgroundGrant} from "./hosts/project-events";
 
 const model="claude-haiku-4-5-20251001";
@@ -48,10 +49,16 @@ export function projectGuardian(store:RevisionStore,installationId:string,projec
       const source=await grant.jira.getIssue(issueId);
       if(source.kind!=="facts" || !source.labels.includes(enabled.judging?"docket-review":"r5b") || !currentIncident(event,source.facts,enabled.key)) return false;
       const settings=(await new ProjectRecords(store,installationId,projectId).settings(()=>new Date().toISOString())).value;
+      const result=await new ProjectResultStore(store,{area:"project",installationId,projectId}).get(issueId);
+      const assessment=result?.assessment;
+      if(!assessment || result?.resultVersion!==event.version || assessment.status!=="current" ||
+        assessment.policyVersion!==settings.versions.at(-1)?.policy.version ||
+        source.labels.some(label=>settings.excludedLabels.includes(label)) ||
+        issueFingerprint(source.facts,assessment.policyVersion,assessment.interpreter)!==event.evidenceVersion) return false;
       const consent=await snapshots(store,installationId,projectId,settings.generation);
       return settings.enabled && !settings.paused && !!consent?.(source.facts,accountId);
     };
-    if(!await current()) return;
+    if(!await current()){console.info("Docket guardian stale evidence");return;}
     const port=guardianEvents({
       store,gates:{guardian:true,jiraWrites:false},defaults:observation,clock:{now:Date.now},
       permissions:forgePermissions(accountId),admins:{jiraAdmin:async()=>false},
@@ -60,7 +67,7 @@ export function projectGuardian(store:RevisionStore,installationId:string,projec
       access:{permissionVersion:area=>area.kind==="project" && area.projectId===projectId &&
         area.installationId===installationId ? event.evidenceVersion:null},
       revalidate:current,
-      budget:ledgerGuardianBudget(store,installationId,{now:Date.now,limits:async root=>[
+      budget:ledgerGuardianBudget(store,installationId,{now:Date.now,userId:accountId,version:event.incidentId+"@"+event.version,limits:async root=>[
         ...judgingLimit(enabled),
         {scope:"root:"+root,period:"lifetime",calls:enabled.judging?80000:60,cost:enabled.judging?80000000:4000000},
         {scope:"guardian",period:"lifetime",calls:20,cost:500000},

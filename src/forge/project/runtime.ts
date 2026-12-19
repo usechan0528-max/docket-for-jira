@@ -383,7 +383,9 @@ export class ProjectRuntime {
       issue.phase === "pending" || issue.phase === "held" || (options.manualRun === true && issue.phase === "stale")
       || (issue.phase === "failed" && issue.failures < MAX_AUTOMATIC_RETRIES);
     const limit = Math.max(0, options.max ?? Infinity);
-    const queue = this.ordered().filter(eligible).slice(0, limit);
+    // A held retry must not consume every bounded pass ahead of unexamined changes.
+    const queue = this.ordered().filter(eligible)
+      .sort((a,b)=>Number(a.phase==="held")-Number(b.phase==="held")).slice(0, limit);
     let attempts = 0;
     for (const issue of queue) {
       if (!this.enabled || this.paused || options.until?.()) break;

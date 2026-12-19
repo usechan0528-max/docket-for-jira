@@ -173,6 +173,17 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
   const before = results
     ? await results.list().then(rows => new Map(rows.map(r => [r.assessment.issueId, r.resultVersion] as const)), () => null)
     : null;
+  // A prior delivery may have committed its result just before running out of time.
+  // The persistent Guardian ledger deduplicates decisions and attempts by incident version.
+  if (reconcile && guardian && deps.guardianFor && results && before && settings.value.mode==="automatic" && !settings.value.paused) {
+    try {
+      for(const incident of changedIncidents(deps.installationId,projectId,new Map(),await results.list())){
+        if(deadline-now()<40000) break;
+        if(incident.ruleOutcome==="ambiguous" && incident.origin==="jira")
+          await guardian.submit(incident,()=>deadline-now());
+      }
+    } catch { console.warn("Docket guardian recovery unavailable"); }
+  }
   const cache = await records.cache();
   const runtime = ProjectRuntime.restore({
     installationId: deps.installationId, projectId, jira: grant.jira, interpreter: grant.model?.interpreter ?? deps.interpreter, budget: grant.model?.budget ?? deps.budget,
