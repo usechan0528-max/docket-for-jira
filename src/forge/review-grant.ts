@@ -1,4 +1,4 @@
-import {activation} from "./activation";
+import {activation,judgingLimit} from "./activation";
 import {revision,snapshotGrant} from "./snapshot-grant";
 import {createHash} from "node:crypto";
 import api from "@forge/api";
@@ -60,7 +60,7 @@ export async function approvedReview(store:RevisionStore,task:ReleaseTask):Promi
   try{p=config.parse(raw?JSON.parse(raw):{installationId,accountId,teamId,projectId,issueId,
     generation:consent?.generation,expiresAt:consent?.expires,externalTransfer:"anthropic",
     model:"claude-haiku-4-5-20251001",inputRate:1,outputRate:5,maxInputTokens:16000,maxOutputTokens:3000,
-    dailyCost:4000000,dailyCalls:60,rootCost:124000,rootCalls:4});}catch{return null;}
+    dailyCost:active?.judging?80000000:4000000,dailyCalls:active?.judging?80000:60,rootCost:124000,rootCalls:4});}catch{return null;}
   const current=()=>process.env.DOCKET_REVIEW_GRANT===raw && Date.now()<p.expiresAt;
   if(!current() || installationId!==p.installationId || projectId!==p.projectId ||
      accountId!==p.accountId || teamId!==p.teamId || issueId!==p.issueId) return null;
@@ -96,6 +96,7 @@ export async function approvedReview(store:RevisionStore,task:ReleaseTask):Promi
   };
   const limits:BudgetLimit[]=["installation","project:"+projectId,"user:"+accountId,"team:"+teamId]
     .map(scope=>({scope,period:"day",cost:p.dailyCost,calls:p.dailyCalls}));
+  if(consent) limits.push(...judgingLimit(active));
   if(original.dailyLimit!=null) limits.push({scope:"project:"+projectId,period:"day",calls:original.dailyLimit});
   limits.push({scope:"root:"+rootTaskId,period:"lifetime",cost:p.rootCost,calls:p.rootCalls});
   return {current,unitCost:1,limits,quote:selected.maxCost,price:{inputRate:p.inputRate,outputRate:p.outputRate},

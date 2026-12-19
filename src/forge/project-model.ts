@@ -1,3 +1,4 @@
+import {activation,judgingLimit} from "./activation";
 import {createHash} from "node:crypto";
 import {z} from "zod";
 import {isDeepStrictEqual} from "node:util";
@@ -176,6 +177,7 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
       authorized:true,approvalValid:true,now:Date.now(),maxCost:selected.maxCost,
       limits:["installation","project:"+projectId,"team:"+teamId,"user:"+accountId,"agent:reviewer","root:"+root]
         .map(scope=>({scope,period:scope==="root:"+root?"lifetime":"day",calls:p.calls,cost:p.cost}))};
+    if(authorized) gate.limits.push(...judgingLimit(activation(installationId,projectId)));
     const job:Job={rootTaskId:root,taskId:root,runId:callId,agentRunId:callId,skillRunId:callId,
       callId,teamId,inputVersion:version,action:"project:interpret",kind:"model",target:"reviewer",path:["reviewer"],
       sourceRefs:[issueId],stopEpoch:before.safety.stopEpoch,deadline:p.expiresAt};

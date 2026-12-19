@@ -13,7 +13,7 @@ async function request(model:string,body?:string,guardianProject?:string):Promis
       ? model==="claude-haiku-4-5-20251001" && !!activation(getAppContext().installationAri.installationId,guardianProject)?.guardian
       : process.env.DOCKET_ANTHROPIC_ENABLED==="true";
     if(!enabled ||
-       getAppContext().environmentType!=="DEVELOPMENT" ||
+       (guardianProject===undefined && getAppContext().environmentType!=="DEVELOPMENT") ||
        !/^claude-[a-z0-9-]{1,120}$/.test(model)) return unavailable();
     const key=process.env.ANTHROPIC_API_KEY;
     if(!key?.trim()) return unavailable();

@@ -1,3 +1,4 @@
+import {activation} from "../activation";
 import {snapshots} from "../snapshot-grant";
 import {projectInterpreter} from "../project-model";
 import {isDeepStrictEqual} from "node:util";
@@ -290,6 +291,7 @@ export function projectModels(records: ProjectRecords, start: ProjectSettingsRec
           !isDeepStrictEqual(runtimeSettings(live).policy, policy)) return false;
       const fresh = await jira.getIssue(facts.issueId);
       return fresh.kind === "facts" && !fresh.labels.some(l => live.excludedLabels.includes(l)) &&
+        (!activation(records.installationId,records.projectId)?.judging || fresh.labels.includes("docket-review")) &&
         isDeepStrictEqual(fresh.facts, facts);
     }, background, previous,consent?.(facts,accountId));
   };

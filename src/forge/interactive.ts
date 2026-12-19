@@ -298,7 +298,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
     }
     if(action==="analysis.consent" && enabled?.guardian && moduleKey==="docket-project"){
       const {issueKey}=z.strictObject({action:z.literal("analysis.consent"),confirmed:z.literal(true),
-        issueKey:z.string().regex(/^(DVD|DVQ)-(59|6[0-6])$/)}).parse(input);
+        issueKey:z.string().max(64).regex(enabled.judging?/^[A-Z][A-Z0-9_]*-[1-9]\d*$/:/^(DVD|DVQ)-(59|6[0-6])$/)}).parse(input);
       if(!issueKey.startsWith(enabled.key+"-") || !(await forgePermissions(accountId).project(accountId,projectId))?.admin) return fail();
       const res=await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=project`);
       const issue=res.ok && await res.json();
@@ -394,7 +394,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       revisions:store,permissions:forgePermissions(accountId),
       jira:()=>projectEvidence({installationId,projectId})},caller,command);
     if(action==="settings.view" && result.ok && enabled?.guardian && moduleKey==="docket-project" && (result.data as {canEdit?:boolean}).canEdit)
-      return ok({...result.data as object,reviewProject:enabled.key,...(testing?{testControls:true}:{})});
+      return ok({...result.data as object,reviewProject:enabled.key,judging:enabled.judging,...(testing?{testControls:true}:{})});
     if(action==="settings.view" && result.ok && testing && (result.data as {canEdit?:boolean}).canEdit)
       return ok({...result.data as object,testControls:true});
     if(action==="settings.view" && result.ok && integrationEnabled(installationId) &&

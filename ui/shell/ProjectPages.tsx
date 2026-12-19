@@ -21,7 +21,7 @@ const status=z.object({state:z.string(),reasons:z.array(z.string()),discovering:
 const settings=z.object({roles:z.array(z.string()).optional(),enabled:z.boolean(),paused:z.boolean(),version:z.number(),mode:z.string(),canEdit:z.boolean(),
   policyVersion:z.number().int().positive().optional(),excludedLabels:z.array(z.string()).optional(),
   dailyLimit:z.number().nullable().optional(),reviewers:z.array(z.string()).nullable().optional(),generation:z.number().optional(),status:status.optional(),
-  reviewProject:z.string().optional(),testControls:z.boolean().optional()});
+  reviewProject:z.string().optional(),judging:z.boolean().optional(),testControls:z.boolean().optional()});
 const inventory=z.object({items:z.array(z.object({issueId:z.string(),issueKey:z.string(),phase:z.string(),statusCategory:z.string()})),
   total:z.number(),next:z.string().nullable(),discovering:z.boolean(),parked:z.number()});
 const activityRow=z.object({id:z.string().optional(),issueId:z.string().optional(),change:z.string(),requestId:z.string(),at:z.string(),
@@ -340,9 +340,23 @@ export function TestEvents({call=hostCall}:{call?:typeof hostCall}) {
   </section>;
 }
 
-function ReviewConsent({project}:{project:string}){
+function ReviewConsent({project,judging}:{project:string;judging?:boolean}){
+  const [issue,setIssue]=useState("");
   const [note,setNote]=useState("");
   const [saving,setSaving]=useState(false);
+  if(judging) return <section><h3>Judging review</h3>
+    <p>All reviewers share a US$80 model budget for this installation. Only public content on a test issue
+      labeled docket-review can be sent to Anthropic for analysis and Guardian review. Edits require new consent.</p>
+    <label>Test issue key<input value={issue} onChange={e=>setIssue(e.target.value.trim().toUpperCase())}/></label>
+    <button disabled={saving || !issue.startsWith(project+"-")} onClick={async()=>{
+      setSaving(true);
+      try{
+        const result=await hostCall("project.call",{action:"analysis.consent",confirmed:true,issueKey:issue});
+        z.object({issueKey:z.literal(issue)}).parse(result);
+        setNote("Authorized public snapshot for "+issue+".");
+      }catch{setNote("Authorization failed. Check the project, issue label and access.");}
+      finally{setSaving(false);}
+    }}>Authorize public snapshot</button><p role="status">{note}</p></section>;
   return <section><h3>Synthetic issue review</h3>
     <p>Allow Anthropic to review current public text on the eight r5b test issues {project}-59 through {project}-66.
       Edits require new consent. Review is limited to the active development window.</p>
@@ -379,7 +393,7 @@ export function ProjectSettings() {
     </div>
     <AnalysisScope key={data.version} data={data} run={run}/>
     {data.enabled && <Inventory/>}
-    {data.reviewProject && data.enabled && !data.paused && <ReviewConsent project={data.reviewProject}/>}
+    {data.reviewProject && data.enabled && !data.paused && <ReviewConsent project={data.reviewProject} judging={data.judging}/>}
     {data.testControls && <TestEvents/>}
     <h3>Background access</h3>
     <p>Allow Docket to read shared issue content under your account for this project. Reauthorize after a stop or policy change.</p>

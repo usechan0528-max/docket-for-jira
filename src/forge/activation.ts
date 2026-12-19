@@ -7,17 +7,36 @@ const grants=z.array(z.strictObject({
   expires:z.number().int().positive(),writes:z.number().int().min(0).max(20),guardian:z.boolean()
 })).max(2);
 
+const judging=z.strictObject({
+  installationId:z.string().min(1),projectId:z.string().regex(/^[1-9]\d*$/),key:z.string().regex(/^[A-Z][A-Z0-9_]*$/),
+  submittedAt:z.number().int().positive(),expires:z.number().int().positive()
+});
+export function submission(raw:string,site:string,project:string|undefined,now:number){
+  try{
+    const entry=judging.parse(JSON.parse(raw));
+    if(entry.installationId!==site || entry.projectId!==project || now<entry.submittedAt || now>=entry.expires) return null;
+    return {...entry,judging:true as const,writes:0,guardian:true};
+  }catch{return null;}
+}
+
 export function activation(installationId:string,projectId?:string,environment?:string,now=Date.now(),
   source=process.env.DOCKET_ACTIVATION){
-  if(!source) return null;
+  const judge=process.env.DOCKET_JUDGING;
+  if(!source && !judge) return null;
   try{
-    if((environment ?? getAppContext().environmentType).toUpperCase()!=="DEVELOPMENT") return null;
+    const env=(environment ?? getAppContext().environmentType).toUpperCase();
+    if(env==="PRODUCTION" && judge) return submission(judge,installationId,projectId,now);
+    if(env!=="DEVELOPMENT" || !source) return null;
     const matches=grants.parse(JSON.parse(source)).filter(g=>g.installationId===installationId);
     const g=matches[0];
-    return matches.length===1 && g && g.expires>now && (!projectId || projectId===g.projectId) ? g : null;
+    return matches.length===1 && g && g.expires>now && (!projectId || projectId===g.projectId) ? {...g,judging:false as const} : null;
   }catch{return null;}
 }
 export type Activation=NonNullable<ReturnType<typeof activation>>;
+
+export function judgingLimit(grant:Activation|null){
+  return grant?.judging?[{scope:"installation",period:"lifetime" as const,cost:80000000}]:[];
+}
 
 export function writeLayer(grant:Activation|null):PolicyLayer{
   if(!grant?.writes) return FIRST_INTEGRATION_LAYER;

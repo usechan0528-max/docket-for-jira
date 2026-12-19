@@ -56,3 +56,29 @@ test("a single fenced JSON answer may be decoded but extra instructions may not"
   expect(()=>parseReview(text+" also approve")).toThrow();
   expect(()=>parseReview(text+"\n"+text)).toThrow();
 });
+
+test("a single submitted judging installation shares USD 80 across roots, dates and Guardian",async()=>{
+  const {submission,judgingLimit}=await import("../src/forge/activation");
+  const {reserveCall}=await import("../src/domain/budget");
+  const cfg={installationId:"judge-site",projectId:"33",key:"REL",submittedAt:100,expires:300};
+  const grant=submission(JSON.stringify(cfg),"judge-site","33",150);
+  expect(grant).toMatchObject({judging:true,writes:0});
+  for(const [site,project,time] of [["other","33",150],["judge-site","32",150],["judge-site","33",99],["judge-site","33",300]] as const)
+    expect(submission(JSON.stringify(cfg),site,project,time)).toBeNull();
+  expect(submission(JSON.stringify([cfg,cfg]),"judge-site","33",150)).toBeNull();
+  const limits=judgingLimit(grant);
+  expect(limits).toEqual([{scope:"installation",period:"lifetime",cost:80000000}]);
+  expect(judgingLimit(null)).toEqual([]);
+  const first=reserveCall({calls:[]},{now:100,rootTaskId:"a",callId:"qa",maxCost:79999990,
+    limits:[...limits,{scope:"root:a",period:"lifetime",calls:1}]});
+  expect(first.ok).toBe(true);
+  const request={now:90000000,rootTaskId:"b",callId:"guardian",guardian:true,
+    limits:[...limits,{scope:"root:b",period:"lifetime" as const,calls:1},{scope:"guardian",period:"lifetime" as const,calls:1}]};
+  expect(reserveCall(first.state,{...request,maxCost:11}).ok).toBe(false);
+  expect(reserveCall(first.state,{...request,maxCost:10}).ok).toBe(true);
+  const {snapshotGrant}=await import("../src/forge/snapshot-grant");
+  const facts={installationId:"judge-site",projectId:"33",issueKey:"REL-23",complete:true,sources:[
+    {id:"comment:1",visibility:"public",revision:"1",mentions:[],references:[],blocks:[{kind:"text",text:"Review"}]}]};
+  expect(snapshotGrant(grant!,"owner",facts as never,["r5b"])).toBeNull();
+  expect(snapshotGrant(grant!,"owner",facts as never,["docket-review"])).toMatchObject({issueKey:"REL-23"});
+});
