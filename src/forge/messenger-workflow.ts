@@ -154,7 +154,8 @@ export class MessengerWorkflow {
       if (!latest?.current() || latest.scopeKey!==scopeKey || !latest.canSend ||
           !message.dependencies.every(r=>latest.canRead(accountId,r)) ||
           channelGeneration(current,latest,taskId)!==generation || !readable(accountId)) deny();
-      return {taskId,version,status,pending,...(assignment?{assignment}:{})};
+      return {taskId,version,status,pending,...(assignment?{assignment}:{}),
+        ...(["/task","/assign","/review"].includes(message.command!)?{reportThreadId:message.threadId??messageId}:{})};
     };
     return {service,refresh,finish,recurring,room,agents,message,text,ledger,context:{...context,path:[],sourceRefs:[source]}};
   }

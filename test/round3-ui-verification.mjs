@@ -181,7 +181,7 @@ try {
       assert.equal(event.expectedVersion,delegationVersion++);
       delegationStatus={pause:"paused",resume:"running",stop:"cancelled"}[event.operation];
     }
-    return {ok:true,workflow:{taskId:"original-task",status:delegationStatus,version:delegationVersion,
+    return {ok:true,workflow:{taskId:"original-task",reportThreadId:"msg",status:delegationStatus,version:delegationVersion,
       delegation:{members:["qa"],deadline:Date.parse("2026-12-20T12:00:00Z"),recurrence:"once",
         completion:"Return findings",mode:"assist",strategy:"sequential"}}};
   });
@@ -512,6 +512,7 @@ try {
   await selectTask.click();
   assert.equal(await panel.getByText(/Another user's work/).count(),0);
   await panel.getByText("Task original-task · running").waitFor();
+  await panel.getByText(/Report to thread msg/).waitFor();
   await panel.getByRole("button",{name:"Pause assignment"}).click();
   await panel.getByText("Task original-task · paused").waitFor();
   await panel.getByRole("button",{name:"Resume assignment"}).click();

@@ -28,7 +28,7 @@ export async function readAssignment({roomId,scopeKey,messageId}:Location) {
 
 const detail=z.object({
   taskId:z.string().min(1),version:z.number().int().positive(),status:z.string(),
-  assignment:assignment.optional(),
+  assignment:assignment.optional(),reportThreadId:z.string().min(1).optional(),
   proposals:z.array(z.object({conclusion:z.string(),uncertainty:z.string(),nextAction:z.string()})).optional(),
   delegation:z.object({members:z.array(z.string()),deadline:z.number().int().min(0).max(8640000000000000),
     recurrence:z.string(),completion:z.string(),mode:z.string(),strategy:z.string()})
@@ -101,6 +101,7 @@ export function MessengerAssignments() {
       <p>{flow.assignment ? assignmentText(flow.assignment) :
         [flow.delegation.members.join(", "),flow.delegation.mode,flow.delegation.strategy,flow.delegation.recurrence,
           "Due "+new Date(flow.delegation.deadline).toISOString(),flow.delegation.completion].join(" · ")}</p>
+      {!flow.assignment && flow.reportThreadId && <p>Report to thread {flow.reportThreadId}</p>}
       {flow.proposals?.map((proposal,index)=><section key={index}>
         <h4>AI draft for review</h4>
         <p>{proposal.conclusion}</p>

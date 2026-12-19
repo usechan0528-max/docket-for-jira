@@ -37,7 +37,9 @@ test.each(["/task Check readiness","/assign @qa Check readiness","/review @qa Ch
   "My Tasks controls the original %s only at its displayed version",async text=>{
     const {workflow,input,grant}=await setup(text);
     const {taskId,version}=await workflow.apply(actor,input);
-    expect(await workflow.details(actor,input)).toMatchObject({taskId,version,delegation:{
+    const reportThreadId=input.messageId;
+    expect(await workflow.status(actor,input)).toMatchObject({taskId,reportThreadId});
+    expect(await workflow.details(actor,input)).toMatchObject({taskId,version,reportThreadId,delegation:{
       members:[text.startsWith("/task")?"pm":"qa"],recurrence:"once",completion:"Return findings for owner review."
     }});
     const action={type:"assignment-control",operation:"pause",expectedVersion:version,taskId};
