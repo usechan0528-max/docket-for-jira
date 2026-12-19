@@ -84,7 +84,7 @@ export function ReportingSettingsForm({ view, busy = false, onSave, onSnooze, no
         ))}
       </fieldset>
 
-      <table aria-label="Destination and timing by severity">
+      <table className="report-severity" aria-label="Destination and timing by severity">
         <thead><tr><th scope="col">Severity</th><th scope="col">Send to</th><th scope="col">When</th></tr></thead>
         <tbody>
           {SEVERITY_OPTIONS.map(severity => (

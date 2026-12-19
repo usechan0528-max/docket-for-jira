@@ -54,7 +54,7 @@ export function MemoryFinder({ client, agentId, projectId, initialHistory }: {
         }}>
           <label htmlFor="memory-search">Search this agent's active memory</label>
           <input id="memory-search" value={query} maxLength={200} onChange={e => setQuery(e.currentTarget.value)} />
-          <button type="submit" disabled={!query.trim()}>Search memory</button>
+          <button type="submit" disabled={!query.trim()}>Find memory</button>
           <span className="studio-muted">
             {project ? `Searches project ${project} and memory used in every project.` : "Searches memory used in every project. Enter a project ID above to include its memory."}
           </span>
