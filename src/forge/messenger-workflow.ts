@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { meetingTypes } from "../domain/meetings.js";
 import type { Ledger } from "../domain/runs.js";
-import type { ReportPolicy } from "../domain/reports.js";
+import { toReportPolicy, type ReportPolicy } from "../domain/reports.js";
+import { StudioReportingStore } from "./studio-reporting.js";
 import { resource, type RoomProvider, type Stored } from "./chat.js";
 import { CollaborationService, type CollaborationGrant } from "./collaboration.js";
 import { CollaborationDispatcher } from "./dispatch.js";
@@ -136,16 +137,29 @@ export class MessengerWorkflow {
       job.taskId===taskId && job.rootTaskId===taskId && job.teamId===room.teamId &&
       job.stopEpoch===stopEpoch && job.phase==="completed" && job.result && ref==="run:"+job.callId);
     const context={taskId,rootTaskId:taskId,teamId:room.teamId,deadline:origin.deadline};
+    // Who is told about what is the owner's saved choice (P08). Until it is saved, the trusted runtime
+    // schedule and the domain defaults apply. The fallback is only the one the owner configured.
+    const saved=await new StudioReportingStore(this.store,this.clock)
+      .get({scopeType:"personal",ownerAccountId:accountId,installationId});
+    const policy=saved.version>0 ? toReportPolicy(saved.settings,{owner:accountId} as Parameters<typeof toReportPolicy>[1]) : undefined;
+    const reportSettings=policy ? {routes:policy.routes,quiet:policy.quiet,urgentOverride:policy.urgentOverride,
+      snoozeUntil:policy.snoozeUntil,escalateAfterMs:policy.escalateAfterMs,reminderMs:policy.reminderMs,watched:policy.watched} : {};
+    // A team channel is this room, never a DM, and only while every person in it may read the evidence.
+    const channelId=room.kind!=="dm" ? roomId : undefined;
+    const channelReadable=()=>channel.current() && room.members.filter(m=>m.kind==="human")
+      .every(m=>message.dependencies.every(r=>channel.canRead(m.id,r)===true));
     const refresh=():CollaborationGrant=>({
-      ...this.runtime?.reports,...context,scope,guard,owner:accountId,actor:accountId,
+      ...this.runtime?.reports,...reportSettings,...context,scope,guard,owner:accountId,actor:accountId,
       confirmed:!!recurring,stopEpoch,approvalVersion:1,accessVersion:guard?.version ?? 1,now:this.clock(),
       approvalValid:readable(accountId),enabled:channel.current() && (this.runtime?.current() ?? true),
-      permitted:(target,refs)=>readable(target) && refs.length>0 && refs.every(validRef),
+      permitted:(target,refs)=>(readable(target) || (target===channelId && channelReadable())) &&
+        refs.length>0 && refs.every(validRef),
       shareable:ref=>room.kind!=="dm" && validRef(ref),
       allowDraft:this.runtime?.reports?.allowDraft===true,
       budgetAvailable:this.runtime?.budgetAvailable()===true,
       offsetMinutes:this.runtime?.reports?.offsetMinutes ?? 0,leader:room.leaderId,
-      channel:accountId,fallback:accountId
+      channel:channelId,
+      fallback:!policy || saved.settings.leaderFallback==="personal" ? accountId : undefined
     });
     const service=new CollaborationService(this.store,refresh);
     const finish=async ({version,status,pending,assignment}:Receipt)=>{
