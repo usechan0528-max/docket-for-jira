@@ -476,3 +476,39 @@ test("an unanalysed readable issue shows only its current Jira status and no ass
   w.revoked.add(MINA+":"+PAY);
   expect(await w.call(MINA,request,PAY)).toMatchObject({ok:false,code:"NOT_AVAILABLE"});
 });
+
+test("T06: an admin can page the tracked inventory to compare with Jira; others and disabled projects see nothing",async()=>{
+  const w=world();
+  expect((await w.call(MINA,{action:"analysis.inventory"})).ok).toBe(false);
+  for(let i=0;i<28;i++) w.jira.add(String(200+i),{sources:[]});
+  await w.start();
+  expect((await w.call(JIN,{action:"analysis.inventory"})).ok).toBe(false);
+  w.revoked.add(MINA+":210");
+  const before=w.projectRows();
+  const first=await w.call(MINA,{action:"analysis.inventory"});
+  expect(first.ok).toBe(true);
+  expect(first.data).toMatchObject({total:29,discovering:false,parked:0,next:"25"});
+  expect(first.data).not.toHaveProperty("withheld");
+  expect(first.data.items).toHaveLength(25);
+  const second=await w.call(MINA,{action:"analysis.inventory",cursor:first.data.next});
+  expect(second.data).toMatchObject({total:29,next:null});
+  const items=[...first.data.items,...second.data.items];
+  expect(items.map((i:any)=>i.issueId).sort()).toEqual([...w.jira.issues.keys()].filter(id=>id!=="210").sort());
+  expect(items.find((i:any)=>i.issueId===PAY)).toEqual({issueId:PAY,issueKey:PAY,phase:"current",statusCategory:"done"});
+  expect(Object.keys(items[0]).sort()).toEqual(["issueId","issueKey","phase","statusCategory"]);
+  expect(w.projectRows()).toEqual(before);
+  expect(w.writes).toEqual([]);
+  w.db.close();
+});
+
+test("M03: settings show the stop generation and totals to admins only",async()=>{
+  const w=world();
+  await w.start();
+  const admin=(await w.call(MINA,{action:"settings.view"})).data;
+  expect(admin).toMatchObject({generation:1,excludedLabels:[],dailyLimit:null,
+    status:{state:"active",discovering:false,counts:{current:2,held:0,failed:0}}});
+  const member=(await w.call(JIN,{action:"settings.view"})).data;
+  expect(member.generation).toBeUndefined();
+  expect(member.status.counts).toBeUndefined();
+  w.db.close();
+});

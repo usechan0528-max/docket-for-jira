@@ -292,7 +292,7 @@ const mode = z.enum(["automatic", "manual", "Automatic", "Manual"]).transform(m 
 
 const payload = z.discriminatedUnion("action", [
   z.strictObject({action:z.literal("overview")}),
-  z.strictObject({action:z.literal("needsReview")}),
+  z.strictObject({action:z.literal("needsReview"), timeZone: z.string().min(1).max(64).optional()}),
   z.object({ action: z.literal("settings.view") }),
   z.object({
     action: z.literal("settings.update"), expectedVersion: ids.version,
@@ -301,6 +301,7 @@ const payload = z.discriminatedUnion("action", [
     reviewers: z.array(accountId).max(50).optional()
   }).strict(),
   z.object({ action: z.literal("analysis.status"), issueId: issueId.optional() }),
+  z.strictObject({ action: z.literal("analysis.inventory"), cursor: z.string().regex(/^\d{1,6}$/).optional() }),
   z.object({ action: z.literal("analysis.analyzeNow"), issueId }),
   z.object({ action: z.literal("waitingOn"), tab: z.enum(["others", "me", "team"]), timeZone: z.string().min(1).max(64).optional() }),
   z.object({ action: z.literal("completionCheck"), issueId: issueId.optional() }),
@@ -515,8 +516,10 @@ async function invoke(deps: ProjectHostDeps, caller: Caller, projectId: string, 
     runtime, access, clock: deps.clock, state, ...(deps.directory ? { directory: deps.directory } : {})
   });
 
-  const result = await act(deps, caller, input, runtime, service, access);
+  let result = await act(deps, caller, input, runtime, service, access, tracking.value.parked);
   if (!result.ok) return result;
+  // The stop generation scopes operator grants; only an admin of this project sees it.
+  if (input.action === "settings.view" && admin) result = ok({ ...result.data as object, generation: s.generation });
 
   // Persist: settings (CAS on the loaded revision), shared review state, personal state, tracking, cache.
   const out = service.exportState();
@@ -552,8 +555,10 @@ async function invoke(deps: ProjectHostDeps, caller: Caller, projectId: string, 
   return result;
 }
 
+const INVENTORY_PAGE = 25;
+
 async function act(deps: ProjectHostDeps, caller: Caller, input: Parsed, runtime: ProjectRuntime,
-  service: ProjectReviewService, access: ReviewAccessPort): Promise<HostResult<unknown>> {
+  service: ProjectReviewService, access: ReviewAccessPort, parked: readonly ParkedEvent[]): Promise<HostResult<unknown>> {
   const viewer = caller.accountId;
   const admin = await access.isProjectAdmin(viewer);
   // Show totals only when every contributing issue can be revalidated in this invocation.
@@ -573,7 +578,8 @@ async function act(deps: ProjectHostDeps, caller: Caller, input: Parsed, runtime
       return ok(await data.buildLiveProjectOverview({scopeType:"shared",installationId:caller.installationId,
         projectId:caller.projectId!},viewer,prefs,service));
     }
-    case "needsReview": return ok(await service.needsReview(viewer));
+    case "needsReview":
+      return ok(await service.needsReview(viewer, input.timeZone ? { timeZone: input.timeZone } : {}));
     case "settings.view": {
       const view = await service.settingsView(viewer);
       const { state, reasons } = view.status;
@@ -594,6 +600,34 @@ async function act(deps: ProjectHostDeps, caller: Caller, input: Parsed, runtime
       // Project-wide counts are admin-only; other viewers see the operating state.
       return ok(await canSeeTotals() ? { ...base, counts: status.counts, targetTotal: status.targetTotal,
         complete: status.complete, lastCheckedAt: status.lastCheckedAt } : base);
+    }
+    case "analysis.inventory": {
+      // Apply the same browse check before deriving rows, totals, parked counts and cursors.
+      if (!admin) return fail();
+      if (!runtime.settings().enabled) return fail("DISABLED");
+      const tracked = runtime.exportRecord();
+      const all = [...tracked.issues].sort((a, b) => Number(a.issueId) - Number(b.issueId));
+      const offset = Number(input.cursor ?? 0);
+      const ids = [...new Set([...all.map(i => i.issueId), ...parked.map(p => p.issueId)])];
+      const keys = new Map<string,string>();
+      for (let i = 0; i < ids.length; i += 5) {
+        await Promise.all(ids.slice(i, i + 5).map(async id => {
+          const permission = await deps.permissions.issue(viewer, id).catch(() => null);
+          if (permission?.browse && permission.projectId === caller.projectId) keys.set(id, permission.issueKey);
+        }));
+      }
+      const visible = all.filter(issue => keys.has(issue.issueId));
+      const page = visible.slice(offset, offset + INVENTORY_PAGE);
+      const items: { issueId: string; issueKey: string; phase: IssuePhase; statusCategory: string }[] = [];
+      for (const issue of page) {
+        items.push({ issueId: issue.issueId, issueKey: keys.get(issue.issueId)!, phase: issue.phase,
+          statusCategory: issue.statusCategory });
+      }
+      const status = runtime.status();
+      return ok({ items, total: visible.length,
+        next: offset + INVENTORY_PAGE < visible.length ? String(offset + INVENTORY_PAGE) : null,
+        discovering: status.discovering, lastCheckedAt: status.lastCheckedAt,
+        parked: parked.filter(p => keys.has(p.issueId)).length });
     }
     case "analysis.analyzeNow": {
       if (!(await access.canReadIssue(viewer, input.issueId))) return fail();

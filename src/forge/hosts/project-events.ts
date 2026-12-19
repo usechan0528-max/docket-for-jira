@@ -35,7 +35,12 @@ export interface ProjectEventDeps {
   clock: () => string;
   signals?: RefreshSignals;
   defaultPolicy?: RequestPolicy;
-  limits?: { maxPages?: number; maxAnalyses?: number };
+  /** maxMs bounds the analysis work of one invocation so its progress is saved before the platform limit. */
+  limits?: { maxPages?: number; maxAnalyses?: number; maxMs?: number };
+  /** Wall clock for the work deadline. */
+  now?: () => number;
+  /** Attempts made by one invocation, the bound left for its retry pass and the issues still queued. Counts only. */
+  observe?: (run: { projectId: string; attempts: number; retryLimit: number; pending: number }) => void;
 }
 
 export type ProjectEventOutcome =
@@ -43,6 +48,8 @@ export type ProjectEventOutcome =
   | { projectId: null; outcome: "invalid" };
 
 const RETRY_PASS = 10;
+/** The queue consumer is limited to 120 seconds; one analysis can take about 20. */
+const WORK_MS = 75_000;
 const jiraId = z.string().regex(/^[1-9]\d{0,17}$/);
 const stamp = z.union([z.string().max(64), z.number()]).optional();
 const EVENT_TYPES = [
@@ -59,6 +66,13 @@ const productEvent = z.object({
   changelog: z.object({ id: z.union([jiraId, z.number()]).optional() }).passthrough().optional(),
   timestamp: stamp
 }).passthrough();
+// Only the internal queue accepts this envelope. Jira intake always computes its own digest.
+const envelope=z.strictObject({eventType:z.enum(EVENT_TYPES),issue:z.strictObject({id:jiraId,
+  fields:z.strictObject({project:z.strictObject({id:jiraId})}).optional()}),timestamp:z.string().regex(/^jira:[a-f0-9]{32}$/)});
+export function readQueuedEvent(input:unknown){
+  const parsed=envelope.safeParse(input);
+  return parsed.success?parsed.data:null;
+}
 const scheduled = z.object({ type: z.literal("reconcile"), projectId: jiraId.optional() }).strict();
 
 const kindOf = (type: (typeof EVENT_TYPES)[number]): RuntimeEvent["type"] =>
@@ -98,7 +112,7 @@ export async function projectEventHandler(deps: ProjectEventDeps, input: unknown
   const parsed = productEvent.safeParse(input);
   if (!parsed.success) return [{ projectId: null, outcome: "invalid" }];
   const event = parsed.data;
-  const intake: RuntimeEvent = { eventId: eventId(event), type: kindOf(event.eventType), issueId: event.issue.id };
+  const intake: RuntimeEvent = { eventId: readQueuedEvent(input)?.timestamp ?? eventId(event), type: kindOf(event.eventType), issueId: event.issue.id };
   const projectId = event.issue.fields?.project?.id;
   if (projectId) return [await runProject(deps, projectId, intake, false)];
   // Deletions may arrive without fields: route to enabled projects that track the issue.
@@ -114,6 +128,8 @@ export async function projectEventHandler(deps: ProjectEventDeps, input: unknown
 
 async function runProject(deps: ProjectEventDeps, projectId: string, intake: RuntimeEvent | null,
   reconcile: boolean): Promise<ProjectEventOutcome> {
+  const now = deps.now ?? Date.now;
+  const deadline = now() + (deps.limits?.maxMs ?? WORK_MS);
   const records = new ProjectRecords(deps.revisions, deps.installationId, projectId);
   const settings = await records.settings(deps.clock, deps.defaultPolicy);
   if (!settings.value.enabled) return { projectId, outcome: "ignored" };
@@ -150,15 +166,19 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
   await runtime.settle();
   if (reconcile) await runtime.reconcile({ maxPages: deps.limits?.maxPages ?? 20 });
   const max = deps.limits?.maxAnalyses ?? 50;
-  const attempts = await runtime.runPendingBatch({ max });
+  const until = () => now() >= deadline;
+  const attempts = await runtime.runPendingBatch({ max, until });
   // A commit that lost a storage race to a concurrent invocation is re-queued; retry it once here.
   // Not after a stop fence: pause, disable or a new policy since the start means no more work here.
-  if (attempts < max && runtime.pendingIssueIds().length > 0) {
-    const now = (await records.settings(deps.clock, deps.defaultPolicy)).value;
-    if (now.enabled && !now.paused && now.generation === settings.value.generation) {
-      await runtime.runPending({ max: Math.min(RETRY_PASS, max - attempts) });
+  let retryLimit = 0;
+  if (attempts < max && !until() && runtime.pendingIssueIds().length > 0) {
+    const live = (await records.settings(deps.clock, deps.defaultPolicy)).value;
+    if (live.enabled && !live.paused && live.generation === settings.value.generation) {
+      retryLimit = Math.min(RETRY_PASS, max - attempts);
+      await runtime.runPending({ max: retryLimit, until });
     }
   }
+  deps.observe?.({ projectId, attempts, retryLimit, pending: runtime.pendingIssueIds().length });
 
   const next = runtime.exportRecord();
   await records.saveTracking(tracking, { runtime: next, parked: [] }, consumed);

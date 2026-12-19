@@ -15,6 +15,8 @@ vi.mock("@forge/api",()=>({
   }},
   route:(parts:TemplateStringsArray,...values:unknown[])=>String.raw(parts,...values)
 }));
+const queue=vi.hoisted(()=>({pushed:[] as unknown[]}));
+vi.mock("@forge/events",()=>({Queue:class{async push(message:{body:unknown}){queue.pushed.push(message.body);}}}));
 const context={cloudId:"local",accountId:"me",installContext:"ari:cloud:jira::site/local",
   installation:{ari:{installationId:"site"}},extension:{project:{id:"22"},issue:{id:"45"}}};
 function fixture() {
@@ -65,6 +67,20 @@ test("workspace routes persist personal tasks, isolate callers and bind approval
   expect(await call("global","workspace.call",{action:"list"},{...context,accountId:"other"})).toMatchObject({ok:true,data:{items:[]}});
   expect(await call("global","approval.call",{action:"list"})).toMatchObject({ok:true,data:{items:[]}});
   expect(await call("global","approval.call",{action:"list",scopes:[{kind:"project",projectId:"22"}]})).toMatchObject({ok:false});
+});
+test("allowing background reads queues the first full check instead of running it in the request",async()=>{
+  const {call}=fixture();
+  queue.pushed.length=0;
+  try{
+    expect(await call("settings","project.call",{action:"background.set",enabled:true})).toMatchObject({ok:true,data:{enabled:true}});
+    expect(queue.pushed).toEqual([]);
+    vi.stubEnv("DOCKET_SOL_PROJECT_GRANT","{}");
+    fake.users.length=0;
+    expect(await call("settings","project.call",{action:"background.set",enabled:true})).toMatchObject({ok:true,data:{enabled:true}});
+    expect(queue.pushed).toEqual([{type:"reconcile",projectId:"22",hop:0}]);
+    expect(await call("settings","project.call",{action:"background.set",enabled:false})).toMatchObject({ok:true,data:{enabled:false}});
+    expect(queue.pushed).toHaveLength(1);
+  }finally{vi.unstubAllEnvs();}
 });
 test("background processing requires an explicit current admin grant and stops on revocation",async()=>{
   const {store}=fixture();

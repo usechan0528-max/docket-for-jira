@@ -42,6 +42,8 @@ export interface ReviewQueue {
   park(job: ReviewJob): Promise<void>;
   unpark(job: ReviewJob): Promise<void>;
   parked(installationId: string, taskId: string): Promise<boolean>;
+  /** Asks for one more delivery of a parked job. False when nothing was queued. */
+  resume(installationId: string, taskId: string): Promise<boolean>;
 }
 
 /**
@@ -98,6 +100,7 @@ const actionSchema = z.discriminatedUnion("action", [
     text: z.string().trim().min(1).max(2000).optional()
   }),
   z.strictObject({ action: z.literal("review.status"), taskId: ids.id }),
+  z.strictObject({ action: z.literal("review.resume"), taskId: ids.id }),
   z.strictObject({
     action: z.literal("review.retry"), taskId: ids.id, expectedVersion: ids.version, idempotencyKey: ids.key
   }),
@@ -297,6 +300,7 @@ export type ReviewPhase = "working" | "waiting" | "done" | "partial";
 export interface ReviewStatus {
   task: TaskView;
   phase: ReviewPhase;
+  authorization?: { teamId: string; projectId: string; issueId: string };
 }
 export interface ReviewStart {
   task: TaskView | null;
@@ -337,12 +341,19 @@ export async function releaseReviewHost(deps: ReleaseReviewHostDeps, caller: Cal
           { teamId: team.teamId, text: input.text, issueRef, idempotencyKey: input.idempotencyKey });
         return sent.ok ? ok<ReviewStart>({ task: sent.data.task, reply: sent.data.reply?.text ?? null }) : fromDomain(sent);
       }
-      case "review.status": {
+      case "review.status":
+      case "review.resume": {
         const task = await store.getTask(actor.installationId, input.taskId);
         if (!task || task.ownerAccountId !== actor.accountId || task.teamId !== team.teamId ||
             !(await reader.canViewIssue(actor.accountId, actor.installationId, task.issueId))) return fail();
+        // Resuming queues one delivery at most; the worker still needs a current grant and budget.
+        if (input.action === "review.resume" && task.state === "working") {
+          await deps.queue.resume(actor.installationId, task.taskId);
+        }
         const waiting = task.state === "working" && await deps.queue.parked(actor.installationId, task.taskId);
-        return ok<ReviewStatus>({ task: taskView(task), phase: waiting ? "waiting" : task.state });
+        // The owner's own identifiers, shown only while waiting so an operator can scope a grant.
+        return ok<ReviewStatus>({ task: taskView(task), phase: waiting ? "waiting" : task.state,
+          ...(waiting ? { authorization: { teamId: team.teamId, projectId, issueId: task.issueId } } : {}) });
       }
       case "review.retry": {
         const task = await store.getTask(actor.installationId, input.taskId);

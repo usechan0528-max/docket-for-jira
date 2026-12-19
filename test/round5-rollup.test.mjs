@@ -63,3 +63,34 @@ test('live reports retain real site results and cannot promote a local-only obse
   entry.sites['docket-jira-dev-2026'] = 'Fail';
   assert.equal(live().counts.Fail, 1);
 });
+
+test('partial site evidence is retained but never promoted, and any failure wins', () => {
+  const partial = { ...row, status: 'Partial', sites: { QA: 'Partial', Dev: 'Pass' } };
+  const r = report(partial);
+  assert.equal(r.results.find(x => x.id === row.id).reported, 'Partial');
+  assert.equal(r.results.find(x => x.id === row.id).status, 'Blocked');
+  assert.equal(r.candidates.length, 0);
+  assert.equal(report({ ...partial, sites: { QA: 'Partial', Dev: 'Fail' } }).counts.Fail, 1);
+});
+
+test('only fresh install cases may include a clean site and a blocked clean install cannot pass', () => {
+  const sites = { QA: 'Pass', Dev: 'Pass', Clean: 'Blocked' };
+  assert.throws(() => report({ ...row, sites }));
+  const check = rollup({ A: { results: [{ ...row, id: 'TC-A-T01', cleanInstall:true, independentTester:true, sites }] } });
+  assert.equal(check.candidates.length, 0);
+});
+
+test('the integrated B report preserves site evidence and requires a separate review', async () => {
+  const {readFileSync}=await import('node:fs');
+  const B=JSON.parse(readFileSync(new URL('../docs/qa/results/round-5-live-b/results.json',import.meta.url),'utf8'));
+  const r=rollup({B});
+  assert.deepEqual(r.candidates.sort(),['TC-B-M05','TC-B-M07','TC-B-T04']);
+  assert.deepEqual(r.approved,[]);
+  assert.equal(r.counts.Pass,169);
+  const candidate=B.results.find(item=>item.id==='TC-B-M05');
+  const digest=r.results.find(item=>item.id===candidate.id).digest;
+  B.revision='d'.repeat(40);
+  assert.throws(()=>rollup({B},{[candidate.id]:digest}));
+  delete candidate.observations.Dev.evidence;
+  assert.ok(!rollup({B}).candidates.includes(candidate.id));
+});

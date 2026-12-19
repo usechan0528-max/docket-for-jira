@@ -1,0 +1,35 @@
+Round 5 live A - deployment and access observations (sanitized)
+All times UTC, 2026-12-19. Commands were run with the Forge CLI by this worker unless noted.
+
+07:03  forge environments list
+       r5-live-a  a7001aee-75b1-4669-9b62-c3813b847f8d  DEVELOPMENT  last deployed 06:58:35
+07:03  forge install list --json (environment r5-live-a)
+       docket-jira-qa-2026.atlassian.net   119b53c3-ebc1-4376-8969-b69ad0da32dc  major 2  Up-to-date
+       docket-jira-dev-2026.atlassian.net  32eac300-4762-4847-99a8-239992a6aa87  major 2  Up-to-date
+07:05  forge variables list -e r5-live-a
+       OPENAI_API_KEY  encrypted  (value not shown, not read, not changed)
+       No other variable. No review grant, project grant, trial window or test control is set.
+07:12  npm run check at f1ed7a1: Node 338 pass, Vitest 546 pass, pytest 70 pass
+07:13  npm run test:integration at f1ed7a1: pass (local harness only)
+07:14  npm run build; node scripts/forge-package.mjs --openai-trial
+       staged manifest: external fetch backend https://api.openai.com only;
+       scopes read:jira-work and storage:app; no write scope
+07:15  forge deploy -e r5-live-a --non-interactive
+       forge lint: no issues. Deployed version 2.2.0. Source f1ed7a1499f65c816eff6e5779bd3ad22d5d9bcb.
+07:22  forge deploy list -e r5-live-a
+       07:15:04.631Z  major 2  Success  (this worker, 2.2.0)
+       07:06:58.045Z  major 2  Success  (coordinator, 2.1.0, key applied)
+       06:58:03.875Z  major 2  Success  (coordinator, 2.0.0)
+07:22  forge install list --json: both r5-live-a installations still major 2, Up-to-date.
+
+Jira access from this worker's browser session
+07:05  GET https://docket-jira-qa-2026.atlassian.net/rest/api/3/myself -> 401
+07:16  Opening the DVQ project redirected to id.atlassian.com (sign-in page).
+       The worker did not enter credentials. No Jira page, issue or app surface was read.
+
+Not done
+- No Jira read or write on either site. No R5A issue exists from this worker.
+- No model call. Spend USD 0 of USD 8.
+- No runtime grant, test control, background access or project setting was set.
+- The shared development and production environments were not deployed or changed.
+- docket-r5-clean-2026.atlassian.net was not opened.

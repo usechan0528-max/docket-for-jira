@@ -14,7 +14,7 @@ export const REVIEW_QUEUE="docket-reviews";
 const ticketSchema=z.strictObject({key:z.string().regex(/^[a-f0-9]{64}$/),version:z.number().int().positive()});
 type Ticket=z.infer<typeof ticketSchema>;
 type Entry={job:ReviewJob;projectId:string;teamId:string;version:number;epoch:number;created:number;deadline:number;
-  claimedAt?:number;status:"queued"|"claimed"|"parked"|"done"};
+  claimedAt?:number;resumedAt?:number;status:"queued"|"claimed"|"parked"|"done"};
 type Actor=Pick<Caller,"installationId"|"accountId"|"projectId">;
 const scope=(installationId:string)=>({installationId,area:"execution" as const});
 const keyOf=(actor:Actor,id:string)=>createHash("sha256").update(JSON.stringify([
@@ -68,8 +68,43 @@ export function reviewQueue(store:RevisionStore,caller:Actor,send=publishReview)
       await mark(store,site,ticket,"parked");
     }
   }
+  // A parked ticket has no pending delivery. Only its owner can ask for one more, and only while
+  // the stop epoch, deadline and controls that applied when it was queued still hold.
+  async function resume(installation:string,id:string){
+    if(installation!==site || !projectId) return false;
+    const task=await new ReleaseTeamStore(store,caller).getTask(site,id);
+    if(!task || task.state!=="working" || task.projectId!==projectId || task.ownerAccountId!==accountId) return false;
+    const key=keyOf(caller,task.taskId);
+    const ledger=(await store.read<Ledger>(scope(site),"ledger"))?.value ?? initialLedger();
+    const lease=stageLeaseMs(DEFAULT_LIMITS);
+    const now=Date.now();
+    const ticket=await store.transition<Entry|null,(Ticket&{delay:number})|null>(scope(site),resource(key),null,old=>{
+      if(!old || !permitted(ledger,old)) return {state:old,result:null};
+      const started=task.version!==old.version;
+      // A stage that already started is never re-run: the delivery waits out the lease and closes it.
+      const wait=started ? Math.max(0,Math.ceil((Math.max(Date.parse(task.updatedAt),old.claimedAt ?? old.created)+lease-now)/1000))+5 : 0;
+      const result={key,version:old.version,delay:Math.min(wait,900)};
+      if(old.status==="parked" && !started){
+        const {claimedAt:_claimed,...rest}=old;
+        return {state:{...rest,status:"queued",resumedAt:now},result};
+      }
+      // The task is still working although its delivery ended (parked or finished without a result),
+      // or a claimed delivery was lost. Ask for one recovery delivery per lease.
+      const idle=old.status!=="queued" && started && now>(old.resumedAt ?? 0)+lease+60000 &&
+        (old.status!=="claimed" || (now>(old.claimedAt ?? old.created)+lease+60000 && now-Date.parse(task.updatedAt)>lease+60000));
+      if(!idle) return {state:old,result:null};
+      return {state:{...old,status:"claimed",claimedAt:old.claimedAt ?? old.created,resumedAt:now},result};
+    });
+    if(!ticket) return false;
+    const {delay,...body}=ticket;
+    try {await send(body,delay);} catch {
+      if(!delay) await mark(store,site,body,"parked");
+      return false;
+    }
+    return true;
+  }
   return {
-    push:job=>issue(job,"queued"),park:job=>issue(job,"parked"),
+    push:job=>issue(job,"queued"),park:job=>issue(job,"parked"),resume,
     unpark:async()=>reject(),
     parked:async(installation,id)=>installation===site && (await read(id))?.status==="parked"
   };
@@ -122,7 +157,11 @@ function sharedBudget(store:RevisionStore,entry:Entry,grant:ReviewGrant,task:Rel
               if(call.status!=="reserved" || !permitted(current,entry) || !grant.current()) return reject();
               const role=stage?.stages.qa.status==="running" ? "qa"
                 : stage?.stages.pm.status==="running" ? "pm" : reject();
-              state=advanceRun(state,{type:"enqueue",job:{taskId,rootTaskId,teamId,callId,inputVersion,
+              // Each stage attempt the owner asked for is its own operation. The stage attempt cap, the
+              // root call limits and the failure breaker still bound it; an unknown bill stays reserved.
+              const attempt=stage!.stages[role].attempts;
+              if(attempt>1) gate.inputVersion=inputVersion+"#"+attempt;
+              state=advanceRun(state,{type:"enqueue",job:{taskId,rootTaskId,teamId,callId,inputVersion:gate.inputVersion,
                 kind:"model",action:"review:"+role,target:role,path:[role],sourceRefs:[task.issueId],
                 runId:taskId,agentRunId:role+":"+taskId,skillRunId:taskId,
                 stopEpoch:entry.epoch,deadline:entry.deadline}},gate);
@@ -130,6 +169,7 @@ function sharedBudget(store:RevisionStore,entry:Entry,grant:ReviewGrant,task:Rel
             } else {
               const job=state.jobs.find(j=>j.callId===callId);
               if(!job || job.rootTaskId!==rootTaskId || job.teamId!==teamId || call.status!=="settled") return reject();
+              gate.inputVersion=job.inputVersion;
               gate.now=Date.now();
               gate.authorized=permitted(state,entry) && grant.current();
               // A release after timeout is not proof that the provider did not bill.

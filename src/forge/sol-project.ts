@@ -1,8 +1,9 @@
 import {isDeepStrictEqual} from "node:util";
 import {z} from "zod";
-import {modelSources,shareableSources,validateInterpretation,type InterpretationInput,
-  type Interpreter,type Interpretation} from "../domain/requests/index.js";
-import {reviewCompletion} from "./model.js";
+import {modelSources,shareableSources,type BudgetPort,type InterpretationInput,
+  type Interpreter} from "../domain/requests/index.js";
+import {activeTestControls} from "./test-controls.js";
+import {interpretShared,verifySharedInput} from "./shared-evidence.js";
 import {selection,transmit,type Send} from "./sol-transport.js";
 import type {RuntimeSettings} from "./project/runtime.js";
 import type {ProjectJiraPort} from "./project/types.js";
@@ -13,20 +14,17 @@ const unavailable=():never=>{throw Error("NOT_AVAILABLE");};
 export function sharedInterpreter(read:(input:InterpretationInput)=>Promise<InterpretationInput|null>,send:Send):Interpreter{
   return {role:"reviewer",modelVersion:selection.model,async interpret(input){
     const fresh=async()=>{if(!isDeepStrictEqual(input,await read(input)))unavailable();};
-    const sources=input.sources.map(({id,revision,text})=>({sourceId:id,revision,text}));
-    const result=await reviewCompletion(selection,"qa",{sources,instructions:input.instructions},()=>{},
-      async body=>{await fresh();return send(body);});
+    const parsed=await interpretShared(input,async body=>{await fresh();return send(body);});
     await fresh();
-    const parsed=z.strictObject({candidates:z.array(z.record(z.string(),z.unknown())).max(128),
-      claims:z.array(z.record(z.string(),z.unknown())).max(256)}).parse(result) as unknown as Interpretation;
-    if(validateInterpretation(input.sources,parsed).length)unavailable();
     return parsed;
   }};
 }
 
 const positive=z.number().int().positive().safe();
 const grant=z.strictObject({installationId:z.string().min(1),projectId:z.string().min(1),accountId:z.string().min(1),
-  generation:z.number().int().nonnegative(),expiresAt:positive,dailyCalls:positive.max(10000),dailyMicroUsd:positive});
+  generation:z.number().int().nonnegative(),expiresAt:positive,dailyCalls:positive.max(10000),dailyMicroUsd:positive,
+  // Optional allow-list: issues outside it are held and never sent to the model.
+  issueIds:z.array(z.string().regex(/^[1-9]\d{0,17}$/)).min(1).max(200).optional()});
 
 // The approved reader and generation bind a single project. A config change invalidates in-flight work.
 export function authorizedProject(store:RevisionStore,scope:{installationId:string;projectId:string;accountId:string;generation:number},
@@ -41,12 +39,15 @@ export function authorizedProject(store:RevisionStore,scope:{installationId:stri
   const current=()=>process.env.DOCKET_SOL_PROJECT_GRANT===raw && Date.now()<p.expiresAt &&
     process.env.DOCKET_SOL_GRANTS==="enabled";
   if(!current())return;
+  const allowed=(issueId:string)=>!p.issueIds || p.issueIds.includes(issueId);
   async function read(input:InterpretationInput){
     if(!current())return null;
     const cfg=await settings();
     if(!cfg.enabled||cfg.paused||cfg.dailyLimit===0)return null;
-    const issue=await jira.getIssue(await resolve(input.issueKey));
-    if(issue.kind!=="facts" || !issue.facts.complete || issue.facts.installationId!==scope.installationId ||
+    const issueId=await resolve(input.issueKey);
+    if(!allowed(issueId))return null;
+    const issue=await jira.getIssue(issueId);
+    if(issue.kind!=="facts" || issue.facts.issueId!==issueId || !issue.facts.complete || issue.facts.installationId!==scope.installationId ||
       issue.facts.projectId!==scope.projectId || issue.labels.some(l=>cfg.excludedLabels.includes(l))||!current())return null;
     return {issueKey:issue.facts.issueKey,policyVersion:cfg.policy.version,
       sources:modelSources(shareableSources(issue.facts)),
@@ -62,7 +63,21 @@ export function authorizedProject(store:RevisionStore,scope:{installationId:stri
         return {state:{calls:state.calls+1,cost:state.cost+selection.maxCost},result:true};
       });
     if(!current())return unavailable();
+    if(process.env.DOCKET_TEST_CONTROLS){
+      const {getAppContext}=await import("@forge/api");
+      const controls=activeTestControls(()=>getAppContext().environmentType);
+      if(controls?.excludeCanary && controls.installationId===scope.installationId &&
+        controls.projectId===scope.projectId && controls.accountId===scope.accountId){
+        const counts=verifySharedInput(body,controls.excludeCanary);
+        console.info("Docket shared input checked",counts.sources,counts.referencedSources);
+      }
+    }
+    if(!current())return unavailable();
     return transmit(body);
   };
-  return {budget:intentBudget(),interpreter:sharedInterpreter(read,send)};
+  const intent=intentBudget();
+  // The runtime names the issue in the root task id; an issue outside the grant is held before any model input is built.
+  const budget:BudgetPort={...intent,reserve:request=>
+    allowed(request.rootTaskId.slice(request.rootTaskId.lastIndexOf(":")+1)) ? intent.reserve(request) : {ok:false,reason:"not_authorized"}};
+  return {budget,interpreter:sharedInterpreter(read,send)};
 }

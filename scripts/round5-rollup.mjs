@@ -14,6 +14,8 @@ const owners = {
 };
 const assigned = Object.values(owners).flat().sort();
 const statuses = ['Pass', 'Fail', 'Blocked'];
+const observationsAllowed = [...statuses, 'Partial'];
+const installCases = ['TC-A-M10', 'TC-A-T01'];
 const count = rows => Object.fromEntries(statuses.map(s => [s, rows.filter(r => r.status === s).length]));
 const present = value => typeof value === 'string' && value.trim().length > 0;
 
@@ -24,10 +26,25 @@ function gaps(row) {
   if (!/^[0-9a-f]{40}$/.test(row.revision ?? '')) missing.push('revision');
   if (row.restored !== true) missing.push('restored');
   for (const site of ['QA', 'Dev']) if (row.sites?.[site] !== 'Pass') missing.push(site);
-  if (['TC-A-M10', 'TC-A-T01'].includes(row.id)) {
+  if (installCases.includes(row.id)) {
+    if (row.sites?.Clean !== undefined && row.sites.Clean !== 'Pass') missing.push('Clean');
     for (const k of ['independentTester', 'cleanInstall']) if (row[k] !== true) missing.push(k);
   }
   return missing;
+}
+
+// Bind the report-level revision and builds to the reviewed row as well. Missing
+// evidence on either site must not be filled by the other site's observation.
+function reviewEntry(owner, report, entry) {
+  if (owner !== 'B' || !entry.observations) return entry;
+  const sites = ['QA', 'Dev'];
+  const join = field => sites.every(site => present(entry.observations[site]?.[field]))
+    ? sites.map(site => site + ' ' + entry.observations[site][field]).join(', ') : undefined;
+  const builds = report.environment?.builds;
+  const confirmed = sites.every(site => Array.isArray(builds?.[site]) && builds[site].length && builds[site].every(present));
+  return { ...entry, revision: report.revision,
+    build: confirmed ? sites.map(site => site + ' ' + builds[site].join('/')).join(', ') : undefined,
+    role: join('role'), actual: join('actual'), evidence: join('evidence') };
 }
 
 function normalize(entry) {
@@ -58,15 +75,17 @@ export function rollup(reports, reviews = {}) {
     const entries = report.results ?? report.cases;
     assert.ok(Object.hasOwn(owners, owner) && Array.isArray(entries), 'Invalid report');
     assert.ok(!(report.results && report.cases), 'Ambiguous report');
-    for (const entry of entries) {
+    for (const raw of entries) {
+      const entry = reviewEntry(owner, report, raw);
       const row = normalize(entry);
       assert.ok(owners[owner].includes(row.id), 'Unassigned case');
       assert.ok(!observations.has(row.id), 'Duplicate case');
-      assert.ok(statuses.includes(row.status), 'Invalid status');
+      assert.ok(observationsAllowed.includes(row.status), 'Invalid status');
       if (row.sites !== undefined) {
         assert.ok(row.sites && typeof row.sites === 'object' && !Array.isArray(row.sites)
           && Object.entries(row.sites).every(([key, value]) =>
-            ['QA', 'Dev'].includes(key) && statuses.includes(value)), 'Invalid site results');
+            (['QA', 'Dev'].includes(key) || (key === 'Clean' && installCases.includes(row.id))) &&
+            observationsAllowed.includes(value)), 'Invalid site results');
       }
       const digest = createHash('sha256').update(JSON.stringify(entry)).digest('hex');
       const missing = gaps(row);

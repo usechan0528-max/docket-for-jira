@@ -290,12 +290,12 @@ export class ProjectRuntime {
   // ── Processing ────────────────────────────────────────────────────────────
 
   /** Processes queued issues in priority order. Manual mode runs only with manualRun. */
-  async runPending(options: { manualRun?: boolean; max?: number } = {}): Promise<void> {
+  async runPending(options: { manualRun?: boolean; max?: number; until?: () => boolean } = {}): Promise<void> {
     await this.runPendingBatch(options);
   }
 
   /** Count attempted analyses so the event worker can bound its retry pass. */
-  async runPendingBatch(options: { manualRun?: boolean; max?: number }): Promise<number> {
+  async runPendingBatch(options: { manualRun?: boolean; max?: number; until?: () => boolean }): Promise<number> {
     await this.settle();
     if (!this.enabled || this.paused) return 0;
     if (this.mode === "manual" && !options.manualRun) return 0;
@@ -306,7 +306,7 @@ export class ProjectRuntime {
     const queue = this.ordered().filter(eligible).slice(0, limit);
     let attempts = 0;
     for (const issue of queue) {
-      if (!this.enabled || this.paused) break;
+      if (!this.enabled || this.paused || options.until?.()) break;
       if (issue.phase === "held" && !this.budgetAvailable()) continue;
       attempts++;
       await this.analyze(issue.issueId);
