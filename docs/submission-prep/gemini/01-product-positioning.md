@@ -142,6 +142,6 @@ Docket for Jira is designed around verifiable operational boundaries rather than
 
 Beyond the Codegeist 2026 `P01`–`P19` scope, Docket is architected so that agent role definitions, skill workflows, and execution policies remain decoupled from the Jira adapter (`docs/PRD.md`, `docs/ARCHITECTURE.md`):
 
-- **Expanded Atlassian & External Connectors (`PLANNED`)**: Native Confluence read scopes, optional Rovo agent/skill integration (subject to adoption decision), and governed MCP / external API extensions for skills.
+- **Expanded Atlassian & External Connectors (`PLANNED`)**: Native Confluence read scopes, and governed MCP / external API extensions for skills.
 - **Broader Enterprise Governance (`PLANNED`)**: Organization-wide template sharing, configurable retention policies, and multi-provider model routing with verified per-model pricing ledgers.
 - **Evidence-First Delivery Intelligence (`PLANNED`)**: Extending verifiable request-and-fulfillment tracking across the full software lifecycle while preserving the core invariant: **humans approve actions, and every AI conclusion links back to verifiable, permission-checked source evidence.**

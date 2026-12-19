@@ -20,11 +20,10 @@ Verified against actual repository build (`manifest.yml`, `package.json`, `docs/
 - [ ] **Track B — Authorized Guardian & Write Verification**: Execute on test sites only after read-only gate and explicit authorization.
 - [ ] **Track C — Live Jira Site UI Acceptance**: Complete live four-surface UI verification on Track A's authorized integrated build after the read-only gate.
 - [ ] **Track A — Same-Build Full Regression (`P01`–`P19`, `A01`–`A37`)**: Record per-case outcomes with revision, role, expected/observed results, and rollback.
-- [ ] **Track B — Rovo Adoption Decision**: Record adopt vs skip after Track A regression; if adopted, add `B01`, `T10`, `A38`, update `DEVPOST_SUBMISSION.md`, and re-run affected regression cases.
 
 ## 3. Final Pre-Submission Freeze & External Approval Gate (Pending)
 
-- [ ] Replace every `[PENDING]` field in `docs/submission/DEVPOST_SUBMISSION.md` with verified live reviewer install link, final Rovo decision, Runs on Atlassian egress note, Forge feedback, and live YouTube URL.
+- [ ] Replace every `[PENDING]` field in `docs/submission/DEVPOST_SUBMISSION.md` with verified live reviewer install link, Runs on Atlassian egress note, Forge feedback, and live YouTube URL.
 - [ ] Run final project-wide Markdown English localization pass immediately prior to submission (`AGENTS.md` policy).
 - [ ] Record and verify `< 5 minute` live Jira YouTube demo video following `docs/submission/VIDEO_STORYBOARD.md`.
 - [ ] Verify frozen installation link on a second independent Jira site and keep submitted build operational through the judging window (`2027-01-06 06:00 KST` – `2027-02-04 10:00 KST`).

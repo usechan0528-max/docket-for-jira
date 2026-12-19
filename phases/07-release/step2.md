@@ -1,26 +1,23 @@
-# rovo · P05, P14, P16, P17, P19
+# submission · P02, P14
 
 ## 준비
 
 - AGENTS.md, docs/PRD.md, docs/SPEC.md, docs/DELIVERY.md, docs/ARCHITECTURE.md, docs/ADR.md, phases/07-release/index.json을 확인한다.
-- 세부 계약은 docs/MVP_PRD.md, docs/CODEGEIST.md, docs/ACCEPTANCE.md에서 확인한다. 시험 번호는 docs/MVP_PRD.md와 docs/ACCEPTANCE.md를 따른다.
+- 세부 계약은 docs/CODEGEIST.md, docs/MVP_PRD.md에서 확인한다. 시험 번호는 docs/MVP_PRD.md와 docs/ACCEPTANCE.md를 따른다.
 - 선행 작업 [full-regression](../07-release/step1.md)의 검증 요약을 확인한다. src/contracts.ts와 관련 테스트를 먼저 읽는다.
-- 연동할 선행 모듈 후보는 `test/regression`, `src/domain/requests`이다. 경로가 달라졌다면 인계된 실제 파일을 사용한다.
+- 연동할 선행 모듈 후보는 `test/regression`이다. 경로가 달라졌다면 인계된 실제 파일을 사용한다.
 
 ## 작업
 
-전체 회귀 후 Best Agents 채택 여부를 먼저 판단한다. 미채택이면 연동·외부 호출 없이 결정 사유만 기록하고 제출 준비로 이동한다. 채택하면 실제 Rovo 읽기 어댑터에 동일한 권한·실행 통제·공통 분석을 적용한다.
+검증 빌드와 설치 링크·App ID·권한별 영문 안내·실제 예제·오류 복구·프로젝트 문서 영문화·AI 도구와 기존 자산 공개·새 기여·영상·제출 폼을 대조한다.
 
-구현 위치 예시 `src/forge/rovo` · 인터페이스 예시 `queryPendingApprovals(scope, viewer)`
-
-기존 계약을 우선 재사용하고 실제 산출물 경로를 인계한다.
+README.md와 docs/CODEGEIST.md 기준으로 제출 증빙을 정리한다.
 
 ## 인수 기준
-채택 시 B01·T10·A38을 두 계정으로 시연하고 미측정 비용을 분리한다. 빌드 변경 후 전체 회귀를 재실행한다. 미실시·실패는 특별상 검증 통과로 표시하지 않고 본선용 검증 빌드를 유지한다.
+두 번째 환경에서 심사자 권한으로 재현한 기능만 소개한다. 미검증·비활성 기능과 미채택 보너스는 제외한다. 외부 제출은 별도 승인을 받는다.
 
 ## 검증 절차
 
-미채택 시 기존 회귀 빌드를 변경하지 않고 결정만 기록한다. 채택 시 아래 절차를 적용한다.
 먼저 실패하는 테스트 또는 재현 절차를 작성한다. 자동 테스트는 가짜 Jira·모델·시계를 사용한다. 실제 설치와 외부 호출 결과는 따로 기록한다.
 
 ```sh

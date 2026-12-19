@@ -96,7 +96,7 @@ Guardian is an optional, event-driven oversight layer (`Off`, `Observe`, `Alert`
 - *Sources*: `manifest.yml`, `docs/CLOSURE_INTEGRATION_REVIEW.md`, `docs/submission/RELEASE_CHECKLIST.md` · *Confidence*: **High**
 
 ### 23. What remains unfinished before final submission?
-Completing the final integrated build freeze, two-site live read-only verification (`M01`–`M10`, `T01`–`T08`), authorized live model evaluation, live 4-surface UI acceptance, fresh reviewer installation link verification, live Jira Cloud screenshot & `< 5 min` video capture, final Rovo adopt/skip decision, and explicit owner submission approval.
+Completing the final integrated build freeze, two-site live read-only verification (`M01`–`M10`, `T01`–`T08`), authorized live model evaluation, live 4-surface UI acceptance, fresh reviewer installation link verification, live Jira Cloud screenshot & `< 5 min` video capture, and explicit owner submission approval.
 - *Sources*: `docs/submission/RELEASE_CHECKLIST.md`, `12-submission-checklist.md` · *Confidence*: **High**
 
 ### 24. How can reviewers reproduce the demonstration safely?
@@ -104,5 +104,5 @@ Install the frozen app via `[CONFIRM FINAL INSTALLATION URL]` on a synthetic Jir
 - *Sources*: `04-reviewer-guide.md`, `10-demo-data-plan.md` · *Confidence*: **High** *(Pending final installation URL)*
 
 ### 25. What would the next version improve?
-Controlled activation of human-approved Jira writes (`write:jira-work`) after live read-only verification, native Confluence and binary document connectors with full Forge scopes, optional Rovo agent/skill interoperability if adopted, formal retention/uninstall automation, and expanded multi-provider model routing with verified per-model pricing ledgers.
+Controlled activation of human-approved Jira writes (`write:jira-work`) after live read-only verification, native Confluence and binary document connectors with full Forge scopes, formal retention/uninstall automation, and expanded multi-provider model routing with verified per-model pricing ledgers.
 - *Sources*: `docs/PRD.md`, `docs/ARCHITECTURE.md` · *Confidence*: **High**

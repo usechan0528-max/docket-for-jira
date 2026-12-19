@@ -33,7 +33,7 @@ describe("Round 4 Track C — Submission kit alignment with actual build & model
     expect(storyboard).toContain("withdrawal");
     expect(checklist).not.toContain("Implement server-only Anthropic");
 
-    // Missing live links, video, Rovo decision remain explicitly pending; T09 remains excluded with 0 fabricated data
+    // Missing live links and video remain explicitly pending; T09 remains excluded with 0 fabricated data
     expect(devpost).toContain("[PENDING:");
     expect(storyboard).toContain("[PENDING:");
     expect(demo).toContain("KAN-1");

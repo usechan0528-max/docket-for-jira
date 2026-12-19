@@ -237,7 +237,7 @@ npm run forge -- --version
 ## Roadmap
 
 - **Current Release Gate**: Complete two-site live read-only verification, live model evaluation, live UI acceptance, and frozen reviewer installation link.
-- **Post-Gate**: Enable human-approved Jira write actions (`write:jira-work`), evaluate optional Rovo bonus-track integration, and expand Confluence/document connectors (`PLANNED`).
+- **Post-Gate**: Enable human-approved Jira write actions (`write:jira-work`), and expand Confluence/document connectors (`PLANNED`).
 
 ---
 

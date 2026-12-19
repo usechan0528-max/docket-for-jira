@@ -2,7 +2,7 @@
 
 2026-12-17 확인 · [공식 규정 §1–15](https://codegeist2026.devpost.com/rules) · [심사 기준](https://codegeist2026.devpost.com/) · [마감 공지와 체크리스트](https://codegeist2026.devpost.com/updates/47935-one-week-left-your-codegeist-submission-checklist) · [개발 가이드](https://codegeist2026.devpost.com/resources)
 
-제품 우선순위는 [공식 명세](SPEC.md)를 따른다. Apps for Software Teams 본선 기능을 우선 검증하고 실제 Rovo 연동이 확인된 경우에만 Best Agents를 추가한다.
+제품 우선순위는 [공식 명세](SPEC.md)를 따른다. Apps for Software Teams 본선에 출품한다. Best Agents는 신청하지 않는다.
 
 공개 요건을 실행 항목으로 정리했다. 공지와 규정이 다르면 공식 규정을 우선한다. 개인 자격, 대회 등록, 로그인 후 제출 양식 및 이후 변경 공지는 제출자가 최종 확인해야 한다.
 

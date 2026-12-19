@@ -5,7 +5,6 @@
 ## 1. Track & Category Selection
 
 - **Primary Track**: **Apps for Software Teams**
-- **Bonus Track (Rovo / Best Agents)**: `[PENDING: Track B Rovo adoption decision — add rovo:agent / rovo:skill / rovo:action evidence only if adopted and verified on live Jira sites]`
 - **Developer Console App ID**: `ari:cloud:ecosystem::app/60fb820c-42f0-4d80-81e2-486a7f08744f` (registered Forge app in `manifest.yml`; confirm final frozen production/submission App ID before submitting)
 - **Reviewer Installation Link**: `[PENDING: Frozen reviewer installation link verified on a second independent Jira site]`
 - **Demo Video URL (< 5 minutes)**: `[PENDING: Live Jira site recording URL — never substitute local harness footage]`
