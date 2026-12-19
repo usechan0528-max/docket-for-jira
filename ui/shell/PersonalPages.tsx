@@ -124,6 +124,12 @@ export function readFailure(label:"tasks"|"approvals",code:string):"revoke"|stri
  * How a failed confirmation or reconciliation is handled. Only an unconfirmed result locks the
  * draft to reconciliation; an explicit Jira refusal applied nothing and keeps the draft.
  */
+export function approvalRequestFailure(code:string){
+  if(code==="RESULT_UNKNOWN") return "Request status unconfirmed. Check the inbox before trying again.";
+  if(code==="STALE_DRAFT" || code==="VERSION_CONFLICT") return "The draft changed. Refresh the preview before requesting approval.";
+  return "Could not request approval. Check access and refresh the preview.";
+}
+
 export function confirmFailure(action:"confirm"|"reconcile",code:string):"approval"|"blocked"|"refused"|"unknown" {
   if(code==="APPROVAL_REQUIRED") return "approval";
   if(code==="WRITE_FAILED") return "refused";
@@ -253,6 +259,24 @@ function Conversion({item}:{item:Task}){
   const [preview,setPreview]=useState<z.infer<typeof conversionPreview> & {mapping:object;key:string}>();
   const [pending,setPending]=useState<number>();
   const busy=useRef(false);
+  const [approval,setApproval]=useState(false);
+  async function ask(review:NonNullable<typeof preview>){
+    if(busy.current || review.taskVersion!==item.version || review.taskId!==item.id) return;
+    busy.current=true;
+    const id=++serial.current;
+    try{
+      const result=z.object({required:z.boolean()}).parse(await request("jira.actions",{
+        action:"convertRequestApproval",confirmed:true,taskId:item.id,expectedVersion:review.taskVersion,
+        projectId:review.projectId,issueTypeId:review.issueTypeId,mapping:review.mapping,
+        previewHash:review.previewHash,idempotencyKey:"approval-"+review.key,reason:"Create the reviewed Jira issue."
+      }));
+      if(id!==serial.current) return;
+      setApproval(false);
+      setNotice(result.required?"Approval requested. Review creation again after approval.":"No additional approval required.");
+    }catch{
+      if(id===serial.current) setNotice("Approval request unavailable. Check the inbox and refresh the preview.");
+    }finally{busy.current=false;}
+  }
   async function submit(version:number,review?:typeof preview){
     if(busy.current || (review && (review.taskId!==item.id || item.version!==version))) return;
     busy.current=true;
@@ -269,8 +293,16 @@ function Conversion({item}:{item:Task}){
       if(id!==serial.current) return;
       setPending(result.linked?undefined:version);
       setNotice(result.linked?"Linked "+result.issueKey+". Refresh tasks to see the issue.":"Issue created. Check again to finish linking.");
-    }catch{
+    }catch(error){
       if(id===serial.current){
+        const outcome=confirmFailure(review?"confirm":"reconcile",error instanceof Error?error.message:"");
+        if(review && outcome!=="unknown"){
+          setPreview(review);
+          setApproval(outcome==="approval");
+          setNotice(outcome==="approval"?"Project approval is required.":outcome==="refused"?
+            "Jira refused creation. Check the public fields.":"Creation blocked. Refresh the preview and check access.");
+          return;
+        }
         setPending(version);
         setNotice("Unable to verify the result. Check Jira before starting another conversion.");
       }
@@ -278,7 +310,7 @@ function Conversion({item}:{item:Task}){
   }
   const [notice,setNotice]=useState("");
   const serial=useRef(0);
-  const reset=()=>{serial.current++;setPreview(undefined);setNotice("");};
+  const reset=()=>{serial.current++;setPreview(undefined);setApproval(false);setNotice("");};
   if(item.jiraIssueId) return <p>Linked Jira issue · {item.jiraIssueKey ?? item.jiraIssueId}</p>;
   return <details onToggle={e=>{if(!e.currentTarget.open) reset();}}>
     <summary>Convert to Jira</summary>
@@ -328,6 +360,10 @@ function Conversion({item}:{item:Task}){
       </React.Fragment>)}</dl>
       <p>Excluded · {preview.notIncluded.notes} notes · {preview.notIncluded.attachments} attachments</p>
       {!!preview.missingRequired.length && <p>Required fields: {preview.missingRequired.join(", ")}</p>}
+      {approval && preview.writesEnabled && preview.ready && <Confirmation title="Share these fields for approval?"
+        trigger="Review approval request" confirm="Request project approval" onConfirm={()=>void ask(preview)}>
+        <p>Share only the displayed public fields with project reviewers. Creating the issue requires a separate confirmation.</p>
+      </Confirmation>}
       {preview.writesEnabled && preview.ready && preview.previewHash ?
         <Confirmation title="Create and link this issue?" trigger="Review creation" confirm="Create Jira issue"
           onConfirm={()=>void submit(preview.taskVersion,preview)}>
@@ -367,7 +403,7 @@ export function TaskList({tasks,teams,onSave,date}:{
         {item.access.mode!=="none" && <button type="button" onClick={()=>
           onSave({action:"setAccess",expectedVersion,input:{taskId,mode:"none"}})}>Revoke AI access</button>}
       </div>
-      <Conversion key={item.version} item={item}/>
+      <Conversion key={item.id} item={item}/>
       <TaskActivity item={item} command={command} date={date}/>
       <details>
         <summary>Edit task and access</summary>
@@ -718,8 +754,12 @@ function JiraChange(){
         setNotice("Jira change verified.");
       }
     }catch(error){
-      const outcome=action==="requestApproval" ? "approval"
-        : confirmFailure(action,error instanceof Error?error.message:"");
+      const code=error instanceof Error?error.message:"";
+      if(action==="requestApproval"){
+        setNotice(approvalRequestFailure(code));
+        return;
+      }
+      const outcome=confirmFailure(action,code);
       if(outcome==="approval"){
         setNotice("Approval is required. Check the inbox before confirming.");
       }else if(outcome==="blocked"){

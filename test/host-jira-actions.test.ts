@@ -573,3 +573,43 @@ test("a personal pause prevents a confirmed project change", async () => {
   expect(await confirm(env,d)).toMatchObject({ok:false,code:"STOPPED"});
   expect(env.jira.writes).toHaveLength(0);
 });
+
+test("a stalled confirmation cannot send beyond its lease",async()=>{
+  const env=setup();
+  const d=await draft(env);
+  const resolve=env.deps.resolver.resolve.bind(env.deps.resolver);
+  env.deps.resolver.resolve=async(...args)=>{env.advance(301000);return resolve(...args);};
+  expect(await confirm(env,d)).toMatchObject({ok:false,code:"STALE_DRAFT"});
+  expect(env.jira.writes).toHaveLength(0);
+});
+
+test("conversion approval binds only the confirmed public preview and requires a fresh confirmation",async()=>{
+  const env=setup({layers:[layer("pay","project",{},{approvals:{convert_private_task:{id:"lead",mode:"single",approvers:[LEAD]}}})]});
+  const created = await workspaceHost(env.workspace, who(), {
+    action: "create", idempotencyKey: key(), input: { title: "Prepare rollback checklist", description:"Private context" }
+  });
+  const task = (created as { data: { id: string; version: number } }).data;
+  const base = { taskId: task.id, projectId: PROJECT, issueTypeId: "10100", mapping: { summary: { from: "title" } } };
+  const preview = (await env.act({ action: "convertPreview", ...base }) as { data: { taskVersion: number; previewHash: string } }).data;
+
+  const command={...base,expectedVersion:preview.taskVersion,previewHash:preview.previewHash,confirmed:true,idempotencyKey:key()};
+  expect(await env.act({...command,action:"convertConfirm"})).toMatchObject({ok:false,code:"APPROVAL_REQUIRED"});
+  const ask={...command,action:"convertRequestApproval",reason:"Review the public summary",idempotencyKey:key()};
+  expect(await env.act({...ask,previewHash:"old"})).toMatchObject({ok:false,code:"STALE_DRAFT"});
+  const requested=await env.act(ask);
+  expect(requested).toMatchObject({ok:true,data:{required:true}});
+  expect(JSON.stringify(requested)).not.toContain("Private context");
+  expect(env.jira.writes).toHaveLength(0);
+  const approval=(requested as {data:{approval:{id:string;version:number}}}).data.approval;
+  const scope={kind:"project",projectId:PROJECT};
+  let version = approval.version;
+  for (const approver of [USER, LEAD]) {
+    const decided = await env.approve({ action: "decide", scope, requestId: approval.id, decision: "approve",
+      expectedVersion: version, idempotencyKey: key() }, who(approver));
+    expect(decided, JSON.stringify(decided)).toMatchObject({ ok: true });
+    version = (decided as { data: { version: number } }).data.version;
+  }
+
+  expect(await env.act({...command,action:"convertConfirm"})).toMatchObject({ok:true});
+  expect(env.jira.writes).toHaveLength(1);
+});

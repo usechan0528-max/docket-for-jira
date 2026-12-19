@@ -52,7 +52,11 @@ async function currentSources(record:Readonly<ApprovalRecord>,revisions:Revision
   const gone="gone" as const;
   if(!await localSourcesCurrent(record,revisions,caller)) return gone;
   const refs=record.evidence.filter(ref=>!ref.sourceId.startsWith("task:") && !ref.sourceId.startsWith("message:"));
-  if(!refs.length) return "current";
+  if(!refs.length) {
+    const version = await forgeTargetVersion(record.target);
+    if (!version || !record.target.sourceVersion) return gone;
+    return version === record.target.sourceVersion ? "current" : "changed";
+  }
   const {issueKey,projectId}=record.target;
   if(!issueKey) return gone;
   let issue:unknown;

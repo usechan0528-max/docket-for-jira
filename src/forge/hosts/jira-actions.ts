@@ -1,4 +1,4 @@
-import {stopCheck} from "../../domain/safety-center/controls.js";
+import {scopeKey,stopCheck} from "../../domain/safety-center/controls.js";
 import { createHash } from "node:crypto";
 import {trackPending,type PendingAction} from "../pending-actions.js";
 import { z } from "zod";
@@ -170,7 +170,10 @@ function remember(deps:JiraActionsHostDeps,caller:Caller,d:StoredDraft,remove=fa
 async function canRecover(deps:JiraActionsHostDeps,caller:Caller,d:StoredDraft){
   const client=deps.jira.asUser({installationId:caller.installationId,accountId:caller.accountId});
   const target=targetOf(d.payload);
-  return client && await client.readTarget(target) && await client.hasPermission(d.payload.kind,target)===true;
+  if (!client || !await client.readTarget(target)) return false;
+  const granted = await client.hasPermission(d.payload.kind,target);
+  if (granted === null) throw Error("RESULT_UNKNOWN");
+  return granted;
 }
 
 // ---- owner-private draft store ----
@@ -283,7 +286,7 @@ async function actionDeps(deps: JiraActionsHostDeps, caller: Caller, target: Tar
   if (!resolved) return null;
   const ports = approvalPortsFor(deps.approvals, caller, { kind: "project", projectId: resolved.projectId });
   const resolver = deps.resolver;
-  let pilotEpoch:number|undefined;
+  let pilotEpoch:string|undefined;
   return {
     ...(deps.commentPilot===undefined ? {} : {commentPilot:{
       ...deps.commentPilot,
@@ -292,9 +295,15 @@ async function actionDeps(deps: JiraActionsHostDeps, caller: Caller, target: Tar
         if(!live || live.projectId!==resolved.projectId) return null;
         const controls=await deps.controls.get(caller.installationId);
         const {installationId,accountId}=caller;
-        if(!Number.isSafeInteger(controls.stopEpoch) || controls.installationId!==installationId ||
-          (pilotEpoch!==undefined && pilotEpoch!==controls.stopEpoch)) return null;
-        pilotEpoch=controls.stopEpoch;
+        const versions = [
+          scopeKey({kind:"installation"}),
+          scopeKey({kind:"area",area:{kind:"project",installationId,projectId:live.projectId}}),
+          scopeKey({kind:"area",area:{kind:"personal",installationId,ownerAccountId:accountId}})
+        ].map(key => controls.scopes[key]?.version ?? 0);
+        const epoch = JSON.stringify(versions);
+        if (!versions.every(Number.isSafeInteger) || controls.installationId !== installationId ||
+            (pilotEpoch !== undefined && pilotEpoch !== epoch)) return null;
+        pilotEpoch = epoch;
         const stopped=stopCheck(controls);
         if(stopped({kind:"project",installationId,projectId:live.projectId}) ||
           stopped({kind:"personal",installationId,ownerAccountId:accountId})) return null;
@@ -379,6 +388,11 @@ const schema = z.discriminatedUnion("action", [
     action: z.literal("convertConfirm"), taskId: ids.id, projectId, issueTypeId: projectId, mapping,
     expectedVersion: ids.version, previewHash: z.string().min(1).max(128), confirmed: z.boolean(), idempotencyKey: ids.key
   }),
+  z.strictObject({
+    action: z.literal("convertRequestApproval"), taskId: ids.id, projectId, issueTypeId: projectId, mapping,
+    expectedVersion: ids.version, previewHash: z.string().min(1).max(128), confirmed: z.boolean(), idempotencyKey: ids.key,
+    reason: z.string().trim().min(1).max(2000)
+  }),
   z.strictObject({ action: z.literal("convertReconcile"), taskId: ids.id, draftVersion: ids.version })
 ]);
 export type JiraActionCommand = z.infer<typeof schema>;
@@ -425,7 +439,7 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
         if (c.confirmed !== true) return fail("CONFIRMATION_REQUIRED");
         // Lock the draft version before dispatch so an edit cannot start a second write for the same change.
         const lockedAt = new Date(deps.approvals.ports.clock.now()).toISOString();
-        if (d.inFlight !== d.draftVersion &&
+        if ((d.inFlight !== d.draftVersion || !lockHeld(deps,d)) &&
             !await writeDraft(deps.revisions, caller, d.rev, { ...d, inFlight: d.draftVersion, lockedAt })) {
           const raced = await readDraft(deps.revisions, caller, c.actionId);
           // A concurrent confirmation of the same draft locked it first; the executor's claim decides.
@@ -444,7 +458,12 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
         const result = await executeAction({
           caller: ctx, draft: toActionDraft(d),
           confirmation: { confirmed: true, payloadHash: c.payloadHash, draftVersion: c.draftVersion, idempotencyKey: c.idempotencyKey }
-        }, ports);
+        }, { ...ports, async draftCurrent() {
+          const latest = await readDraft(deps.revisions, caller, d.actionId);
+          return latest?.draftVersion === d.draftVersion && latest.inFlight === d.draftVersion &&
+            latest.payloadHash === d.payloadHash && lockHeld(deps,latest) &&
+            latest.lockedAt === (d.inFlight === d.draftVersion && lockHeld(deps,d) ? d.lockedAt : lockedAt);
+        } });
         if (!result.ok) await releaseLock(deps, caller, d);
         const sent=await dispatchOf(deps,caller,d.actionId,d.draftVersion);
         if(!sent || !["unknown","sending"].includes(sent.status)) await remember(deps,caller,d,true);
@@ -456,7 +475,8 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
         if (c.draftVersion !== d.draftVersion) return fail("STALE_DRAFT");
         const ports = await actionDeps(deps, caller, targetOf(d.payload));
         if (!ports) return fail("NOT_AVAILABLE");
-        if(!await canRecover(deps,caller,d)) return fail("NOT_AVAILABLE");
+        const dispatch = await dispatchOf(deps,caller,d.actionId,d.draftVersion);
+        if (!dispatch || dispatch.accountId !== caller.accountId || !await canRecover(deps,caller,d)) return fail("NOT_AVAILABLE");
         const result = await reconcileAction({ caller: ctx, actionId: c.actionId, draftVersion: c.draftVersion }, ports);
         if(result.ok) await remember(deps,caller,d,true);
         return result.ok ? ok(result.data) : fail(actionCode(result.code));
@@ -507,6 +527,7 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
       }
       case "convertPreview":
       case "convertConfirm":
+      case "convertRequestApproval":
       case "convertReconcile":
         return conversion(deps, caller, c);
     }
@@ -622,7 +643,7 @@ async function preview(deps: JiraActionsHostDeps, caller: Caller, actionId: stri
 }
 
 async function conversion(deps: JiraActionsHostDeps, caller: Caller,
-  c: Extract<JiraActionCommand, { action: "convertPreview" | "convertConfirm" | "convertReconcile" }>): Promise<HostResult<unknown>> {
+  c: Extract<JiraActionCommand, { action: "convertPreview" | "convertConfirm" | "convertRequestApproval" | "convertReconcile" }>): Promise<HostResult<unknown>> {
   const ctx = userContext(caller);
   const ws = deps.tasks(caller);
   const base = async (projectId: string): Promise<ConversionDeps | null> => {
@@ -656,6 +677,25 @@ async function conversion(deps: JiraActionsHostDeps, caller: Caller,
   if (deps.gates.jiraWrites !== true) return fail("DISABLED");
   const cdeps = await base(c.projectId);
   if (!cdeps) return fail("NOT_AVAILABLE");
+  if (c.action === "convertRequestApproval") {
+    if (!c.confirmed) return fail("CONFIRMATION_REQUIRED");
+    const checked = await previewConversion(request, cdeps);
+    if (!checked.ok) return fail(actionCode(checked.code));
+    const preview = checked.data;
+    if (preview.taskVersion !== c.expectedVersion || preview.previewHash !== c.previewHash) return fail("STALE_DRAFT");
+    if (!preview.ready) return fail("INVALID_INPUT");
+    const payload = { kind: "create_issue" as const, projectId: c.projectId, issueTypeId: c.issueTypeId, fields: preview.fields };
+    const binding = { actionId: conversionActionId(c.taskId), draftVersion: preview.taskVersion, payloadHash: contentHash(payload) };
+    const ports = approvalPortsFor(deps.approvals, caller, { kind: "project", projectId: c.projectId });
+    const created = await approvalHandlers(ports).create({ installationId: caller.installationId, accountId: caller.accountId }, {
+      action: "convert_private_task", target: { projectId: c.projectId }, before: {},
+      after: actionApprovalAfter(binding, { ...preview.fields, issueTypeId: c.issueTypeId }),
+      visibility: "project", risk: "medium", reason: c.reason, idempotencyKey: c.idempotencyKey
+    });
+    if (created.ok) return ok({ required: true, approval: displayView(created.value) });
+    if (created.code === "APPROVAL_NOT_REQUIRED") return ok({ required: false, approval: null });
+    return fail(approvalCode(created.code));
+  }
   const result = await confirmConversion({
     ...request, expectedVersion: c.expectedVersion, previewHash: c.previewHash, confirmed: c.confirmed, idempotencyKey: c.idempotencyKey
   }, cdeps);

@@ -157,3 +157,15 @@ test("project events submit each newly committed analysis version once to the Gu
   expect(outcome).toMatchObject({projectId:"12",outcome:"processed"});
   expect(submitted).toHaveLength(1);
 });
+
+test("late Guardian usage settles the unknown charge without reviving a timed out review",async()=>{
+  const h=harness(true);
+  const budget=h.deps.budget!;
+  const {rootTaskId,area}=incidentOf(conflict());
+  expect(await budget.reserve({callId:"late",rootTaskId,area,maxCost:5,now:1000,guardian:true})).toMatchObject({ok:true});
+  await budget.settle("late",null);
+  const failed=await h.ledger();
+  expect(failed.budget.calls[0]?.status).toBe("unknown");
+  await budget.settle("late",3);
+  expect(await h.ledger()).toEqual({...failed,budget:{calls:[{...failed.budget.calls[0],status:"settled",actualCost:3}]}});
+});

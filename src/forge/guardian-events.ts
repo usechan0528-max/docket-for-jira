@@ -1,3 +1,4 @@
+import { settleCall } from "../domain/budget";
 import { createHash } from "node:crypto";
 import type { BudgetLimit } from "../domain/budget.js";
 import type {
@@ -111,10 +112,18 @@ export function ledgerGuardianBudget(store: RevisionStore, installationId: strin
   const finish = async (callId: string, cost: number | null, failure: "unknown" | "permanent" | null) => {
     const area = areas.get(callId);
     if (!area) throw Error("NOT_AVAILABLE");
-    await apply(callId, (state, id) => advanceRun(state,
+    await apply(callId, (state, id) => {
+      // A late receipt changes accounting only. Never restart a failed review.
+      if (failure === null && cost !== null && state.budget.calls.some(c => c.id === id && c.status === "unknown")) {
+        const settled = settleCall(state.budget, id, cost, options.now());
+        if (!settled.ok) throw Error("INVALID_SETTLEMENT");
+        return { ...state, budget: settled.state };
+      }
+      return advanceRun(state,
       failure === null ? { type: "finish", callId: id, cost, result: SETTLED_RESULT }
         : { type: "fail", callId: id, cost, reason: failure },
-      gate(area, options.now(), [], null)));
+      gate(area, options.now(), [], null));
+    });
     if (failure !== "unknown") areas.delete(callId);
   };
   return {

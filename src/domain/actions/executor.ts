@@ -159,6 +159,11 @@ export async function executeAction(
     return fail(code);
   };
 
+  async function draftCurrent() {
+    try { return !deps.draftCurrent || await deps.draftCurrent(); }
+    catch { return false; }
+  }
+  if (!await draftCurrent()) return block("VERSION_CONFLICT");
   const verify = () => deps.approvals.verify({
     installationId: caller.installationId, accountId: caller.accountId, actionId: draft.actionId, kind: payload.kind,
     target, draftVersion: draft.draftVersion, payloadHash, at: clock.now()
@@ -198,6 +203,7 @@ export async function executeAction(
 
   let result: WriteResult;
   try {
+    if (!await draftCurrent()) return await block("VERSION_CONFLICT");
     result = await client.write(payload, { dispatchId: claim.dispatchId });
   } catch {
     result = { status: "unknown" };

@@ -1,7 +1,7 @@
 import {expect,test} from "vitest";
 import {actionCode} from "../src/forge/hosts/jira-actions";
 import {fail} from "../src/forge/hosts/common";
-import {confirmFailure} from "../ui/shell/PersonalPages";
+import {approvalRequestFailure,confirmFailure} from "../ui/shell/PersonalPages";
 import {createFields} from "../src/forge/hosts/jira-write-forge";
 
 test("converted issues send user fields as account references and keep project and type fixed",()=>{
@@ -21,6 +21,9 @@ test("a write Jira explicitly refused is reported as refused, not as a stale or 
 });
 
 test("the Jira change panel keeps the draft after a refusal and reconciles only an unknown result",()=>{
+  expect(approvalRequestFailure("RESULT_UNKNOWN")).toMatch(/inbox/i);
+  expect(approvalRequestFailure("STALE_DRAFT")).toMatch(/preview/i);
+  expect(approvalRequestFailure("NOT_AVAILABLE")).toMatch(/access/i);
   expect(confirmFailure("confirm","WRITE_FAILED")).toBe("refused");
   expect(confirmFailure("reconcile","WRITE_FAILED")).toBe("refused");
   expect(confirmFailure("confirm","STALE_DRAFT")).toBe("blocked");

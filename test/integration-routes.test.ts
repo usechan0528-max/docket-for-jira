@@ -152,7 +152,7 @@ test("the live Jira action route permits private previews only and checks access
   expect(await act({action:"reconcile",actionId,draftVersion:1})).toMatchObject({ok:false,code:"NOT_AVAILABLE"});
   expect(await act({action:"get",actionId})).toMatchObject({ok:true,data:{actionId,draftVersion:1}});
   expect(await call("global","jira.actions",{action:"get",actionId},{...context,accountId:"other"})).toMatchObject({ok:false});
-  for(const action of ["confirm","convertConfirm","requestApproval"])
+  for(const action of ["confirm","convertConfirm","convertRequestApproval","requestApproval"])
     expect(await act({action,actionId})).toMatchObject({ok:false,code:"DISABLED"});
   fake.read=false;
   const hidden=await act({action:"get",actionId});

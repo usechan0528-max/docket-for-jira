@@ -122,3 +122,36 @@ test("an unknown evidence check fails the whole list instead of shrinking the co
   const host=await approvalsHost({revisions,ports,access:()=>access} as never,{...caller,accountId:"mina"},{action:"list"});
   expect(host).toMatchObject({ok:false,code:"RESULT_UNKNOWN"});
 });
+
+test("recovery distinguishes a temporary outage from lost access",async()=>{
+  const {forgeJiraGateway}=await import("../src/forge/hosts/jira-write-forge");
+  const actor={installationId:"site",accountId:"owner"};
+  const client=forgeJiraGateway(actor).asUser(actor)!;
+  const target={type:"issue" as const,issueId:"31"};
+  for(const code of [401,429,503]){
+    request.mockResolvedValueOnce(status(code));
+    await expect(client.readTarget(target)).rejects.toThrow("RESULT_UNKNOWN");
+  }
+  request.mockResolvedValueOnce(status(403));
+  expect(await client.readTarget(target)).toBeNull();
+});
+
+test("create metadata excludes protected fields and encodes typed values",async()=>{
+  const {forgeCreateMeta,createFields}=await import("../src/forge/hosts/jira-write-forge");
+  request.mockResolvedValueOnce(ok({fields:["reporter","security","customfield_1","customfield_2","labels"]
+    .map((key,i)=>({key,name:key,schema:{type:["user","security","user","option","array"][i],items:"string"}}))}));
+  const meta=await forgeCreateMeta.fields({installationId:"site",accountId:"owner",actor:"user"},"22","10100");
+  expect(meta?.map(f=>f.id)).toEqual(["customfield_1","customfield_2","labels"]);
+  expect(createFields("22","10100",{customfield_1:"actor",customfield_2:"42",labels:"one, two"},meta!))
+    .toMatchObject({customfield_1:{accountId:"actor"},customfield_2:{id:"42"},labels:["one","two"]});
+});
+
+test("an approval without separate references still needs the live versioned target",async()=>{
+  const record={links:{},requesterId:"other",target:{projectId:"22",issueKey:"TEST-1",sourceVersion:date},evidence:[]};
+  request.mockReset().mockResolvedValueOnce(status(403)).mockResolvedValueOnce(status(503))
+    .mockResolvedValueOnce(ok({...issue,fields:{...issue.fields,updated:"later"}})).mockResolvedValueOnce(ok(issue));
+  expect(await check()(record as never,"read")).toBe(false);
+  await expect(check()(record as never,"read")).rejects.toThrow("RESULT_UNKNOWN");
+  expect(await check()(record as never,"read")).toBe(false);
+  expect(await check()(record as never,"read")).toBe(true);
+});
