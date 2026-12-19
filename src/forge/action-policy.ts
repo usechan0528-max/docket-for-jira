@@ -1,3 +1,4 @@
+import {conversationEvidence} from "./conversation-evidence";
 import type { Ledger } from "../domain/runs";
 import { stopCheck } from "../domain/safety-center/controls";
 import { WorkspaceStore } from "./workspace-store";
@@ -31,7 +32,16 @@ function ceiling(installationId:string, projectId:string) {
 }
 
 async function currentSources(record:Readonly<ApprovalRecord>,revisions:RevisionStore,caller:Caller) {
-  const {taskId}=record.links;
+  const {taskId,conversationId}=record.links;
+  const messages=record.evidence.filter(ref=>ref.sourceId.startsWith("message:"));
+  if(conversationId){
+    if(messages.length!==1 || !messages[0]) return false;
+    const scope=record.visibility==="private" ?
+      {area:"personal" as const,installationId:caller.installationId,ownerId:caller.accountId} :
+      {area:"project" as const,installationId:caller.installationId,projectId:record.target.projectId};
+    const current=await conversationEvidence(revisions,scope,caller,conversationId,messages[0].sourceId.slice(8));
+    if(!current || current.revision!==messages[0].revision) return false;
+  } else if(messages.length) return false;
   const taskRefs=record.evidence.filter(ref=>ref.sourceId.startsWith("task:"));
   if(taskId){
     if(record.requesterId!==caller.accountId || record.executor.kind!=="user" ||
@@ -42,7 +52,7 @@ async function currentSources(record:Readonly<ApprovalRecord>,revisions:Revision
       row.value.installationId!==scope.installationId || row.value.status==="deleted" ||
       String(row.version)!==taskRefs[0].revision) return false;
   } else if(taskRefs.length) return false;
-  const refs=record.evidence.filter(ref=>!ref.sourceId.startsWith("task:"));
+  const refs=record.evidence.filter(ref=>!ref.sourceId.startsWith("task:") && !ref.sourceId.startsWith("message:"));
   if(!refs.length) return true;
   const {issueKey,projectId}=record.target;
   if(!issueKey) return false;
@@ -60,8 +70,14 @@ export function liveApprovals(revisions:RevisionStore, caller:Caller):ApprovalsH
   const volume=new RevisionWriteVolume(revisions);
   return {
     revisions,
+    captureConversation:async(projectId,roomId,messageId)=>{
+      if(caller.projectId && projectId!==caller.projectId) return null;
+      return conversationEvidence(revisions,{area:"project",projectId,installationId:caller.installationId},
+        caller,roomId,messageId);
+    },
     access:()=>({accountId,
-      current:record=>record.visibility!=="team" && !record.links.conversationId,
+      writeGuardResource:record=>record.links.conversationId?"messenger:deployments":undefined,
+      current:record=>record.visibility!=="team",
       async executionVersion(record){
         if(record.history.at(-1)?.kind!=="approved") return undefined;
         const {installationId}=caller;

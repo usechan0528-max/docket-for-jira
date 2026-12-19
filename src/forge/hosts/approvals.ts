@@ -17,6 +17,7 @@ type StoreScope = { installationId: string } & ({ area: "project"; projectId: st
 
 export interface ApprovalsHostDeps {
   revisions: RevisionStore;
+  captureConversation?(projectId:string,roomId:string,messageId:string):Promise<{sourceId:string;revision:string}|null>;
   /** Approval ports without the store: clock, ids, live Jira permissions, target versions and policy. */
   ports: Omit<ApprovalPorts, "store">;
   /** Server-side grant callback for this caller and scope (Track A ApprovalAccess). Never from the client. */

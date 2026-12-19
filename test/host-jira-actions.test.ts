@@ -540,3 +540,16 @@ test("the dispatch ledger is a CAS over Track A storage and indexes dispatch IDs
   expect(await store.byDispatchId("dsp-1")).toMatchObject({ key: "k" });
   expect(await new RevisionDispatchStore(env.revisions, "inst-2").read("k")).toBeNull();
 });
+
+test("a linked draft captures the current project message revision on the server",async()=>{
+  const env=setup({layers:NEEDS_LEAD});
+  const d=await draft(env);
+  const input={action:"requestApproval",actionId:d.actionId,draftVersion:d.draftVersion,payloadHash:d.payloadHash,
+    reason:"Review the draft",idempotencyKey:key(),conversation:{roomId:"room",messageId:"msg"}};
+  expect(await env.act(input)).toMatchObject({ok:false});
+  env.deps.approvals.captureConversation=async(project,room,message)=>
+    project===PROJECT && room==="room" && message==="msg"?{sourceId:"message:msg",revision:"verified"}:null;
+  expect(await env.act({...input,conversation:{...input.conversation,revision:"forged"}})).toMatchObject({ok:false});
+  expect(await env.act(input)).toMatchObject({ok:true,data:{approval:{links:{conversationId:"room"},
+    evidence:[{sourceId:"message:msg",revision:"verified"}]}}});
+});

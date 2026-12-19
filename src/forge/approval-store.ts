@@ -9,6 +9,7 @@ export interface ApprovalAccess {
   /** Server-side grant covering the target, sources, membership and operation. */
   current(record: Readonly<ApprovalRecord>, action: "read" | "write"): boolean;
   revalidate?(record: Readonly<ApprovalRecord>, action: "read" | "write"): Promise<boolean>;
+  writeGuardResource?(record:Readonly<ApprovalRecord>):string|undefined;
   executionVersion?(record:Readonly<ApprovalRecord>):Promise<number | undefined>;
   /** Supply the current scoped ACL revision to fence revocations within SQL. */
   guard?: {resource:string;version:number};
@@ -48,6 +49,7 @@ export class ApprovalStore implements Port {
         !Number.isSafeInteger(access.guard.version) || access.guard.version<1)) throw Error("INVALID_GUARD");
     this.scope={...scope};
     this.access={accountId:access.accountId,current:access.current.bind(access),
+      writeGuardResource:access.writeGuardResource?.bind(access),
       executionVersion:access.executionVersion?.bind(access),
       revalidate:access.revalidate?.bind(access),guard:access.guard && {...access.guard}};
   }
@@ -108,9 +110,15 @@ export class ApprovalStore implements Port {
 
     for (let attempt=0; attempt<2; attempt++) {
       try {
+        // Capture before authorization so a newer directory cannot validate an older grant.
+        const acl=this.access.writeGuardResource?.(record);
+        if(acl && (acl===resource || this.access.guard)) return false;
+        const directory=acl ? await this.revisions.read(this.scope,acl) : null;
+        if(acl && !directory) return false;
         if (!await this.authorized(record,"write")) return false;
         const executionVersion=await this.access.executionVersion?.(record);
-        const guard=this.access.guard ?? (executionVersion===undefined ? undefined :
+        const guard=acl && directory ? {resource:acl,version:directory.version} :
+          this.access.guard ?? (executionVersion===undefined ? undefined :
           {resource,version:(await this.revisions.read(this.scope,resource))?.version ?? 0});
         await this.revisions.transition<Inbox,boolean>(this.scope,resource,{records:[]},state=>{
           const old=state.records.find(row=>row.id===record.id);

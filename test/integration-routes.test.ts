@@ -21,11 +21,11 @@ const queue=vi.hoisted(()=>({pushed:[] as unknown[]}));
 vi.mock("@forge/events",()=>({Queue:class{async push(message:{body:unknown}){queue.pushed.push(message.body);}}}));
 const context={cloudId:"local",accountId:"me",installContext:"ari:cloud:jira::site/local",
   installation:{ari:{installationId:"site"}},extension:{project:{id:"22"},issue:{id:"45"}}};
-function fixture() {
+function fixture(beforeWrite?:()=>Promise<void>) {
   const db=new DatabaseSync(":memory:");
   db.exec("CREATE TABLE docket_state(record_key TEXT PRIMARY KEY,version INTEGER,body TEXT)");
   const store=new RevisionStore({read:async(sql,args)=>db.prepare(sql).get(...args) as any,
-    write:async(sql,args)=>Number(db.prepare(sql).run(...args).changes)});
+    write:async(sql,args)=>{await beforeWrite?.();return Number(db.prepare(sql).run(...args).changes);}});
   fake.admin=true;fake.read=true;
   return {store,call:(module:string,route:string,input:unknown,ctx:unknown=context)=>
     interactive(store,"docket-"+module,ctx,route,input)};
@@ -202,8 +202,41 @@ import {approvalHandlers} from "../src/domain/approvals";
 import {collectEvidence} from "../src/forge/evidence";
 import {jiraEvidence} from "../src/forge/jira-evidence";
 
-async function reviewFixture(action="post_comment",links={},attachTask=false,shared=false){
-  const {store,call}=fixture();
+import {publishTeamChannels,type TeamAssignment} from "../src/forge/team-channels";
+import {channelSnapshot} from "../src/forge/channels";
+import {resource as chatResource,type Stored} from "../src/forge/chat";
+import {conversationEvidence} from "../src/forge/conversation-evidence";
+
+function conversationAssignment(assignmentId: string, shared = false): TeamAssignment {
+  return {
+    assignmentId,
+    deployment: {
+      deploymentId: "dep-1", teamDefinitionId: "def", definitionVersion: 1, deploymentVersion: 1,
+      scope: shared ? { installationId: "site", scopeType: "shared", projectId: "22" }
+        : { installationId: "site", scopeType: "personal", ownerAccountId: "me" },
+      status: "Active", name: "Delivery", leaderMode: "ai_leader", leaderAgentId: "qa",
+      leaderPreset: "Manager", aiMemberCount: 2, connectedProjectIds: ["22"],
+      members: [
+        { agentId: "qa", roleId: "QA Engineer", groups: [] },
+        { agentId: "coach", roleId: "Work Coach", groups: [], requiresConsent: true }
+      ],
+      groups: [], filters: {}, agentOverrides: {}, deployedAt: "2026-01-01", updatedAt: "2026-01-01"
+    },
+    humans: [
+      { id: "me", name: "Sam", canSend: true, canPin: true },
+      ...(shared ? [{ id: "v", name: "Alex", canSend: false, canPin: false }] : [])
+    ],
+    agents: [
+      { id: "qa", name: "Quinn", roleId: "QA Engineer", consented: true },
+      { id: "coach", name: "Coach", roleId: "Work Coach", consented: false }
+    ]
+  };
+}
+
+
+async function reviewFixture(action="post_comment",links={},attachTask=false,shared=false,
+  conversation?:{store:RevisionStore;ref:{sourceId:string;revision:string}}){
+  const store=conversation?.store??fixture().store;
   const actor={installationId:"site",accountId:"me"};
   const inbox=new ApprovalStore(store,shared?{area:"project",installationId:"site",projectId:"22"}:{area:"personal",installationId:"site",ownerId:"me"},
     {accountId:"me",current:()=>true});
@@ -221,18 +254,18 @@ async function reviewFixture(action="post_comment",links={},attachTask=false,sha
       jiraPermission:async()=>"granted",isEligibleApprover:async()=>true},
     policy:{load:async()=>({policy:{layers:[],rules:[],limits:{maxJiraWritesPerWindow:10,maxNotificationsPerWindow:0}},
       usage:{jiraWritesInWindow:0,notificationsInWindow:0,ruleRuns:{}}})}});
-  const taskRefs=[];
+  const linkedRefs:{sourceId:string;revision:string}[]=conversation?[conversation.ref]:[];
   if(attachTask){
-    const task=await call("global","workspace.call",{action:"quickAdd",input:{text:"Personal task"},idempotencyKey:"task-link"});
+    const task=await interactive(store,"docket-global",context,"workspace.call",{action:"quickAdd",input:{text:"Personal task"},idempotencyKey:"task-link"});
     if(!task.ok) throw Error("Missing task");
     const {id,version}=task.data as {id:string;version:number};
     links={taskId:id};
-    taskRefs.push({sourceId:"task:"+id,revision:String(version)});
+    linkedRefs.push({sourceId:"task:"+id,revision:String(version)});
   }
   expect(await api.create(actor,{action,links,target:{projectId:"22",issueKey:"PAY-42"},
     before:{comment:null},after:{comment:"Private review"},reason:"Check",visibility:shared?"project":"private",
-    risk:"medium",idempotencyKey:"seed",evidence:[{sourceId,revision},...taskRefs]})).toMatchObject({ok:true});
-  return {store,comments,comment,review:(input:unknown)=>call("global","approval.call",input)};
+    risk:"medium",idempotencyKey:"seed",evidence:[{sourceId,revision},...linkedRefs]})).toMatchObject({ok:true});
+  return {store,comments,comment,review:(input:unknown)=>interactive(store,"docket-global",context,"approval.call",input)};
 }
 const reject={action:"decide",requestId:"review1",decision:"reject",expectedVersion:1,
   idempotencyKey:"reject-01",confirmed:true};
@@ -366,5 +399,97 @@ test("personal pauses preserve unrelated project grants while a project stop inv
     expect(!!await automaticGrant(store,"site","22")).toBe(module==="global");
     expect(await call(module,"safety.scope",{action:"resume",expectedVersion:1})).toMatchObject({ok:true});
     expect(!!await automaticGrant(store,"site","22")).toBe(module==="global");
+  }
+});
+
+async function linkedReview(){
+  let race:(()=>Promise<void>)|undefined;
+  const {store}=fixture(async()=>{const fn=race;race=undefined;await fn?.();});
+  const scope={area:"personal",installationId:"site",ownerId:"me"} as const;
+  const actor={installationId:"site",accountId:"me"};
+  const publish=(version:number)=>publishTeamChannels(store,scope,actor,version,[conversationAssignment("first")]);
+  await publish(0);
+  const view=(await channelSnapshot(store,scope,actor,async()=>true))!;
+  const id=view.rooms[0]!.id;
+  const send=async(text:string,quoteId?:string)=>{
+    expect(await view.apply({roomId:id,scopeKey:view.scopeKey,requestId:text,
+      action:{type:"send",message:{text,quoteId}}})).toMatchObject({ok:true});
+  };
+  const resource=chatResource((await view.live(actor,id))!);
+  const messages=async()=>(await store.read<Stored>(scope,resource))!.value.messages;
+  await send("Confidential parent");
+  const parent=(await messages())[0]!.id;
+  await send("Please review",parent);
+  const messageId=(await messages())[1]!.id;
+  const ref=await conversationEvidence(store,scope,actor,id,messageId);
+  if(!ref) throw Error("Expected visible message");
+  const {review}=await reviewFixture("post_comment",{conversationId:id},false,false,{store,ref});
+  return {review,publish,send,rotateOnWrite:()=>{race=async()=>{await publish(1);};},
+    raw:async()=>(await store.read<{records:{status:string}[]}>(scope,"approvals-v1"))!.value.records[0]!.status,
+    change:(index:number,patch:object)=>store.transition<Stored,null>(scope,resource,
+    {messages:[],requests:[]},state=>({state:{...state,messages:state.messages.map((m,i)=>i===index?{...m,...patch}:m)},result:null}))};
+}
+
+test.each([[0,{text:"Changed quote"}],[1,{text:"Changed message"}],[0,{audience:[]}],
+  [1,{sendAt:Date.now()+60000}],[1,{dependencies:[{kind:"issue",id:"secret"}]}]] as const)(
+  "linked approvals recheck message and quote access at index %i (%j)",async(index,patch)=>{
+    try{
+      const {review,change,send}=await linkedReview();
+      await send("Unrelated message");
+      const list=await review({action:"list"});
+      expect(list).toMatchObject({ok:true,data:{total:1}});
+      expect(JSON.stringify(list)).not.toContain("Confidential parent");
+      await change(index,patch);
+      expect(await review({action:"list"})).toMatchObject({ok:true,data:{total:0}});
+      expect(await review({action:"get",requestId:"review1"})).toMatchObject({ok:false});
+      expect(await review(reject)).toMatchObject({ok:false});
+    }finally{vi.restoreAllMocks();}
+  });
+test("a renewed directory cannot reuse an earlier conversation approval",async()=>{
+  try{
+    const {review,publish}=await linkedReview();
+    expect(await review({action:"get",requestId:"review1"})).toMatchObject({ok:true});
+    await publish(1);
+    expect(await review(reject)).toMatchObject({ok:false});
+    expect(await review({action:"list"})).toMatchObject({ok:true,data:{total:0}});
+  }finally{vi.restoreAllMocks();}
+});
+
+test("directory revocation during the decision commit leaves the approval untouched",async()=>{
+  try{
+    const {review,rotateOnWrite,raw}=await linkedReview();
+    rotateOnWrite();
+    expect(await review(reject)).toMatchObject({ok:false});
+    expect(await raw()).toBe("pending");
+  }finally{vi.restoreAllMocks();}
+});
+test("an unchanged conversation permits confirmed feedback exactly once",async()=>{
+  try{
+    const {review}=await linkedReview();
+    for(let i=0;i<2;i++) expect(await review(reject)).toMatchObject({ok:true,data:{status:"rejected",version:2}});
+  }finally{vi.restoreAllMocks();}
+});
+
+test("project review captures only shared messages and checks the current Jira viewer",async()=>{
+  const {store}=fixture();
+  const scope={area:"project",installationId:"site",projectId:"22"} as const;
+  const actor={installationId:"site",accountId:"me"};
+  await publishTeamChannels(store,scope,{...actor,canManageProject:true},0,[conversationAssignment("shared",true)]);
+  const view=(await channelSnapshot(store,scope,actor,async()=>true))!;
+  const {liveApprovals}=await import("../src/forge/action-policy");
+  const capture=liveApprovals(store,{...actor,cloudId:"local",moduleKey:"docket-global"}).captureConversation!;
+  expect(view.rooms.map(room=>room.kind)).toEqual(["project","dm"]);
+  for(const room of view.rooms){
+    fake.read=true;
+    expect(await view.apply({roomId:room.id,scopeKey:view.scopeKey,requestId:room.id,
+      action:{type:"send",message:{text:"Check current viewer"}}})).toMatchObject({ok:true});
+    const resource=chatResource((await view.live(actor,room.id))!);
+    const id=(await store.read<Stored>(scope,resource))!.value.messages[0]!.id;
+    const ref=await capture("22",room.id,id);
+    if(room.kind==="dm") expect(ref).toBeNull();
+    else expect(ref).toMatchObject({sourceId:"message:"+id,revision:expect.any(String)});
+    expect(await capture("23",room.id,id)).toBeNull();
+    fake.read=false;
+    expect(await capture("22",room.id,id)).toBeNull();
   }
 });
