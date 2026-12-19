@@ -365,3 +365,41 @@ test("a /report command in a room reaches the report runtime with the room's rou
   await workflow.apply(owner, { roomId: "room", scopeKey: "sk", messageId }).catch(() => undefined);
   expect(w.transport.delivered.size).toBe(1);
 });
+
+test("the inbox shows only reports whose sources the owner can still read now", async () => {
+  const w = world();
+  await w.runtime.emit(owner, requestReport({ requestId: "r1", issueKey: "PAY-7", change: "waiting_overdue", version: 1, summary: "Design replied" }));
+  await w.runtime.emit(owner, requestReport({ requestId: "r2", issueKey: "PAY-8", change: "waiting_overdue", version: 1, summary: "Ops replied" }));
+  expect((await w.runtime.inbox(owner)).map(e => e.summary)).toEqual(["Ops replied", "Design replied"]);
+  // Access to PAY-7 is withdrawn after delivery: its summary is no longer shown, and it is not counted.
+  w.revoked.add("mina:issue:PAY-7");
+  expect((await w.runtime.inbox(owner)).map(e => e.summary)).toEqual(["Ops replied"]);
+  // Access that cannot be checked hides everything that depends on it.
+  w.live.issueUnknown = true;
+  expect(await w.runtime.inbox(owner)).toEqual([]);
+});
+
+test("a recipient lookup that fails unexpectedly holds the report instead of dropping it", async () => {
+  const w = world();
+  // A malformed deployment record makes the leader lookup throw.
+  await w.store.transition<any, void>(personalArea, "studio:deployments:v1", null, () => ({ result: undefined, state: { deployments: null } }));
+  const report = requestReport({ requestId: "r9", issueKey: "PAY-9", change: "waiting_overdue", version: 1, summary: "Waiting",
+    deployment: { kind: "deployment", scope: personalScope, deploymentId: "dep" } as never });
+  expect(await w.runtime.emit(owner, report)).toMatchObject({ outcome: "held", reason: "access_unknown" });
+  expect(w.transport.calls).toBe(0);
+  // Once the record is readable again, the scheduled pass decides it.
+  await w.deployment();
+  w.clock.now += 10 * MIN;
+  await w.runtime.tick("inst");
+  expect(w.transport.calls).toBe(1);
+});
+
+test("a personal request report never reaches a shared team's AI leader", async () => {
+  const w = world({ projectRoom: true });
+  await w.deployment();
+  const shared = { kind: "deployment", scope: { scopeType: "shared", projectId: "10", installationId: "inst" }, deploymentId: "dep" };
+  const outcome = await w.runtime.emit(owner, requestReport({ requestId: "r5", issueKey: "PAY-5", change: "waiting_overdue", version: 1,
+    summary: "Mina's private follow-up", deployment: shared as never }));
+  expect(outcome.recipientId).not.toBe("lead");
+  expect([...w.transport.delivered.values()].some(s => s.recipientId === "lead")).toBe(false);
+});

@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
 import { RevisionStore } from "../src/forge/storage";
-import { ProjectRecords, fencedStore, mergePersonal, projectHost, type ProjectHostDeps } from "../src/forge/hosts/project";
+import { ProjectRecords, fencedStore, mergePersonal, mergeTracking, projectHost, type ProjectHostDeps } from "../src/forge/hosts/project";
 import { projectEventHandler, type ProjectEventDeps } from "../src/forge/hosts/project-events";
 // @ts-expect-error JavaScript fixtures without type declarations.
 import { at, comment, C1, JIN, MINA, SCRIPT, scriptedModel, fakeBudget } from "./fixtures/request-scenario.mjs";
@@ -136,4 +136,16 @@ test("a label exclusion made while a run is in flight refuses that run's commits
   expect(((await w.call(MINA, { action: "settings.update", expectedVersion: view.data.version, excludedLabels: ["confidential"] })) as any).ok)
     .toBe(true);
   expect(await store.commit({} as never)).toEqual({ ok: false, reason: "version_conflict" });
+});
+
+test("a replay removes only the parks it consumed, not a newer park of the same issue", () => {
+  const base = { runtime: null, parked: [{ issueId: PAY, kind: "changed" as const, token: "a" }] };
+  // Another event for PAY was parked after this replay read the record.
+  const latest = { runtime: null, parked: [{ issueId: PAY, kind: "changed" as const, token: "b" }] };
+  expect(mergeTracking(base, { runtime: null, parked: [] }, latest, base.parked).parked)
+    .toEqual([{ issueId: PAY, kind: "changed", token: "b" }]);
+  // The consumed park itself is gone, and so is a legacy park without a token.
+  expect(mergeTracking(base, { runtime: null, parked: [] }, base, base.parked).parked).toEqual([]);
+  const legacy = { runtime: null, parked: [{ issueId: PAY, kind: "changed" as const }] };
+  expect(mergeTracking(legacy, { runtime: null, parked: [] }, legacy, legacy.parked).parked).toEqual([]);
 });

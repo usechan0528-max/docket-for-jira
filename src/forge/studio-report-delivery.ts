@@ -169,12 +169,15 @@ export class ReportDelivery {
     return { installationId: scope.installationId, area: "personal", ownerId: scope.ownerAccountId };
   }
 
-  /** Recipients now, "unknown" when access cannot be checked. Anything unexpected names nobody. */
+  /**
+   * Recipients now, "unknown" when they cannot be determined. A failure to look them up is never read as
+   * "nobody may be told": the report is held and decided again later (and suppressed once it stays unknown).
+   */
   private async recipients(report: OutgoingReport): Promise<ReportRecipients | "unknown"> {
     const nobody: ReportRecipients = { owner: "", leader: null, channel: null, permitted: () => false };
     let found: ReportRecipients | null;
     try { found = await this.ports.recipients(report); }
-    catch (cause) { return cause instanceof Error && cause.message === ACCESS_UNKNOWN ? "unknown" : nobody; }
+    catch { return "unknown"; }
     if (!found) return nobody;
     // A personal report is never forwarded into a shared channel automatically.
     const channelAllowed = report.origin === "shared" || (report.channelScope ?? report.origin) === "personal";
@@ -182,13 +185,16 @@ export class ReportDelivery {
       permitted: (id, refs) => { try { return found!.permitted(id, refs) === true; } catch { return false; } } };
   }
 
-  /** "paused" holds the report; anything but true or "paused" ends it. */
+  /**
+   * "paused" holds the report; an explicit false ends it. A root state that cannot be read is held like a
+   * pause, never sent and never ended on a guess.
+   */
   private async active(report: OutgoingReport): Promise<true | false | "paused"> {
     if (!this.ports.active) return true;
     try {
       const value = await this.ports.active(report);
       return value === true || value === "paused" ? value : false;
-    } catch { return false; }
+    } catch { return "paused"; }
   }
 
   private subject(record: IncidentRecord): ReportSubject {

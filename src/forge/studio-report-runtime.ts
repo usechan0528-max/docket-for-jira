@@ -144,10 +144,18 @@ export class StudioReportRuntime {
     await this.schedule(owner, await delivery.nextDueAt(scope, owner), true);
   }
 
-  /** Reports delivered to the person, newest first. Only their own; nothing from anyone else's queue. */
-  async inbox(owner: Actor): Promise<readonly OutboxEntry[]> {
+  /**
+   * Reports delivered to the person, newest first, at most `limit`. Only their own, and only those whose
+   * sources they can still read now: a report about an issue they lost, or cannot be checked, is left out.
+   */
+  async inbox(owner: Actor, limit = 50): Promise<readonly OutboxEntry[]> {
     const row = await this.store.read<Outbox>(personalArea(owner.installationId, owner.accountId), OUTBOX);
-    return [...(row?.value.entries ?? [])].reverse();
+    const out: OutboxEntry[] = [];
+    for (const entry of [...(row?.value.entries ?? [])].reverse()) {
+      if (out.length >= Math.max(1, Math.min(limit, 50))) break;
+      if (await this.evidence(owner, entry.sourceRefs).catch(() => false)) out.push(entry);
+    }
+    return out;
   }
 
   async activityLog(owner: Actor): Promise<readonly (DeliveryOutcome & { at: number })[]> {
@@ -254,7 +262,8 @@ export class StudioReportRuntime {
     if (route.scope.installationId !== owner.installationId ||
         (route.scope.scopeType === "personal" && route.scope.ownerAccountId !== owner.accountId)) return this.ownerOnly(owner, report);
     const record = await this.readDeployment(route.scope, route.deploymentId);
-    const leader = currentLeader(record, owner.accountId);
+    // A personal report never reaches a shared team's leader; only a personal team's leader works on personal work.
+    const leader = report.origin === "personal" && route.scope.scopeType !== "personal" ? null : currentLeader(record, owner.accountId);
     const ownerOk = await this.evidence(owner, report.sourceRefs);
     // An AI leader works within its owner's access: it may read only what the owner may read now.
     return { owner: owner.accountId, leader, channel: null,

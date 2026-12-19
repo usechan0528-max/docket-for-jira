@@ -54,7 +54,8 @@ export interface PersonalProjectRecord {
 }
 
 /** Ids only. "removed" entries are re-verified (and removed if unreadable) once a grant exists. */
-export interface ParkedEvent { issueId: string; kind: "changed" | "removed" }
+/** `token` tells two parks of the same issue apart; records written before it existed have none. */
+export interface ParkedEvent { issueId: string; kind: "changed" | "removed"; token?: string }
 
 export interface TrackingRecord {
   runtime: RuntimeRecord | null;
@@ -201,9 +202,13 @@ export function mergeTracking(base: TrackingRecord, mine: TrackingRecord, latest
   consumed: readonly ParkedEvent[] = []): TrackingRecord {
   if (!latest) return mine;
   const parkKey = (p: ParkedEvent) => p.issueId + ":" + p.kind;
-  const used = new Set(consumed.map(parkKey));
+  // Only the exact parks this invocation replayed are removed. One parked for the same issue after it
+  // read the record has another token and stays queued.
+  const identity = (p: ParkedEvent) => parkKey(p) + ":" + (p.token ?? "");
+  const used = new Set(consumed.map(identity));
   const parked = new Map<string, ParkedEvent>();
-  for (const p of [...latest.parked, ...mine.parked]) if (!used.has(parkKey(p)) || mine.parked.some(m => parkKey(m) === parkKey(p))) parked.set(parkKey(p), p);
+  // Later entries win per issue and kind: what this invocation parks replaces an older park of the same issue.
+  for (const p of [...latest.parked.filter(p => !used.has(identity(p))), ...mine.parked]) parked.set(parkKey(p), p);
   return { runtime: mergeRuntime(base.runtime, mine.runtime, latest.runtime), parked: [...parked.values()] };
 }
 
