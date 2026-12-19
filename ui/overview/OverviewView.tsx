@@ -17,6 +17,36 @@ export interface OverviewViewProps {
   readonly onNavigate: (route: string) => void;
 }
 
+export function overviewCommandRoute(command: string, overview: OverviewViewModel): string | null {
+  const isPersonal = overview.viewKind === "personal_workspace";
+  const prefix = overview.scope.scopeType === "shared" ? `/project/${overview.scope.projectId}` : "";
+  switch (command) {
+    case "/task":
+    case "/assign":
+    case "/schedule":
+      return isPersonal ? "/tasks" : null;
+    case "/status":
+      return isPersonal ? "/tasks" : `${prefix}/waiting`;
+    case "/stop":
+      return isPersonal ? "/safety" : `${prefix}/safety`;
+    case "/meeting":
+    case "/review":
+    case "/summary":
+    case "/help":
+      return isPersonal ? "/messenger" : `${prefix}/messenger`;
+    case "/report":
+      return isPersonal ? "/insights" : `${prefix}/reports`;
+    case "/skill":
+      return isPersonal ? "/studio/skills" : null;
+    case "/remember":
+      return isPersonal ? "/studio/memory" : null;
+    case "/approval":
+      return isPersonal ? "/approvals" : `${prefix}/approvals`;
+    default:
+      return null;
+  }
+}
+
 export function overviewDetail(widget:string,item:unknown){
   if(!item || typeof item!=="object") return null;
   const data=item as Record<string,unknown>;
@@ -165,11 +195,23 @@ export function OverviewView({
         <details className="overview-commands" aria-label="Slash command shortcuts">
           <summary>Commands ({overview.commands.length})</summary>
           <div className="overview-actions">
-            {overview.commands.map((cmd) => (
-              <span key={cmd.command} className="docket-scope" title={cmd.description}>
-                {cmd.command} · {cmd.description}
-              </span>
-            ))}
+            {overview.commands.map((cmd) => {
+              const route = overviewCommandRoute(cmd.command, overview);
+              return route ? (
+                <button
+                  key={cmd.command}
+                  type="button"
+                  title={cmd.description}
+                  onClick={() => onNavigate(route)}
+                >
+                  {cmd.command} · {cmd.description}
+                </button>
+              ) : (
+                <span key={cmd.command} className="docket-scope" title={cmd.description}>
+                  {cmd.command} · {cmd.description}
+                </span>
+              );
+            })}
           </div>
         </details>
       </section>
