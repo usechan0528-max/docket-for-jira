@@ -33,6 +33,30 @@ async function setup(text: string, dm = false) {
   return { workflow, grant, store, clock, input:{...channel,messageId}, provider };
 }
 
+test.each(["/task Check readiness","/assign @qa Check readiness","/review @qa Check readiness"])(
+  "My Tasks controls the original %s only at its displayed version",async text=>{
+    const {workflow,input,grant}=await setup(text);
+    const {taskId,version}=await workflow.apply(actor,input);
+    expect(await workflow.details(actor,input)).toMatchObject({taskId,version,delegation:{
+      members:[text.startsWith("/task")?"pm":"qa"],recurrence:"once",completion:"Return findings for owner review."
+    }});
+    const action={type:"assignment-control",operation:"pause",expectedVersion:version,taskId};
+    await expect(workflow.advance(actor,input,{...action,taskId:"wrong"})).rejects.toThrow();
+    await expect(workflow.advance(actor,input,{...action,operation:"accept"})).rejects.toThrow();
+    const paused=await workflow.advance(actor,input,action,"pause-from-tasks");
+    expect(paused).toMatchObject({taskId,status:"paused",pending:[]});
+    await expect(workflow.advance(actor,input,{...action,operation:"stop"})).rejects.toThrow();
+    const resumed=await workflow.advance(actor,input,{...action,operation:"resume",expectedVersion:paused.version});
+    expect(resumed).toMatchObject({taskId,status:"running"});
+    expect(await workflow.status(actor,input)).toMatchObject({taskId,status:"running",version:resumed.version});
+    const cancel={...action,operation:"stop",expectedVersion:resumed.version};
+    grant.canSend=false;
+    await expect(workflow.advance(actor,input,cancel)).rejects.toThrow();
+    grant.canSend=true;
+    expect(await workflow.advance(actor,input,cancel)).toMatchObject({taskId,status:"cancelled"});
+  }
+);
+
 test("only persisted author commands can start a workflow and replay cannot revive it", async () => {
   const {workflow,input,grant} = await setup("/assign @qa @dev Check readiness");
   const result = await workflow.apply(actor,input);
@@ -86,6 +110,7 @@ test.each(["/task Review readiness","/meeting @qa Review risks","/report Critica
     const {store,provider,input,clock}=await setup(text);
     const queue:string[]=[];
     const workflow=new MessengerWorkflow(store,provider,()=>clock.now,{
+      recover:async callId=>{queue.push(callId);},
       publish:async id=>{queue.push(id);},current:()=>true,budgetAvailable:()=>true,
       reports:{allowDraft:true,offsetMinutes:0},
       authority:async job=>({
@@ -101,6 +126,7 @@ test.each(["/task Review readiness","/meeting @qa Review risks","/report Critica
     const id=pending[0]!;
     await workflow.dispatch(actor,input,"enqueue",id);
     await expect(workflow.dispatch(actor,input,"enqueue",id)).rejects.toThrow();
+    if(text.startsWith("/task")) expect(await workflow.details(actor,input)).not.toHaveProperty("proposals");
     expect(queue).toEqual([id]);
     if (text.startsWith("/report")) {
       expect(await workflow.advance(actor,input,{type:"flush"})).toMatchObject({status:"draft",pending:[]});
@@ -108,6 +134,11 @@ test.each(["/task Review readiness","/meeting @qa Review risks","/report Critica
     await workflow.dispatch(actor,input,"consume",id);
     await workflow.dispatch(actor,input,"consume",id);
     const result=await workflow.dispatch(actor,input,"collect",id);
+    if(text.startsWith("/task")){
+      expect(await workflow.details(actor,input)).toMatchObject({taskId,proposals:[{conclusion:"Review"}]});
+      await workflow.stop(actor,input);
+      expect(await workflow.details(actor,input)).not.toHaveProperty("proposals");
+    }
     expect(result?.status).toBe(text.startsWith("/task")?"review-required":text.startsWith("/meeting")?"running":"draft");
     const ledger=await store.read<any>({installationId:"site",area:"execution"},"ledger");
     expect(ledger!.value.jobs).toMatchObject([{taskId,rootTaskId:taskId,phase:"completed"}]);

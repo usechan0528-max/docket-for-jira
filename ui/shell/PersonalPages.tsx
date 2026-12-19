@@ -1,7 +1,7 @@
 import { hostResult } from "./hostResult";
 import { WorkView,workSnapshot,type TaskLayout } from "./WorkView";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { WeeklyAssignments } from "../messenger/Assignment";
+import { MessengerAssignments } from "../messenger/Assignment";
 import { z } from "zod";
 import { Confirmation, StatusNote } from "../components/Workspace";
 
@@ -298,7 +298,7 @@ export function MyTasks() {
         ? <p role="status">No tasks match this filter.</p>
         : <TaskList tasks={visible} teams={data.teams} onSave={refresh}/>}
       </>}
-      <WeeklyAssignments/>
+      <MessengerAssignments/>
     </>}
   </>;
 }

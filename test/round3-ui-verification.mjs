@@ -164,6 +164,27 @@ try {
   });
 
   let canReadTask = true;
+  let delegationVersion=1;
+  let delegationStatus="running";
+  let mayReadAssignment=true;
+  await page.exposeFunction("assignmentCall",({functionKey,payload})=>{
+    if(functionKey==="messenger.rooms") return {scopeKey:"scope",rooms:[{
+      scopeKey:"scope",id:"team",title:"Release",canSend:true,commands:["/task","/assign","/review"],
+      messages:[{id:"msg",command:"/task",text:"/task Check readiness"},
+        {id:"unowned",text:"/task Another user's work"}]
+    }]};
+    if(!mayReadAssignment || payload.action.messageId!=="msg" || payload.roomId!=="team") return {ok:false};
+    const event=payload.action.event;
+    if(event!=="details"){
+      assert.equal(event.type,"assignment-control");
+      assert.equal(event.taskId,"original-task");
+      assert.equal(event.expectedVersion,delegationVersion++);
+      delegationStatus={pause:"paused",resume:"running",stop:"cancelled"}[event.operation];
+    }
+    return {ok:true,workflow:{taskId:"original-task",status:delegationStatus,version:delegationVersion,
+      delegation:{members:["qa"],deadline:Date.parse("2026-12-20T12:00:00Z"),recurrence:"once",
+        completion:"Return findings",mode:"assist",strategy:"sequential"}}};
+  });
   const {ws} = setup({jira:fakeJira(JIRA_ITEMS.slice(0,1),()=>canReadTask)});
   ok(await ws.createTask(minaCtx,mutation({title:"Prepare handoff",dueDate:"2026-12-18",estimateMinutes:45})));
   await page.exposeFunction("workspaceCall",async payload=>{
@@ -182,6 +203,8 @@ try {
   await page.addInitScript(() => {
     window.__bridge = {
       callBridge: async (name, args) => {
+        if(name==="invoke" && ["messenger.rooms","messenger.apply"].includes(args.functionKey))
+          return window.assignmentCall(args);
         if (name === "invoke" && args.functionKey === "resolveSurface") return window.lookup(args.payload);
         if (name === "invoke" && args.functionKey === "studio.call") return window.studio(args.payload);
         if (name === "invoke" && args.functionKey === "project.call") {
@@ -312,6 +335,25 @@ try {
   await page.getByText("Default AI access for new tasks").click();
   await button("Remove default team").click();
   await page.getByText("New tasks · AI access off").waitFor();
+  const panel=page.getByRole("region",{name:"Messenger assignments"});
+  await panel.getByRole("button",{name:"Check assignments"}).click();
+  const selectTask=panel.getByRole("button",{name:/Check readiness/});
+  await selectTask.click();
+  assert.equal(await panel.getByText(/Another user's work/).count(),0);
+  await panel.getByText("Task original-task · running").waitFor();
+  await panel.getByRole("button",{name:"Pause assignment"}).click();
+  await panel.getByText("Task original-task · paused").waitFor();
+  await panel.getByRole("button",{name:"Resume assignment"}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Resume work"}).click();
+  await panel.getByText("Task original-task · running").waitFor();
+  await checkViewports("Messenger assignments");
+  await panel.getByRole("button",{name:"Cancel assignment"}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Cancel work"}).click();
+  await panel.getByText("Task original-task · cancelled").waitFor();
+  mayReadAssignment=false;
+  await selectTask.click();
+  await panel.getByText(/Assignment unavailable/).waitFor();
+  assert.doesNotMatch(await panel.textContent(),/original-task|Check readiness/);
   await button("Back to workspace").click();
   await page.getByRole("heading", { name: "My Workspace" }).waitFor();
 
@@ -413,6 +455,7 @@ try {
     checksPassed: [
       "my_tasks_four_views_my_day_smart_list_revocation",
       "personal_task_default_team_agent_selection_and_revocation",
+      "my_tasks_delegation_control_and_revocation",
       "keyboard_dialog_escape_focus_restore",
       "long_bilingual_korean_english_quote_no_overflow",
       "empty_states_studio_skills",
