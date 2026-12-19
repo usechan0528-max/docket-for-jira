@@ -1,7 +1,8 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
-import { Messenger, type RoomView, composeMessage, visibleMessages, roomKey } from "../ui/messenger/Messenger";
+import { CommandHelp, Messenger, type RoomView, composeMessage, visibleMessages, roomKey } from "../ui/messenger/Messenger";
+import { MESSENGER_COMMANDS } from "../src/domain/messenger";
 
 const room: RoomView = {
   id: "r", title: "Release", scopeKey: "viewer-v1", kind: "team",
@@ -18,6 +19,19 @@ function render(active: RoomView | null, scopeKey = "viewer-v1") {
   return renderToStaticMarkup(<Messenger scopeKey={scopeKey} room={active} rooms={[room]}
     onRoom={vi.fn()} onAction={vi.fn()} />);
 }
+
+test("help describes only commands available in the refreshed conversation", () => {
+  const help = (view:RoomView) => renderToStaticMarkup(<CommandHelp room={view} />);
+  const limited = help(room);
+  expect(limited).toContain("/task");
+  expect(limited).toContain("/help");
+  expect(limited).not.toMatch(/\/assign|\/schedule|\/stop|\/meeting/);
+  expect(help({...room,canSend:false})).toBe("");
+  expect(help({...room,commands:["/task"]})).toBe("");
+  const full = help({...room,commands:MESSENGER_COMMANDS});
+  for (const command of MESSENGER_COMMANDS) expect(full).toContain(command);
+  expect(full).toContain("every Monday 10:00 KST");
+});
 
 test("stale rooms, revoked access and cross-scope lists are cleared", () => {
   expect(render(room, "viewer-v2")).not.toMatch(/Conclusion|Reviewing|Release|Notes/);
