@@ -134,7 +134,8 @@ test("real feed data flows into insights and the coach screen, and agents never 
   const page = await personalTaskFeed({ revisions, clock, directory }, caller, { requireActiveGrant: true, ownerAnalytics: true });
   if (!page.ok) throw Error("feed");
   const feedItem = page.data.items[0]!;
-  expect(feedItem.analytics).toMatchObject({ requestIds: [], dueHistory: null, edited: true });
+  // Since finish-claude the task store records the due value at creation (P15).
+  expect(feedItem.analytics).toMatchObject({ requestIds: [], dueHistory: [expect.objectContaining({ dueDate: "2026-12-20" })], edited: true });
 
   // An AI run on record for this task at its current access version.
   const ledger = new WorkspaceStore(revisions, { installationId: "inst", area: "personal", ownerId: "mina" });
@@ -143,14 +144,14 @@ test("real feed data flows into insights and the coach screen, and agents never 
     inputs: [{ taskId: shared.id, accessVersion: feedItem.accessVersion }], value: null });
   const aiRuns = recordedAiRuns(await ledger.list(personal), page.data.items);
   const samples = page.data.items.map(i => feedItemToSample(i, "mina", { requests: new Map(), aiRuns }));
-  expect(samples[0]).toMatchObject({ aiEvidence: "recorded", initialDueMs: null, currentDueMs: D("2026-12-20") });
+  expect(samples[0]).toMatchObject({ aiEvidence: "recorded", initialDueMs: D("2026-12-20"), currentDueMs: D("2026-12-20") });
 
   const insights = computeInsights({ ownerAccountId: "mina", viewerAccountId: "mina", active: true, consentVersion: 1 },
     { startMs: T("2026-11-20T00:00:00Z"), endMs: T("2026-12-19T00:00:00Z") }, samples, { updatedAtMs: now });
   const html = renderToStaticMarkup(<CoachView scopeLabel="Personal" density="comfortable" consentActive insights={insights}
     coachingPlan={{ mode: "Balanced", weeklyCap: 3, suggestions: [], observations: [], notes: [] } as never} goals={[]}
     onToggleConsent={() => undefined} onFeedback={() => undefined} onExport={() => undefined} />);
-  expect(html).toContain("first due date unknown for 1");
+  expect(html).not.toContain("first due date unknown");
   expect(html).toContain("no linked requests with recorded times");
   expect(html).toContain("1 with a recorded AI run");
   expect(html).not.toContain("N/Am");

@@ -17,7 +17,7 @@ export type ProjectAccess = (input: { installationId: string; accountId: string;
  */
 export function studioAgentContextPort(store: RevisionStore, access: ProjectAccess, readReference?: ReadReference,
   nowMs?: () => number): AgentContextPort {
-  return async ({actor,scope,deploymentId,agentId}) => {
+  return async ({actor,scope,deploymentId,agentId,topic}) => {
     if (actor.installationId !== scope.installationId) return null;
     const library: LibraryScope = scope.area === "personal"
       ? { scopeType: "personal", ownerAccountId: scope.ownerId, installationId: scope.installationId }
@@ -25,7 +25,7 @@ export function studioAgentContextPort(store: RevisionStore, access: ProjectAcce
     const browse = (projectId: string) => access({ installationId: actor.installationId, accountId: actor.accountId, projectId });
     const host = new TrackCPersistentHost(store, nowMs ? { nowMs } : {});
     const input = await resolveAgentExecution(host, library, { installationId: actor.installationId, accountId: actor.accountId },
-      { deploymentId, agentId }, browse, readReference).catch(() => null);
+      { deploymentId, agentId, ...(topic?.length ? { topic } : {}) }, browse, readReference).catch(() => null);
     return input;
   };
 }

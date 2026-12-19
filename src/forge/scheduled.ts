@@ -4,10 +4,14 @@ import { channelSnapshot, type ChannelPorts } from "./channels";
 
 type Sources=NonNullable<ChannelPorts["sources"]>;
 type Subject = {installationId:string;accountId:string;projectId:string};
+/** Decides due proactive reports (P08) on the same trigger. Bounded per run; see StudioReportRuntime.tick. */
+export type ReportsDue=(installationId:string)=>Promise<number>;
+
 export async function dispatchDue(store:RevisionStore,installationId:string,
   access:(subject:Subject)=>Promise<boolean>,
   accountAccess:(subject:Omit<Subject,"projectId">)=>Promise<boolean>=async()=>false,
-  sources?:(...args:[...Parameters<Sources>,Ticket["scope"]])=>ReturnType<Sources>) {
+  sources?:(...args:[...Parameters<Sources>,Ticket["scope"]])=>ReturnType<Sources>,
+  reports?:ReportsDue) {
   const scope=queue(installationId);
   const items=(await store.read<Ticket[]>(scope,index))?.value ?? [];
   const done=new Set<string>();
@@ -34,5 +38,7 @@ export async function dispatchDue(store:RevisionStore,installationId:string,
   if (done.size || retry.size) await store.transition<Ticket[],void>(scope,index,[],items=>({
     state:items.filter(t=>!done.has(t.id)).map(t=>retry.has(t.id)?{...t,retryAt:now+300000}:t),result:undefined
   }));
+  // Scheduled messages first; a report failure never holds them back.
+  if (reports) count+=await reports(installationId).catch(()=>0);
   return count;
 }

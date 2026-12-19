@@ -4,6 +4,9 @@ import {liveApprovals} from "./action-policy";
 import {forgePermissions} from "./permissions";
 import {projectEvidence} from "./project-evidence";
 import {personalEvidenceFeed} from "./hosts/evidence-feed";
+import {projectHost} from "./hosts/project";
+import {studioRequestFacts} from "./studio-request-facts";
+import type {AssessedRequest} from "../domain/requests/types.js";
 import { createHash } from "node:crypto";
 import api, { route } from "@forge/api";
 import { z } from "zod";
@@ -17,6 +20,7 @@ import { liveOperation } from "./studio-live.js";
 import { sourceReader } from "./studio-source-reader";
 import { studioFeedPorts } from "./studio-feed.js";
 import { StudioReportingStore } from "./studio-reporting.js";
+import { StudioReportRuntime } from "./studio-report-runtime.js";
 
 const definitions = "studio:definitions-v2";
 const id = z.string().trim().min(1).max(255);
@@ -118,8 +122,22 @@ export async function studioCall(revisions: RevisionStore, context: unknown,
       for (const target of linkedProjects) if (!await authorized(target,false)) return false;
       return true;
     }, name === "studio.channels.reconcile" ? "reconcile" : "normal");
+    // Request facts for Work Insights are read as this caller, through the Waiting On host (P15).
+    const factsPermissions=forgePermissions(accountId);
+    const requestFacts=projectId ? undefined : studioRequestFacts({
+      issue:async(user,issueId)=>{
+        const permission=await factsPermissions.issue(user,issueId);
+        return permission ? {browse:permission.browse===true,projectId:String(permission.projectId)} : null;
+      },
+      detail:async(target,requestId)=>{
+        const result=await projectHost({...rulesOnly,revisions,permissions:factsPermissions,
+          jira:(_,id)=>projectEvidence({installationId,projectId:id})},
+          {...identity,moduleKey:"docket-project",projectId:target,issueId:undefined},{action:"waitingOn.detail",requestId});
+        return result.ok ? (result.data as {request:AssessedRequest}).request : null;
+      }
+    });
     const host = new TrackCPersistentHost(checkedStore,{ports:{
-      ...studioFeedPorts(revisions,context),
+      ...studioFeedPorts(revisions,context,requestFacts ? {requestFacts} : {}),
       evidenceSnapshot:async actor=>{
         if(projectId || actor.accountId!==accountId || actor.installationId!==installationId) return null;
         const caller={...identity,moduleKey:"docket-global"};
@@ -205,7 +223,8 @@ export async function studioCall(revisions: RevisionStore, context: unknown,
           if (!await authorized(target,false)) return false;
           linkedProjects.add(target);
           return true;
-        },sourceReader(revisions,{...identity,moduleKey:"docket-global"}),{reporting:new StudioReportingStore(checkedStore)});
+        },sourceReader(revisions,{...identity,moduleKey:"docket-global"}),{reporting:new StudioReportingStore(checkedStore),
+          reportDelivery:new StudioReportRuntime(checkedStore)});
     }
     return await authorized(projectId,writing) ? {ok:true,requestId,data:data ?? null} : error(requestId);
   } catch (cause) {

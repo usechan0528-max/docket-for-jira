@@ -43,6 +43,36 @@ function rate(value: number | null) {
   return value === null ? "Unknown" : `${Math.round(value * 100)}%`;
 }
 
+type Period = NonNullable<InsightsResult["metrics"]>["currentPeriod"];
+const plural = (n: number, word: string, many = word + "s") => `${n} ${n === 1 ? word : many}`;
+/** Below this many requests a median is shown with a caution, never as a trend. */
+const MIN_MEDIAN_SAMPLE = 3;
+
+function sampleNote(p: Period) {
+  const n = Math.max(p.responseSampleCount, p.fulfillmentSampleCount);
+  if (n === 0) return "No requests with recorded times";
+  return `${plural(p.responseSampleCount, "reply", "replies")} / ${plural(p.fulfillmentSampleCount, "fulfilment")}` +
+    (n < MIN_MEDIAN_SAMPLE ? " · too few to compare" : "");
+}
+
+function waiting(p: Period) {
+  if (p.responseSampleCount === 0 && p.openUnansweredCount === 0) return "No requests with recorded times";
+  return `${p.waitingMinutesUnion} min` + (p.openUnansweredCount ? ` · ${p.openUnansweredCount} still waiting` : "");
+}
+
+function deadlineChanges(p: Period) {
+  const known = p.createdCount - p.deadlineChangeUnknownCount;
+  if (known === 0) return p.createdCount ? "Unknown (not recorded)" : "No tasks";
+  return plural(p.deadlineChangedCount, "task") + ` of ${known}` +
+    (p.deadlineChangeUnknownCount ? ` · unknown for ${p.deadlineChangeUnknownCount}` : "");
+}
+
+/** Counts only. Who a dependency waits on is not shown here, and nobody is ranked. */
+function repeated(p: Period) {
+  if (!p.recurringBottlenecks.length) return "None found";
+  return `${plural(p.recurringBottlenecks.length, "dependency", "dependencies")} (${p.recurringBottlenecks.map(b => plural(b.count, "task")).join(", ")})`;
+}
+
 function DataQuality({ insights }: { insights: InsightsResult }) {
   const q = insights.dataQuality;
   if (!q) return null;
@@ -181,6 +211,26 @@ export function CoachView({
                       {minutes(insights.metrics.previousPeriod.medianResponseMinutes)} /{" "}
                       {minutes(insights.metrics.previousPeriod.medianFulfillmentMinutes)}
                     </td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Requests behind the medians</th>
+                    <td>{sampleNote(insights.metrics.currentPeriod)}</td>
+                    <td>{sampleNote(insights.metrics.previousPeriod)}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Waiting for a first reply (overlaps counted once)</th>
+                    <td>{waiting(insights.metrics.currentPeriod)}</td>
+                    <td>{waiting(insights.metrics.previousPeriod)}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Due date changed</th>
+                    <td>{deadlineChanges(insights.metrics.currentPeriod)}</td>
+                    <td>{deadlineChanges(insights.metrics.previousPeriod)}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Repeated dependencies</th>
+                    <td>{repeated(insights.metrics.currentPeriod)}</td>
+                    <td>{repeated(insights.metrics.previousPeriod)}</td>
                   </tr>
                 </tbody>
               </table>

@@ -43,6 +43,8 @@ export interface WorkSampleItem {
   /** False when linked request facts could not be read. Request times are then unknown, not absent. */
   readonly requestFactsKnown?: boolean;
   readonly dependencyKey?: string | null;
+  /** Recorded due-date changes after the first value. Null when they were not recorded (older tasks). */
+  readonly dueChangeCount?: number | null;
   readonly loggedIntervals: readonly LoggedTimeInterval[];
 }
 
@@ -103,6 +105,9 @@ export interface PeriodSummaryMetrics {
   readonly openUnansweredCount: number;
   readonly openUnfulfilledCount: number;
   readonly loggedMinutesUnion: number;
+  /** Tasks whose due date was changed at least once, from recorded history. Unknown history is counted apart. */
+  readonly deadlineChangedCount: number;
+  readonly deadlineChangeUnknownCount: number;
   readonly heatmapBuckets: Readonly<Record<string, number>>;
   readonly recurringBottlenecks: readonly {
     readonly dependencyKey: string;
@@ -214,8 +219,12 @@ function summarizePeriod(
   const allIntervals: LoggedTimeInterval[] = [];
   const heatmapBuckets: Record<string, number> = {};
   const depMap = new Map<string, string[]>();
+  let deadlineChangedCount = 0;
+  let deadlineChangeUnknownCount = 0;
 
   for (const item of inPeriod) {
+    if (item.dueChangeCount === undefined || item.dueChangeCount === null) deadlineChangeUnknownCount += 1;
+    else if (item.dueChangeCount > 0) deadlineChangedCount += 1;
     if (item.planned) {
       plannedCount += 1;
     } else {
@@ -298,6 +307,8 @@ function summarizePeriod(
     openUnansweredCount,
     openUnfulfilledCount,
     loggedMinutesUnion: computeUnionIntervalMinutes(allIntervals),
+    deadlineChangedCount,
+    deadlineChangeUnknownCount,
     heatmapBuckets,
     recurringBottlenecks,
     sampleTaskIds: inPeriod.map((i) => i.taskId)

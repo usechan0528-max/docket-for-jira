@@ -471,7 +471,8 @@ export class ProjectRuntime {
       if (!stored || fetched.kind !== "facts" || fetched.facts.projectId !== this.options.projectId) continue;
       const result = await analyzeIssue(fetched.facts, policy, {
         interpreter: this.options.interpreter, budget: this.limitedBudget(),
-        rootTaskId: `preview:${this.options.projectId}:${issue.issueId}`, cache: this.cacheFor(issue.issueId),
+        // A copy: a preview reuses cached interpretations but never adds to, or evicts from, the shared cache.
+        rootTaskId: `preview:${this.options.projectId}:${issue.issueId}`, cache: new Map(this.cacheFor(issue.issueId)),
         ...(this.options.roles ? { roles: this.options.roles } : {})
       }, stored.assessment);
       if (!this.enabled || this.paused || generation !== this.generation) return { ok: false, code: "STOPPED" };

@@ -54,7 +54,8 @@ export interface PersonalProjectRecord {
 }
 
 /** Ids only. "removed" entries are re-verified (and removed if unreadable) once a grant exists. */
-export interface ParkedEvent { issueId: string; kind: "changed" | "removed" }
+/** `token` tells two parks of the same issue apart; records written before it existed have none. */
+export interface ParkedEvent { issueId: string; kind: "changed" | "removed"; token?: string }
 
 export interface TrackingRecord {
   runtime: RuntimeRecord | null;
@@ -177,14 +178,37 @@ export function runtimeSettings(record: ProjectSettingsRecord): RuntimeSettings 
   };
 }
 
+/**
+ * Folds one person's changes into their record saved meanwhile by another tab: what this action hid,
+ * unhid or previewed is applied on top of the latest record, and everything else is kept as saved.
+ */
+export function mergePersonal(base: PersonalProjectRecord, mine: PersonalProjectRecord,
+  latest: PersonalProjectRecord | null): PersonalProjectRecord {
+  if (!latest) return mine;
+  const added = mine.hidden.filter(id => !base.hidden.includes(id));
+  const removed = new Set(base.hidden.filter(id => !mine.hidden.includes(id)));
+  const hidden = [...new Set([...latest.hidden.filter(id => !removed.has(id)), ...added])];
+  const previews = { ...latest.previews };
+  for (const key of new Set([...Object.keys(base.previews), ...Object.keys(mine.previews)])) {
+    if (same(base.previews[key], mine.previews[key])) continue;
+    if (mine.previews[key]) previews[key] = mine.previews[key]!; else delete previews[key];
+  }
+  const pendingRestore = same(base.pendingRestore, mine.pendingRestore) ? latest.pendingRestore : mine.pendingRestore;
+  return { hidden, previews, pendingRestore };
+}
+
 /** Folds this invocation's tracking changes into a record another invocation changed meanwhile. */
 export function mergeTracking(base: TrackingRecord, mine: TrackingRecord, latest: TrackingRecord | null,
   consumed: readonly ParkedEvent[] = []): TrackingRecord {
   if (!latest) return mine;
   const parkKey = (p: ParkedEvent) => p.issueId + ":" + p.kind;
-  const used = new Set(consumed.map(parkKey));
+  // Only the exact parks this invocation replayed are removed. One parked for the same issue after it
+  // read the record has another token and stays queued.
+  const identity = (p: ParkedEvent) => parkKey(p) + ":" + (p.token ?? "");
+  const used = new Set(consumed.map(identity));
   const parked = new Map<string, ParkedEvent>();
-  for (const p of [...latest.parked, ...mine.parked]) if (!used.has(parkKey(p)) || mine.parked.some(m => parkKey(m) === parkKey(p))) parked.set(parkKey(p), p);
+  // Later entries win per issue and kind: what this invocation parks replaces an older park of the same issue.
+  for (const p of [...latest.parked.filter(p => !used.has(identity(p))), ...mine.parked]) parked.set(parkKey(p), p);
   return { runtime: mergeRuntime(base.runtime, mine.runtime, latest.runtime), parked: [...parked.values()] };
 }
 
@@ -230,12 +254,15 @@ export function fencedStore(records: ProjectRecords, start: ProjectSettingsRecor
   options: { allowRemove: boolean }): ResultStore {
   const inner = new ProjectResultStore(records.revisions, records.project);
   const policyVersion = start.versions.at(-1)!.policy.version;
+  const labelsOf = (s: ProjectSettingsRecord) => JSON.stringify([...s.excludedLabels].sort());
+  const labels = labelsOf(start);
   return {
     get: id => inner.get(id),
     async commit(input) {
       const now = (await records.settings(clock)).value;
+      // A label exclusion made while this invocation ran also stops its commits; the issue is re-checked next run.
       if (!now.enabled || now.paused || now.generation !== start.generation ||
-          now.versions.at(-1)!.policy.version !== policyVersion) return { ok: false, reason: "version_conflict" };
+          now.versions.at(-1)!.policy.version !== policyVersion || labelsOf(now) !== labels) return { ok: false, reason: "version_conflict" };
       return inner.commit(input);
     },
     async remove(id) {
@@ -548,10 +575,12 @@ async function invoke(deps: ProjectHostDeps, caller: Caller, projectId: string, 
   const previews = Object.fromEntries(Object.entries(out.previews)
     .filter(([, p]) => p.actor === viewer).map(([t, p]) => [t, { key: p.key, baseVersion: p.baseVersion }]));
   const nextPersonal: PersonalProjectRecord = { hidden: out.hidden[viewer] ?? [], previews, pendingRestore: out.pendingRestore };
-  await records.save(personalScope, personalResource, personal, nextPersonal, () => nextPersonal);
+  await records.save(personalScope, personalResource, personal, nextPersonal,
+    latest => mergePersonal(personal.value, nextPersonal, latest));
   // Tracking and cache are written only when this action changed them (a preview writes nothing).
   const after = runtime.exportRecord();
-  if (!same(after, baseline.tracking)) await records.saveTracking(tracking, { runtime: after, parked: tracking.value.parked });
+  // A user action never parks or consumes events: keep the parked list as stored now, not as loaded.
+  if (!same(after, baseline.tracking)) await records.saveTracking(tracking, { runtime: after, parked: [] });
   const interpretations = runtime.interpretations();
   if (!same(interpretations, baseline.cache)) await records.saveCache(cache, interpretations, after.issues.map(i => i.issueId));
   return result;

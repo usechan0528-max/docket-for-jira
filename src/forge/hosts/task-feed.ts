@@ -51,7 +51,7 @@ export type PersonalTaskFeedItem = AiTaskView & {
 };
 
 /** One recorded due-date value. Backward-compatible contract: tasks written before it carry none. */
-export interface DueChange { at: string; dueDate: string | null; dueTime: string | null }
+export type DueChange = { at: string; dueDate: string | null; dueTime: string | null };
 
 export interface PersonalTaskAnalytics {
   /** Requests this task was linked to from accepted evidence. Their facts are read with live access. */
@@ -60,6 +60,8 @@ export interface PersonalTaskAnalytics {
   dueHistory: DueChange[] | null;
   /** True once the task changed after creation; without dueHistory its first due date is then unknown. */
   edited: boolean;
+  /** True when recording began after the task had already been edited: the first recorded value is not the original. */
+  dueHistoryPartial?: boolean;
 }
 
 export interface PersonalTaskFeedCounts {
@@ -104,7 +106,7 @@ function dueHistoryOf(task: TaskView): DueChange[] | null {
 
 function analyticsOf(task: TaskView): PersonalTaskAnalytics {
   return { requestIds: [...new Set(task.links?.requestIds ?? [])], dueHistory: dueHistoryOf(task),
-    edited: task.version > 1 || task.updatedAt !== task.createdAt };
+    edited: task.version > 1 || task.updatedAt !== task.createdAt, dueHistoryPartial: task.dueHistoryPartial === true };
 }
 
 export interface PersonalTaskFeedDeps {

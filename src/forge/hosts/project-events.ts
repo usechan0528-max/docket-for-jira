@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { BudgetPort, Interpreter, RequestPolicy } from "../../domain/requests/types.js";
 import { ProjectRuntime } from "../project/runtime.js";
@@ -150,9 +150,10 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
   if (!grant) {
     if (!intake) return { outcome: { projectId, outcome: "parked" }, known };
     const parked: ParkedEvent = { issueId: intake.issueId,
-      kind: intake.type === "issue_deleted" || intake.type === "issue_moved" ? "removed" : "changed" };
-    const list = tracking.value.parked.filter(p => !(p.issueId === parked.issueId && p.kind === parked.kind));
-    await records.saveTracking(tracking, { ...tracking.value, parked: [...list, parked] });
+      kind: intake.type === "issue_deleted" || intake.type === "issue_moved" ? "removed" : "changed", token: randomUUID() };
+    // Only the new id is ours to add. The merge keeps what is parked now; a list read before a concurrent
+    // replay consumed it would bring those events back and replay them twice.
+    await records.saveTracking(tracking, { ...tracking.value, parked: [parked] });
     return { outcome: { projectId, outcome: "parked" }, known };
   }
 
