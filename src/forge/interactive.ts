@@ -202,6 +202,8 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       },caller,input);
     }
     if(routeName==="approval.call" && (global || moduleKey==="docket-project")) {
+      if(action==="requestTeamMemory" && !global && projectId)
+        return approvalsHost(liveApprovals(store,caller),caller,input);
       const detailProjectId=z.string().regex(/^[1-9]\d{0,254}$/).optional();
       const confirmation={detailProjectId,
         requestId:z.string().trim().min(1).max(128),confirmed:z.literal(true),

@@ -1,5 +1,5 @@
 import type {TeamDeployment} from "../domain/deployments/types";
-import {conversationEvidence} from "./conversation-evidence";
+import {conversationEvidence,verifiedMessage} from "./conversation-evidence";
 import type { Ledger } from "../domain/runs";
 import { stopCheck } from "../domain/safety-center/controls";
 import { WorkspaceStore } from "./workspace-store";
@@ -90,6 +90,9 @@ export function liveApprovals(revisions:RevisionStore, caller:Caller):ApprovalsH
   const volume=new RevisionWriteVolume(revisions);
   return {
     revisions,
+    teamMessage:async(roomId,messageId)=>caller.projectId && caller.moduleKey==="docket-project"
+      ? verifiedMessage(revisions,{area:"project",projectId:caller.projectId,installationId:caller.installationId},
+        caller,roomId,messageId) : null,
     captureConversation:async(projectId,roomId,messageId)=>{
       if(caller.projectId && projectId!==caller.projectId) return null;
       return conversationEvidence(revisions,{area:"project",projectId,installationId:caller.installationId},

@@ -9,7 +9,7 @@ import type {RevisionStore,Scope} from "./storage";
 type RoomScope=Exclude<Scope,{area:"execution"}>;
 type Viewer={installationId:string;accountId:string};
 
-export async function conversationEvidence(store:RevisionStore,scope:RoomScope,viewer:Viewer,
+export async function verifiedMessage(store:RevisionStore,scope:RoomScope,viewer:Viewer,
   roomId:string,messageId:string){
   if(!roomId || !messageId || viewer.installationId!==scope.installationId) return null;
   const allowed=async()=>scope.area==="personal" ? scope.ownerId===viewer.accountId :
@@ -60,5 +60,9 @@ export async function conversationEvidence(store:RevisionStore,scope:RoomScope,v
   }
   const revision=hashOf({...(authority?{authority}:{}),scope,roomId,teamId:room.teamId,directory:grant.guard.version,
     messages:[...chain.values()].map(({pinned,...message})=>message)});
-  return {sourceId:"message:"+messageId,revision};
+  return {text:chain.get(messageId)!.text,evidence:{sourceId:"message:"+messageId,revision}};
+}
+
+export async function conversationEvidence(...args:Parameters<typeof verifiedMessage>){
+  return (await verifiedMessage(...args))?.evidence ?? null;
 }

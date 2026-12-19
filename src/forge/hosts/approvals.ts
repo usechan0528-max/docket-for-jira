@@ -17,6 +17,7 @@ type StoreScope = { installationId: string } & ({ area: "project"; projectId: st
 
 export interface ApprovalsHostDeps {
   revisions: RevisionStore;
+  teamMessage?(roomId:string,messageId:string):Promise<{text:string;evidence:{sourceId:string;revision:string}}|null>;
   captureConversation?(projectId:string,roomId:string,messageId:string):Promise<{sourceId:string;revision:string}|null>;
   /** Approval ports without the store: clock, ids, live Jira permissions, target versions and policy. */
   ports: Omit<ApprovalPorts, "store">;
@@ -79,7 +80,13 @@ const scopeRef = z.discriminatedUnion("kind", [
 const positive = z.number().int().positive();
 const text = z.string().trim().min(1).max(2000);
 
+export const teamMemoryRequest=z.strictObject({
+  action:z.literal("requestTeamMemory"),roomId:ids.id,messageId:ids.id,idempotencyKey:ids.key,confirmed:z.literal(true)
+});
+export type TeamMemoryRequest=z.infer<typeof teamMemoryRequest>;
+
 const schema = z.discriminatedUnion("action", [
+  teamMemoryRequest,
   z.strictObject({
     action: z.literal("list"), scopes: z.array(scopeRef).max(50).optional(),
     filter: z.enum(["awaiting_me", "requested_by_me", "all"]).optional(), taskId: ids.id.optional(), conversationId: ids.id.optional()
@@ -121,6 +128,19 @@ export async function approvalsHost(deps: ApprovalsHostDeps, caller: Caller | nu
     // Only the real user decides. The domain caller never carries an agent identity from here.
     const who = { installationId: caller.installationId, accountId: caller.accountId };
 
+    if(c.action==="requestTeamMemory"){
+      const {projectId}=caller;
+      if(!projectId || caller.moduleKey!=="docket-project") return fail();
+      const source=await deps.teamMessage?.(c.roomId,c.messageId);
+      if(!source || source.evidence.sourceId!=="message:"+c.messageId || !source.text.trim() ||
+        source.text.length>2000) return fail();
+      const api=approvalHandlers(approvalPortsFor(deps,caller,{kind:"project",projectId}));
+      return fromApproval(await api.create(who,{
+        action:"save_memory",visibility:"team",risk:"medium",target:{projectId},
+        before:{},after:{memory:source.text},reason:"Review this shared message for team memory.",
+        evidence:[source.evidence],links:{conversationId:c.roomId},idempotencyKey:c.idempotencyKey
+      }),displayView);
+    }
     if (c.action === "list") {
       const scopes: ApprovalScopeRef[] = caller.projectId
         ? [{ kind: "project", projectId: caller.projectId }]
