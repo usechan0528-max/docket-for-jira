@@ -1,7 +1,10 @@
 import type { StoredDefinition, LeaderMode, LeaderPermissionPreset, AutonomyLevel } from "../../src/domain/library/types";
 import type { TeamDeployment } from "../../src/domain/deployments/types";
 import type { PlaygroundPreviewResult } from "../../src/domain/playground/types";
-import type { StoredSkillDefinition, SkillExecutionResult, SkillValidationResult } from "../../src/domain/skills/types";
+import type {
+  StoredSkillDefinition, SkillExecutionResult, SkillValidationResult, SkillMountView, SkillShareRecord,
+  SharedSkillOffer, SkillSubscriptionView, SkillSuggestionView
+} from "../../src/domain/skills/types";
 import type { StoredKnowledgeSource, RetrieveChunksResult } from "../../src/domain/knowledge/types";
 import type { LongTermMemoryEntry, MemoryProposal } from "../../src/domain/memory/types";
 import type { InsightsResult } from "../../src/domain/insights/index";
@@ -95,6 +98,25 @@ export interface TrackCBridgeClient {
   runSkill(skillId: string, inputs: Record<string, unknown>): Promise<SkillPreview>;
   exportSkill(skillId: string, format: "json" | "markdown"): Promise<string>;
   importSkill(format: "json" | "markdown", content: string): Promise<StoredSkillDefinition>;
+  // Skill journeys (P09). Each is offered in the UI only when the host provides it.
+  updateSkill?(skillId: string, expectedVersion: number, draft: SkillDraft): Promise<StoredSkillDefinition>;
+  deleteSkill?(skillId: string, expectedVersion: number): Promise<void>;
+  listSkillAgents?(): Promise<{ readonly agents: readonly SkillMountView[] }>;
+  mountSkill?(skillRef: string, agentIds: readonly string[]): Promise<{ readonly agents: readonly SkillMountView[] }>;
+  shareSkill?(input: {
+    skillId: string; visibility: "private" | "specific_users" | "project";
+    accountIds?: readonly string[]; projectIds?: readonly string[]; permissions: readonly ("use" | "clone")[];
+  }): Promise<SkillShareRecord>;
+  listSharedSkills?(projectId?: string): Promise<{ readonly items: readonly SharedSkillOffer[] }>;
+  subscribeSkill?(shareId: string, version: number, projectId?: string): Promise<unknown>;
+  cloneSharedSkill?(shareId: string, name: string, projectId?: string): Promise<StoredSkillDefinition>;
+  listSkillSubscriptions?(): Promise<{ readonly items: readonly SkillSubscriptionView[] }>;
+  repinSkillSubscription?(subscriptionId: string, version: number): Promise<unknown>;
+  unsubscribeSkill?(subscriptionId: string): Promise<void>;
+  listCompletedTasks?(): Promise<{ readonly items: readonly { taskId: string; title: string }[] }>;
+  extractSkill?(taskId: string): Promise<StoredSkillDefinition>;
+  listSkillSuggestions?(): Promise<{ readonly items: readonly SkillSuggestionView[] }>;
+  decideSkillSuggestion?(key: string, decision: "accept" | "dismiss"): Promise<StoredSkillDefinition | null>;
 
   // Knowledge & Memory
   listKnowledge(scope: "personal" | "shared"): Promise<readonly StoredKnowledgeSource[]>;

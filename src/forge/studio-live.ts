@@ -1,4 +1,5 @@
 import {buildDraft,previewInputs,renderDraft} from "./studio-skill-preview";
+import {skillJourney} from "./studio-skill-journeys";
 import {connectSource,readableDocuments,type ReadReference} from "./studio-references";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -89,6 +90,8 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
     case "overview.get": empty.parse(fields); return host.getLiveOverview(actor,scope);
   }
   if(scope.scopeType!=="personal") deny();
+  const journey=await skillJourney(host,scope,actor,name,fields,browse);
+  if(journey!==undefined) return journey;
   switch(name) {
     case "overview.save":
       return work.savePreferences(scope,z.strictObject({density:z.enum(["Compact","Comfortable"]).optional(),

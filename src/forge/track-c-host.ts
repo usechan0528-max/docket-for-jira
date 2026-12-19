@@ -139,6 +139,15 @@ export class TrackCPersistentHost {
     };
   }
 
+  now(): number {
+    return this.nowMs();
+  }
+
+  /** The caller's current AI-readable tasks, read live. Undefined when no task feed is connected. */
+  async taskSnapshot(actor: StudioDeploymentActor): Promise<StudioTaskSnapshot | undefined> {
+    return this.ports.taskSnapshot?.(actor);
+  }
+
   async listDefinitions(scope: LibraryScope): Promise<readonly StoredDefinition[]> {
     const row = await this.revisions.read<PersistedDefinitionCollection>(
       toStorageScope(scope),

@@ -9,6 +9,7 @@ import {
   type Density
 } from "../components/Workspace";
 import { SkillsView } from "./SkillsView";
+import { SkillJourneys } from "./SkillJourneys";
 import type { TrackCBridgeClient } from "../studio/trackCClient";
 
 export interface ConnectedSkillsProps {
@@ -35,6 +36,14 @@ export function ConnectedSkills({ density, client, initialSkills }: ConnectedSki
       {id:"step-2",type:"Analyze",label:"Run "+name},
       {id:"step-3",type:"Output",label:output}
     ]};
+  }
+  // A draft is saved only after its inputs, permissions and expected output were previewed as they are now.
+  const [previewed,setPreviewed]=useState<string|null>(null);
+  const previewKey=(name:string,kind:SkillDraft["kind"])=>JSON.stringify([draftFor(name,kind),inputs]);
+  function reviewed(name:string,kind:SkillDraft["kind"]){
+    if(!client.previewDraft || previewed===previewKey(name,kind)) return true;
+    setValidationError("Preview the draft first to check its inputs, permissions and expected output. Then save.");
+    return false;
   }
   const [exportedText, setExportedText] = useState<string>("");
   const [importText, setImportText] = useState<string>("");
@@ -95,21 +104,40 @@ export function ConnectedSkills({ density, client, initialSkills }: ConnectedSki
         </>}
         onPreviewDraft={client.previewDraft?async({name,kind})=>{
           setLastRun(null);
+          setPreviewed(null);
           setValidationError(null);
-          try {setLastRun(await client.previewDraft!(draftFor(name,kind),inputs));}
+          const key=previewKey(name,kind);
+          try {
+            setLastRun(await client.previewDraft!(draftFor(name,kind),inputs));
+            setPreviewed(key);
+          }
           catch {setValidationError("Review the draft and preview inputs.");}
         }:undefined}
         onSaveDraft={async ({ name, kind }) => {
           setValidationError(null);
+          if (!reviewed(name,kind)) return;
           try {
             const draft = await client.saveSkill(draftFor(name,kind));
             setStoredSkills((prev) => [draft, ...prev.filter((s) => s.skillId !== draft.skillId)]);
             setSelectedSkillId(draft.skillId);
             setNotice(`Saved draft skill "${draft.name}" (v${draft.version}).`);
-          } catch (err) {
-            setValidationError(err instanceof Error ? err.message : "Skill validation failed.");
+          } catch {
+            setValidationError("Could not save this skill. Review the steps and try again.");
           }
         }}
+        saveVersionLabel={selected ? `Save as v${selected.version + 1} of "${selected.name}"` : undefined}
+        onSaveVersion={client.updateSkill && selected ? async ({ name, kind }) => {
+          setValidationError(null);
+          if (!reviewed(name,kind)) return;
+          try {
+            const next = await client.updateSkill!(selected.skillId, selected.version, draftFor(name,kind));
+            setStoredSkills((prev) => prev.map((s) => (s.skillId === next.skillId ? next : s)));
+            setNotice(`Saved v${next.version} of "${next.name}" as a draft. ${next.publishedVersion
+              ? `v${next.publishedVersion} stays in use until you publish it.` : "Publish it to use it."}`);
+          } catch {
+            setValidationError("Could not save this version. Reload the list and try again.");
+          }
+        } : undefined}
         onExportJson={async () => {
           if (!selected) return setNotice("Select a saved skill to export.");
           const json = await client.exportSkill(selected.skillId, "json");
@@ -138,6 +166,9 @@ export function ConnectedSkills({ density, client, initialSkills }: ConnectedSki
                   <strong>{sk.name}</strong>
                   <span className="docket-scope">
                     {sk.kind} · v{sk.version} · {sk.status}
+                    {sk.status === "Draft" && sk.publishedVersion ? ` · v${sk.publishedVersion} in use` : ""}
+                    {sk.requiresOwnerReview ? " · Needs your review" : ""}
+                    {sk.skillId === selectedSkillId ? " · Selected" : ""}
                   </span>
                 </div>
                 <div className="skills-actions">
@@ -148,7 +179,8 @@ export function ConnectedSkills({ density, client, initialSkills }: ConnectedSki
                     <button
                       type="button"
                       onClick={async () => {
-                        const pub = await client.publishSkill(sk.skillId, sk.version);
+                        const pub = await client.publishSkill(sk.skillId, sk.version).catch(() => null);
+                        if (!pub) return setNotice("Could not publish. Reload the list and try again.");
                         setStoredSkills((prev) =>
                           prev.map((item) => (item.skillId === pub.skillId ? pub : item))
                         );
@@ -199,7 +231,8 @@ export function ConnectedSkills({ density, client, initialSkills }: ConnectedSki
             <button
               type="button"
               onClick={async () => {
-                const imported = await client.importSkill("json", importText);
+                const imported = await client.importSkill("json", importText).catch(() => null);
+                if (!imported) return setNotice("Could not import. Check that the text is a valid skill JSON.");
                 setStoredSkills((prev) => [imported, ...prev]);
                 setNotice(`Imported "${imported.name}" as inactive Draft.`);
               }}
@@ -209,7 +242,8 @@ export function ConnectedSkills({ density, client, initialSkills }: ConnectedSki
             <button
               type="button"
               onClick={async () => {
-                const imported = await client.importSkill("markdown", importText);
+                const imported = await client.importSkill("markdown", importText).catch(() => null);
+                if (!imported) return setNotice("Could not import. Check that the text is a valid SKILL.md.");
                 setStoredSkills((prev) => [imported, ...prev]);
                 setNotice(`Imported "${imported.name}" from SKILL.md as inactive Draft.`);
               }}
@@ -222,6 +256,17 @@ export function ConnectedSkills({ density, client, initialSkills }: ConnectedSki
           )}
         </div>
       </section>
+
+      <SkillJourneys
+        client={client}
+        skills={storedSkills}
+        announce={setNotice}
+        onSkillSaved={(skill) => setStoredSkills((prev) => [skill, ...prev.filter((s) => s.skillId !== skill.skillId)])}
+        onSkillRemoved={(skillId) => {
+          setStoredSkills((prev) => prev.filter((s) => s.skillId !== skillId));
+          if (skillId === selectedSkillId) setSelectedSkillId("");
+        }}
+      />
     </div>
   );
 }
