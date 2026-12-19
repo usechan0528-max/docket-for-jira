@@ -143,7 +143,7 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
   const issueTask="project:"+projectId+":"+issueId;
   const root=p.taskId ? issueTask+":"+p.taskId : issueTask;
   const version=digest(JSON.stringify([installationId,projectId,issueId,policy.version,p.model,sources]));
-  const callId="interpret:"+version;
+  const callId=(authorized?"interpret:v2:":"interpret:")+version;
   let admittedLocally=false;
   const budget:BudgetPort={
     reserve(request){
@@ -210,7 +210,8 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
       if(!live || !current() || live.safety.stopped || live.safety.stopEpoch!==job.stopEpoch ||
          !issueAllowed(live) || !admitted(live,job) || !live.jobs.some(j=>j.callId===callId && j.phase==="running")) return reject();
       sent=true;
-      const rawAnswer=await reviewCompletion(selected,"qa",{sources:binding.rows},m=>{meter=m},fixed.size>0,authorized?projectId:undefined);
+      const rawAnswer=await reviewCompletion(selected,"qa",{sources:binding.rows},m=>{meter=m},fixed.size>0,authorized?projectId:undefined)
+        .catch(()=>{console.warn("Docket project completion unavailable",mode,meter?"invalid":"unmetered");return reject();});
       let decoded:Interpretation;
       try { decoded=binding.decode(rawAnswer); }
       catch { console.warn("Docket project rejected output",mode); return reject(); }

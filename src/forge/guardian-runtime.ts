@@ -1,6 +1,7 @@
 import {snapshots} from "./snapshot-grant";
 import {ProjectRecords} from "./hosts/project";
 import {activation} from "./activation";
+import {parseReview} from "./model";
 import {chat} from "./anthropic";
 import {guardianEvents,ledgerGuardianBudget,type GuardianEventPort} from "./guardian-events";
 import {forgePermissions} from "./permissions";
@@ -69,7 +70,7 @@ export function projectGuardian(store:RevisionStore,installationId:string,projec
             {role:"system",content:system},{role:"user",content:prompt(input)}]},projectId);
           const actualCost=result.usage.input_tokens+5*result.usage.output_tokens;
           let output:unknown=null;
-          try{output=JSON.parse(result.choices[0]?.message.content.map(x=>x.text).join("")??"");}catch{/* Charge malformed completions. */}
+          try{output=parseReview(result.choices[0]?.message.content.map(x=>x.text).join("")??"");}catch{/* Charge malformed completions. */}
           return {output,actualCost};
         }}
     });

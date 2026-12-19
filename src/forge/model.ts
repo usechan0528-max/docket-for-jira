@@ -145,6 +145,12 @@ export function modelAuthority(
   };
 }
 
+export function parseReview(text:string):unknown{
+  const trimmed=text.trim();
+  const block=/^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(trimmed);
+  return JSON.parse(block?.[1]??trimmed);
+}
+
 // QA and PM use different domain validators in releaseReviewWorker. Never send tools.
 export async function reviewCompletion(selection:ModelSelection,role:"qa"|"pm",input:unknown,
   record:(meter:Meter)=>void,fixedOrSender:boolean|Send=false,projectId?:string):Promise<unknown>{
@@ -190,7 +196,7 @@ export async function reviewCompletion(selection:ModelSelection,role:"qa"|"pm",i
     record({model:selected.model,inputTokens:usage.input_tokens,outputTokens:usage.output_tokens});
     if(usage.input_tokens>selected.maxInputTokens || usage.output_tokens>selected.maxOutputTokens) return fail();
     const content=responseSchema.parse(result).choices[0]!.message.content;
-    return JSON.parse(typeof content==="string"?content:content.map(c=>c.text).join(""));
+    return parseReview(typeof content==="string"?content:content.map(c=>c.text).join(""));
   }catch{return fail();}
 }
 

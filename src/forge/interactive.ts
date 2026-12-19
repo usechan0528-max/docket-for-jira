@@ -24,6 +24,7 @@ import {revisionControlStore} from "./hosts/safety";
 import {approvalsHost,type ApprovalReportSink} from "./hosts/approvals";
 import {forgeJiraWorkPort,forgeJiraGateway,forgeTargetResolver,forgeCurrentFields,forgeCreateMeta} from "./hosts/jira-write-forge";
 import {reviewQueue} from "./review-runtime";
+import {authorizeRelease} from "./review-grant";
 import {releaseReviewHost} from "./hosts/release-review";
 import {ReleaseTeamStore} from "./release-store";
 import {releaseJira} from "./release-jira";
@@ -244,7 +245,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       if(action==="room.open") return fail();
       if(action.startsWith("review.") && action!=="review.status" && await epoch(store,installationId,projectId)===null)
         return fail("STOPPED");
-      return releaseReviewHost({store:actor=>new ReleaseTeamStore(store,actor),queue:reviewQueue(store,caller),
+      return releaseReviewHost({...(enabled?.guardian?{authorize:task=>authorizeRelease(store,task)}:{}),store:actor=>new ReleaseTeamStore(store,actor),queue:reviewQueue(store,caller),
         clock:{now},ids:{next:prefix=>prefix+"-"+randomUUID()},
         reader:subject=>releaseJira({...subject,policy:async()=>runtimeSettings(
           (await new ProjectRecords(store,installationId,projectId).settings(now)).value).policy})},caller,input);

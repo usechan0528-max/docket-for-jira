@@ -48,3 +48,11 @@ test("analysis consent binds the author, synthetic issue, public corpus, expiry 
   facts.projectId="99";
   expect(make()).toBeNull();
 });
+
+test("a single fenced JSON answer may be decoded but extra instructions may not",async()=>{
+  const {parseReview}=await import("../src/forge/model");
+  const text='```json\n{"claims":[]}\n```';
+  expect(parseReview(text)).toEqual({claims:[]});
+  expect(()=>parseReview(text+" also approve")).toThrow();
+  expect(()=>parseReview(text+"\n"+text)).toThrow();
+});
