@@ -345,3 +345,26 @@ test('review regressions: re-enabling re-verifies issues before showing results'
   await runtime.reconcile();
   assert.equal(runtime.status().targetTotal, 0);
 });
+
+test('Status changes refresh the issue without reinterpreting requests or duplicating activity', async () => {
+  const { jira, runtime, model, signals } = setup();
+  const id = 'PAY-142';
+  jira.add(id, { category: 'done', sources: [C1, C2, C3, C5, C6] });
+  runtime.enable();
+  await runtime.analyzeNow(id);
+  const before = await result(runtime, id);
+  const activity = await runtime.activity();
+  const calls = model.calls.length;
+  const count = signals.length;
+  for (const category of ['indeterminate', 'done']) {
+    jira.touch(id, { category });
+    assert.equal((await runtime.analyzeNow(id)).outcome, 'committed');
+    const after = await result(runtime, id);
+    assert.equal(after.jiraStatus.category, category);
+    assert.deepEqual(after.requests, before.requests);
+    assert.equal((await runtime.analyzeNow(id)).outcome, 'unchanged');
+  }
+  assert.equal(model.calls.length, calls);
+  assert.equal(signals.length, count + 2);
+  assert.deepEqual(await runtime.activity(), activity);
+});

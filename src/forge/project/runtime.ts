@@ -345,7 +345,10 @@ export class ProjectRuntime {
     const ports = this.options.modelFor?.(facts, this.policy, stored?.assessment) ?? this.options;
     const meta = { role: ports.interpreter.role, modelVersion: ports.interpreter.modelVersion };
     if (stored && stored.sourceVersion > sourceVersion) return "rejected_stale";
-    if (stored && stored.assessment.status === "current"
+    // Jira metadata affects display freshness but must not invalidate the model input cache.
+    const matchesIssue = (a: IssueAssessment) => a.issueKey === facts.issueKey
+      && a.jiraStatus.category === facts.status.category && a.jiraStatus.name === facts.status.name;
+    if (stored && stored.assessment.status === "current" && matchesIssue(stored.assessment)
         && stored.assessment.fingerprint === issueFingerprint(facts, this.policy.version, meta)) {
       // Same shareable sources and policy (for example only a restricted comment changed): nothing to do.
       if (!this.live(generation, issueId)) return "discarded";
@@ -376,7 +379,7 @@ export class ProjectRuntime {
       this.markChanged(tracked);
       return "conflict";
     }
-    if (latest && latest.assessment.fingerprint === result.assessment.fingerprint) {
+    if (latest && matchesIssue(latest.assessment) && latest.assessment.fingerprint === result.assessment.fingerprint) {
       tracked.phase = "current";
       tracked.failures = 0;
       return "unchanged";
