@@ -343,8 +343,8 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       const tracking=await new ProjectRecords(store,installationId,projectId).tracking();
       return ok({...ledger?.value??trialState(),phases:trialPhases(tracking.value.runtime?.issues??[],await grant.validate())});
     }
-    const controls=activeTestControls(()=>getAppContext().environmentType);
-    const testing=!!controls?.events && moduleKey==="docket-settings" && controls.installationId===installationId &&
+    const controls=activeTestControls(()=>getAppContext().environmentType,installationId);
+    const testing=!!controls?.events && (moduleKey==="docket-settings" || moduleKey==="docket-project") && controls.installationId===installationId &&
       controls.projectId===projectId && controls.accountId===accountId;
     if(action.startsWith("test.")) {
       if(!testing || !(await forgePermissions(accountId).project(accountId,projectId))?.admin) return fail();

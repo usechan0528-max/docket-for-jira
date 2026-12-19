@@ -65,7 +65,7 @@ export function authorizedProject(store:RevisionStore,scope:{installationId:stri
     if(!current())return unavailable();
     if(process.env.DOCKET_TEST_CONTROLS){
       const {getAppContext}=await import("@forge/api");
-      const controls=activeTestControls(()=>getAppContext().environmentType);
+      const controls=activeTestControls(()=>getAppContext().environmentType,scope.installationId);
       if(controls?.excludeCanary && controls.installationId===scope.installationId &&
         controls.projectId===scope.projectId && controls.accountId===scope.accountId){
         const counts=verifySharedInput(body,controls.excludeCanary);

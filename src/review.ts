@@ -8,7 +8,7 @@ import {activeTestControls,withReviewFault} from "./forge/test-controls";
 export async function consume(event:AsyncEvent) {
   if(event.queueName!==REVIEW_QUEUE) return;
   const context=getAppContext();
-  const controls=activeTestControls(()=>context.environmentType);
+  const controls=activeTestControls(()=>context.environmentType,context.installationAri.installationId);
   await consumeReview(revisions,context.installationAri.installationId,event.body,
     async task=>withReviewFault(await approvedReview(revisions,task),task,controls),publishReview);
 }

@@ -98,10 +98,18 @@ const followUp=z.object({text:z.string().min(1),resultVersion:z.number().int(),
 
 export function FollowUp({requestId,call}:{requestId:string;call:Call}) {
   const [value,setValue]=useState<z.infer<typeof followUp>>();
+  const [manual,setManual]=useState("");
+  useEffect(()=>{
+    if(!manual) return;
+    const clear=()=>{setManual("");setNotice("");};
+    const timer=window.setTimeout(clear,30000);
+    document.addEventListener("visibilitychange",clear);
+    return ()=>{window.clearTimeout(timer);document.removeEventListener("visibilitychange",clear);};
+  },[manual]);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
   const turn=useRef(0);
-  useEffect(()=>{setValue(undefined);setBusy(false);setNotice("");return ()=>{turn.current++;};},[requestId]);
+  useEffect(()=>{setManual("");setValue(undefined);setBusy(false);setNotice("");return ()=>{turn.current++;};},[requestId]);
   async function post(){
     if(!value?.posting || busy) return;
     const ticket=++turn.current;
@@ -136,10 +144,16 @@ export function FollowUp({requestId,call}:{requestId:string;call:Call}) {
       if(turn.current!==ticket) return;
       if(!value) return setValue(result);
       if(value.text!==result.text || value.resultVersion!==result.resultVersion) throw Error("STALE_DRAFT");
-      await navigator.clipboard.writeText(result.text);
-      setNotice("Draft copied. Nothing was posted.");
+      try{
+        await navigator.clipboard.writeText(result.text);
+        if(turn.current===ticket) setNotice("Draft copied. Nothing was posted.");
+      }catch{
+        if(turn.current!==ticket) return;
+        setManual(result.text);
+        setNotice("Automatic copy is unavailable. Select the verified draft and copy it within 30 seconds. Nothing was posted.");
+      }
     } catch {
-      setNotice("Draft unavailable. Refresh requests and check access or clipboard permissions.");
+      setNotice("Draft unavailable. Refresh requests and check access.");
     } finally {if(turn.current===ticket) setBusy(false);}
   }
   return <>
@@ -148,7 +162,10 @@ export function FollowUp({requestId,call}:{requestId:string;call:Call}) {
       confirm="Post comment" onConfirm={()=>void post()}>
       <p>Everyone with access to this issue will see the following comment.</p><blockquote>{value.text}</blockquote>
     </Confirmation>}
-    <button disabled={busy} onClick={()=>void run()}>{value?"Copy draft":"Preview follow-up"}</button>
+    {manual ? <>
+      <textarea readOnly aria-label="Verified draft" rows={3} value={manual} onFocus={e=>e.currentTarget.select()}/>
+      <button onClick={()=>{setManual("");setNotice("");}}>Dismiss draft</button>
+    </> : <button disabled={busy} onClick={()=>void run()}>{value?"Copy draft":"Preview follow-up"}</button>}
     {notice && <p role="status">{notice}</p>}
   </>;
 }

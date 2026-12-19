@@ -28,6 +28,11 @@ test("test controls stay off outside a development environment, a valid scope an
   const now=1_000_000;
   const base={installationId:"install",projectId:"12",accountId:"owner",expiresAt:now+hour,events:true};
   const read=(value:unknown,environment="DEVELOPMENT")=>testControls(environment,JSON.stringify(value),now);
+  const pair=JSON.stringify([base,{...base,installationId:"qa",projectId:"44"}]);
+  expect(testControls("DEVELOPMENT",pair,now,"qa")?.projectId).toBe("44");
+  expect(testControls("DEVELOPMENT",pair,now,"third")).toBeNull();
+  expect(testControls("PRODUCTION",pair,now,"qa")).toBeNull();
+  expect(testControls("DEVELOPMENT",JSON.stringify([base,base]),now,"install")).toBeNull();
   expect(read(base)).toMatchObject({projectId:"12",events:true});
   expect(testControls("DEVELOPMENT",undefined,now)).toBeNull();
   expect(read(base,"PRODUCTION")).toBeNull();

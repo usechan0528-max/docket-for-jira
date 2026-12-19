@@ -109,7 +109,7 @@ try {
           if(action==="followUp.preview")return {ok:true,data:{text:"Please review PAY-42.",resultVersion:2,posting:{actionId:"act-test",payloadHash:"payload"}}};
           if(action==="followUp.post"){window.posts=(window.posts??0)+1;return {ok:false,code:"TIMEOUT"};}
           if(action==="followUp.status")return {ok:true,data:{status:"succeeded"}};
-          if(action==="followUp.copy")return {ok:false,code:"STALE_DRAFT"};
+          if(action==="followUp.copy")return window.freshCopy?{ok:true,data:{text:"Please review PAY-42.",resultVersion:2}}:{ok:false,code:"STALE_DRAFT"};
           if(action==="needsReview") return {ok:true,data:{requests:[{id:"Q2",issueKey:"PAY-43",kind:"approval",deliverable:"Release",
             due:{kind:"explicit",date:"2026-12-17"},bucket:args.payload.timeZone?"today":"overdue",assumedUtc:!args.payload.timeZone,
             responderIds:["QA"],state:"needs_review",reasons:["conditional"],replyLinked:true}],reports:[]}};
@@ -177,6 +177,18 @@ try {
   await button("Copy draft").click();
   await page.getByText(/Draft unavailable/).waitFor();
   assert.equal(await page.getByText("Please review PAY-42.").count(),0);
+  await page.evaluate(()=>{
+    window.freshCopy=true;
+    Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async()=>{throw Error("Denied");}}});
+  });
+  await button("Preview follow-up").click();
+  await button("Copy draft").click();
+  const manual=page.getByRole("textbox",{name:"Verified draft"});
+  await manual.waitFor({timeout:2000});
+  assert.equal(await manual.inputValue(),"Please review PAY-42.");
+  assert.equal(await page.evaluate(()=>window.posts),1);
+  await button("Dismiss draft").click();
+  assert.equal(await manual.count(),0);
   await button("Needs my reply").click();
   await page.getByText("Review package",{exact:true}).waitFor();
   assert.equal(await page.getByText("Overdue · 2026-12-17 (UTC)",{exact:true}).count(),1);
