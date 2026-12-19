@@ -1,5 +1,5 @@
 import { analyzeIssue } from "../../domain/requests/engine.js";
-import { issueFingerprint } from "../../domain/requests/sources.js";
+import { issueFingerprint, shareableSources } from "../../domain/requests/sources.js";
 import { diffAssessments } from "../../domain/requests/views.js";
 import type {
   BudgetPort, Interpretation, Interpreter, IssueAssessment, IssueFacts, RequestPolicy, RoleDirectory, StatusCategory
@@ -182,6 +182,21 @@ export class ProjectRuntime {
     let entries = this.cache.get(issueId);
     if (!entries) this.cache.set(issueId, entries = new Map());
     return entries;
+  }
+
+  /**
+   * Forgets cached interpretations that cite a source which is no longer shareable at that
+   * revision (restricted, edited or deleted), so their quotes are not persisted any longer.
+   */
+  private dropUnshareable(issueId: string, facts: IssueFacts): void {
+    const entries = this.cache.get(issueId);
+    if (!entries) return;
+    const current = new Map(shareableSources(facts).map(source => [source.id, source.revision]));
+    for (const [key, value] of entries) {
+      // Restored entries come from storage: anything that cannot be checked is dropped too.
+      const cited = [value?.candidates, value?.claims].flatMap(list => Array.isArray(list) ? list : [null]);
+      if (cited.some(item => !item || current.get(item.sourceId) !== item.revision)) entries.delete(key);
+    }
   }
 
   // ── Settings ──────────────────────────────────────────────────────────────
@@ -380,6 +395,7 @@ export class ProjectRuntime {
       return "excluded";
     }
     const facts = fetched.facts;
+    if (facts.complete) this.dropUnshareable(issueId, facts);
     if (facts.sourceVersion === undefined || !Number.isFinite(facts.sourceVersion)) {
       // Without a source version a late result cannot be told from a fresh one.
       tracked.phase = "failed";
