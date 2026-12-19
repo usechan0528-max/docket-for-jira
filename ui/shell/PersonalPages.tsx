@@ -120,6 +120,17 @@ export function readFailure(label:"tasks"|"approvals",code:string):"revoke"|stri
   return "Access could not be verified. Refresh to try again.";
 }
 
+/**
+ * How a failed confirmation or reconciliation is handled. Only an unconfirmed result locks the
+ * draft to reconciliation; an explicit Jira refusal applied nothing and keeps the draft.
+ */
+export function confirmFailure(action:"confirm"|"reconcile",code:string):"approval"|"blocked"|"refused"|"unknown" {
+  if(code==="APPROVAL_REQUIRED") return "approval";
+  if(code==="WRITE_FAILED") return "refused";
+  if(action==="confirm" && ["STALE_DRAFT","STOPPED","DISABLED","BUDGET_HELD"].includes(code)) return "blocked";
+  return "unknown";
+}
+
 // Clear old items before every request and ignore responses after navigation.
 function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
   const [data,setData]=useState<T>();
@@ -707,11 +718,17 @@ function JiraChange(){
         setNotice("Jira change verified.");
       }
     }catch(error){
-      if(action==="requestApproval" || (error instanceof Error && error.message==="APPROVAL_REQUIRED")){
+      const outcome=action==="requestApproval" ? "approval"
+        : confirmFailure(action,error instanceof Error?error.message:"");
+      if(outcome==="approval"){
         setNotice("Approval is required. Check the inbox before confirming.");
-      }else if(action==="confirm" && error instanceof Error && ["STALE_DRAFT","STOPPED","DISABLED","BUDGET_HELD"].includes(error.message)){
+      }else if(outcome==="blocked"){
         setReview(undefined);
         setNotice("Change blocked. Check access and preview the latest issue.");
+      }else if(outcome==="refused"){
+        // Nothing reached Jira: keep the reviewed draft so the user can confirm it again.
+        setUnknown(false);
+        setNotice("Jira refused the change and nothing was applied. Review the draft before confirming again.");
       }else{
         setUnknown(true);
         setNotice("Result unverified. Check the original request before posting again.");
