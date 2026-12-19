@@ -1,0 +1,43 @@
+1
+00:00:00,500 --> 00:00:06,500
+In Jira, an issue marked Done does not mean
+every release request was fulfilled.
+
+2
+00:00:06,700 --> 00:00:11,500
+Meet Docket for Jira,
+a native Atlassian Forge app.
+
+3
+00:00:12,300 --> 00:00:18,500
+Security and QA provided verified links,
+but Priya only acknowledged the thread.
+
+4
+00:00:18,800 --> 00:00:25,500
+Docket separates acknowledgment from explicit
+approval—without touching Jira status.
+
+5
+00:00:26,300 --> 00:00:31,200
+In Waiting On, teams see who needs to act.
+
+6
+00:00:31,500 --> 00:00:39,500
+When Priya approves—or later withdraws approval—
+Agent Activity records the exact evidence and rule.
+
+7
+00:00:40,300 --> 00:00:46,200
+Beyond completion checks, build isolated Personal
+AI Teams and one shared Project AI Team—
+
+8
+00:00:46,500 --> 00:00:51,500
+with per-user Jira permissions,
+Approval Inbox, and Emergency Stop.
+
+9
+00:00:52,300 --> 00:00:59,500
+Docket for Jira: verifiable request fulfillment
+and configurable AI teams, native on Forge.

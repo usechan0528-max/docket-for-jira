@@ -1,6 +1,8 @@
 import type { StoredDefinition, LeaderMode, LeaderPermissionPreset, AutonomyLevel } from "../../src/domain/library/types";
 import type { TeamDeployment } from "../../src/domain/deployments/types";
 import type { DefinitionVersionView } from "../../src/forge/studio-definition-journeys";
+import type { ReportDecision, ReportingSettings } from "../../src/domain/reports";
+import type { ReportingSettingsView } from "../../src/forge/studio-reporting";
 import type { PlaygroundPreviewResult } from "../../src/domain/playground/types";
 import type {
   StoredSkillDefinition, SkillExecutionResult, SkillValidationResult, SkillMountView, SkillShareRecord,
@@ -42,6 +44,20 @@ export interface TrackCBridgeClient {
   setTeamMembers?(scope: "personal" | "shared", definitionId: string, expectedVersion: number,
     change: { readonly add?: readonly string[]; readonly remove?: readonly string[] }): Promise<StoredDefinition>;
   removeDefinition?(scope: "personal" | "shared", definitionId: string, expectedVersion: number): Promise<null>;
+  // Reporting settings (P08), personal workspace only
+  getReportingSettings?(): Promise<ReportingSettingsView>;
+  saveReportingSettings?(expectedVersion: number, settings: ReportingSettings): Promise<ReportingSettingsView>;
+  snoozeReports?(expectedVersion: number, minutes: number, incidentId?: string): Promise<ReportingSettingsView>;
+  previewReport?(sample: { eventType: string; severity: string; issueKey?: string; leaderAvailable: boolean; hasChannel: boolean;
+    localMinute: number }): Promise<ReportDecision>;
+  /** Replaces a team's single-level groups. Each group lists the members it holds. */
+  setTeamGroups?(scope: "personal" | "shared", definitionId: string, expectedVersion: number,
+    groups: readonly { readonly name: string; readonly roleDescription?: string; readonly members: readonly string[] }[]): Promise<StoredDefinition>;
+  exportDefinition?(scope: "personal" | "shared", definitionId: string): Promise<{ readonly fileName: string; readonly content: string }>;
+  importDefinition?(scope: "personal" | "shared", content: string, name?: string): Promise<StoredDefinition>;
+  setDeploymentProjects?(scope: "personal" | "shared", deploymentId: string, expectedVersion: number,
+    projectIds: readonly string[]): Promise<TeamDeployment>;
+  setLeaderSuspended?(scope: "personal" | "shared", deploymentId: string, expectedVersion: number, suspended: boolean): Promise<TeamDeployment>;
   redeployTeam?(scope: "personal" | "shared", deploymentId: string, expectedVersion: number): Promise<TeamDeployment>;
   deployTeam(
     scope: "personal" | "shared",
@@ -148,8 +164,11 @@ export interface TrackCBridgeClient {
     proposalId: string,
     decision: "approve" | "reject",
     memoryScope?: "project_only" | "agent_common",
-    projectId?: string
+    projectId?: string,
+    expiresInDays?: number
   ): Promise<LongTermMemoryEntry | null>;
+  searchMemory?(query: string, projectId?: string, agentId?: string): Promise<{ readonly memories: readonly LongTermMemoryEntry[] }>;
+  listMemoryHistory?(agentId?: string): Promise<{ readonly entries: readonly LongTermMemoryEntry[] }>;
   openKnowledge?(sourceId:string,chunkId:string,citedRevision:string):Promise<RetrieveChunksResult["chunks"][number]>;
   editMemory?(memoryId:string,text:string,expectedVersion:number):Promise<LongTermMemoryEntry>;
   disableMemory(memoryId: string): Promise<void>;
@@ -165,6 +184,9 @@ export interface TrackCBridgeClient {
   }>;
   setInsightsConsent(active: boolean): Promise<{ readonly active: boolean; readonly version: number }>;
   setCoachingMode(mode: CoachingMode): Promise<CoachingPlanResult>;
+  getCoachBrief?(): Promise<import("../coach/CoachBrief").CoachBriefData>;
+  saveCoachSettings?(settings: import("../coach/CoachBrief").CoachSettingsInput): Promise<{ readonly mode: CoachingMode;
+    readonly customWeeklyCap: number | null; readonly quietHoursUtc: { readonly startHour: number; readonly endHour: number } | null }>;
   recordCoachFeedback(suggestionId: string, decision: CoachingFeedbackDecision):
     Promise<void | null | { readonly memoryProposal?: MemoryProposal }>;
   exportCoachReport(format: CoachExportFormat): Promise<string>;

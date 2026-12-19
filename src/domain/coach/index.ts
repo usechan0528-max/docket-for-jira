@@ -263,6 +263,147 @@ export function exportCoachReport(
   };
 }
 
+// ---------------------------------------------------------------------------------------------
+// Coach brief (P15): what was observed, what may follow from it, and what the person could try.
+// ---------------------------------------------------------------------------------------------
+
+/** Below this many items in the period nothing is inferred or recommended. */
+export const MIN_COACH_SAMPLE = 5;
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+export interface CoachObservation {
+  readonly id: string;
+  readonly metric: "volume" | "overdue" | "on_time" | "unplanned_share" | "response_wait" | "waiting_time" | "repeated_blocker" | "logged_time";
+  /** A count or measurement, stated without judgement. */
+  readonly statement: string;
+  readonly value: number;
+  /** How many items this number rests on. */
+  readonly sampleSize: number;
+  readonly sampleTaskIds: readonly string[];
+}
+export interface CoachInference {
+  readonly id: string;
+  readonly kind: "inference";
+  /** A possible reading of the observations. It may be wrong and is worded that way. */
+  readonly statement: string;
+  readonly basedOn: readonly string[];
+  readonly confidence: "low" | "medium";
+}
+export interface CoachRecommendation {
+  readonly id: string;
+  readonly kind: "scheduling" | "priority" | "follow_up" | "focus";
+  readonly statement: string;
+  readonly basedOn: readonly string[];
+  /** Advice only. Nothing is rescheduled, saved or changed unless the person does it. */
+  readonly requiresConfirmation: true;
+}
+export interface CoachBrief {
+  readonly period: { readonly days: number; readonly sampleSize: number };
+  readonly minSample: number;
+  readonly sufficient: boolean;
+  readonly observations: readonly CoachObservation[];
+  readonly inferences: readonly CoachInference[];
+  readonly recommendations: readonly CoachRecommendation[];
+  readonly notes: readonly string[];
+  readonly guarantees: { readonly ranksPeople: false; readonly sharedWithManager: false; readonly changesMemory: false;
+    readonly changesPermissions: false; readonly changesSchedule: false };
+}
+
+/** The part of one person's period summary the brief reads. Structurally matches PeriodSummaryMetrics. */
+export interface CoachBriefMetrics {
+  readonly createdCount: number;
+  readonly completedCount: number;
+  readonly overdueCount: number;
+  readonly unplannedCount: number;
+  readonly currentDueOnTimeRate: number | null;
+  readonly medianResponseMinutes: number | null;
+  readonly responseSampleCount: number;
+  readonly waitingMinutesUnion: number;
+  readonly openUnansweredCount: number;
+  readonly heatmapBuckets: Readonly<Record<string, number>>;
+  readonly recurringBottlenecks: readonly { readonly dependencyKey: string; readonly count: number; readonly sampleTaskIds: readonly string[] }[];
+  readonly sampleTaskIds: readonly string[];
+}
+
+/**
+ * Builds the brief from one person's own metrics. It never compares people, and it produces no
+ * inference or recommendation from fewer than MIN_COACH_SAMPLE items.
+ */
+export function buildCoachBrief(metrics: { readonly currentPeriod: CoachBriefMetrics }, options: { readonly periodDays: number }): CoachBrief {
+  const cur = metrics.currentPeriod;
+  const n = cur.createdCount;
+  const plural = (count: number, word: string, many = word + "s") => `${count} ${count === 1 ? word : many}`;
+  const observations: CoachObservation[] = [];
+  const observe = (metric: CoachObservation["metric"], statement: string, value: number, sampleSize: number,
+    sampleTaskIds: readonly string[] = []) => {
+    const id = `obs-${metric}`;
+    observations.push({ id, metric, statement, value, sampleSize, sampleTaskIds: [...sampleTaskIds] });
+    return id;
+  };
+
+  observe("volume", `${plural(n, "item")} were created in the last ${options.periodDays} days and ${cur.completedCount} were completed.`, n, n, cur.sampleTaskIds);
+  const overdue = n ? observe("overdue", `${cur.overdueCount} of ${plural(n, "item")} are open past their current due date.`, cur.overdueCount, n) : null;
+  if (cur.currentDueOnTimeRate !== null)
+    observe("on_time", `${Math.round(cur.currentDueOnTimeRate * 100)}% of completed items with a due date met it.`, Math.round(cur.currentDueOnTimeRate * 100), cur.completedCount);
+  const unplannedShare = n ? Math.round(cur.unplannedCount / n * 100) : 0;
+  const unplanned = n ? observe("unplanned_share", `${cur.unplannedCount} of ${plural(n, "item")} were not planned (${unplannedShare}%).`, unplannedShare, n) : null;
+  const response = cur.medianResponseMinutes !== null
+    ? observe("response_wait", `The median wait for a first reply was ${cur.medianResponseMinutes} minutes across ${plural(cur.responseSampleCount, "request")}.`,
+      cur.medianResponseMinutes, cur.responseSampleCount) : null;
+  if (cur.waitingMinutesUnion > 0)
+    observe("waiting_time", `At least one request was waiting for a reply during ${cur.waitingMinutesUnion} minutes. Overlapping waits are counted once.`,
+      cur.waitingMinutesUnion, cur.responseSampleCount + cur.openUnansweredCount);
+  const blocker = [...cur.recurringBottlenecks].sort((a, b) => b.count - a.count)[0];
+  const blocked = blocker ? observe("repeated_blocker", `${plural(blocker.count, "item")} share one dependency (${blocker.dependencyKey}).`,
+    blocker.count, n, blocker.sampleTaskIds) : null;
+  const buckets = Object.entries(cur.heatmapBuckets).sort((a, b) => b[1] - a[1]);
+  const top = buckets[0];
+  const entries = buckets.reduce((sum, [, count]) => sum + count, 0);
+  const [weekday, hour] = (top?.[0] ?? "0-0").split("-").map(Number);
+  const focus = top ? observe("logged_time", `Logged time most often started on ${WEEKDAYS[weekday ?? 0]} around ${String(hour ?? 0).padStart(2, "0")}:00 UTC (${plural(top[1], "entry", "entries")}).`,
+    top[1], entries) : null;
+
+  const inferences: CoachInference[] = [];
+  const recommendations: CoachRecommendation[] = [];
+  const notes: string[] = [];
+  const sufficient = n >= MIN_COACH_SAMPLE;
+  const confidence = n >= 2 * MIN_COACH_SAMPLE ? "medium" as const : "low" as const;
+  const advise = (key: string, basedOn: string, inference: string, kind: CoachRecommendation["kind"], action: string) => {
+    inferences.push({ id: `inf-${key}`, kind: "inference", statement: inference, basedOn: [basedOn], confidence });
+    recommendations.push({ id: `rec-${key}`, kind, statement: action, basedOn: [basedOn], requiresConfirmation: true });
+  };
+
+  if (!sufficient) {
+    notes.push(`There ${n === 1 ? "is" : "are"} ${plural(n, "item")} in this period. At least ${MIN_COACH_SAMPLE} are needed before anything is inferred or suggested.`);
+  } else {
+    if (overdue && (cur.overdueCount >= 3 || cur.overdueCount / n >= 0.2))
+      advise("overdue", overdue, "Due dates may be set earlier than the work can finish, or more may be planned than fits.",
+        "scheduling", "Go through the open items that are past due and move or drop the ones that will not happen this week.");
+    if (unplanned && unplannedShare >= 40)
+      advise("unplanned", unplanned, "A large part of the work may be arriving without notice.",
+        "priority", "Leave part of each week unplanned and decide which planned item gives way when something urgent arrives.");
+    if (response && cur.medianResponseMinutes !== null) {
+      if (cur.responseSampleCount < MIN_COACH_SAMPLE)
+        notes.push(`Response time is based on ${plural(cur.responseSampleCount, "request")}, which is too few to draw a conclusion.`);
+      else if (cur.medianResponseMinutes > 180)
+        advise("response", response, "Replies may be arriving later than the work needs.",
+          "follow_up", "Look at open requests at one fixed time each day and follow up on the oldest first.");
+    }
+    if (blocked && blocker && blocker.count >= 3)
+      advise("blocker", blocked, "The same dependency may keep holding work up.",
+        "follow_up", "Ask for that dependency at the start of the work instead of when it is needed.");
+    if (focus && top && top[1] >= 3)
+      advise("focus", focus, "This may be a time when you usually get to work without interruption.",
+        "focus", "Keep that time free for work that needs concentration when you plan the week.");
+  }
+
+  return {
+    period: { days: options.periodDays, sampleSize: n }, minSample: MIN_COACH_SAMPLE, sufficient,
+    observations, inferences, recommendations, notes,
+    guarantees: { ranksPeople: false, sharedWithManager: false, changesMemory: false, changesPermissions: false, changesSchedule: false }
+  };
+}
+
 export class WorkCoachEngine {
   private readonly schedulesByOwner = new Map<string, Set<string>>();
   private readonly feedbackHistory: CoachingFeedbackResult[] = [];

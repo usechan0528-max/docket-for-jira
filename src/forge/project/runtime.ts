@@ -45,7 +45,8 @@ export interface RuntimeSettings {
 export interface RuntimeRecord {
   issues: Tracked[];
   seenEvents: string[];
-  discovery: { cursor: string | null; done: boolean; passSeen: string[] };
+  /** failures counts consecutive failed listing attempts; failedAt is set until a pass completes again. */
+  discovery: { cursor: string | null; done: boolean; passSeen: string[]; failures?: number; failedAt?: string | null };
   lastCheckedAt: string | null;
   sequence: number;
   dailyCalls: Record<string, number>;
@@ -70,6 +71,11 @@ export interface Tracked {
 
 const RECENT_MS = 30 * 86_400_000;
 const MAX_AUTOMATIC_RETRIES = 2;
+/** A saved page token that fails this many checks in a row is abandoned and the pass restarts. */
+const MAX_CURSOR_FAILURES = 2;
+/** Raised by a revoked grant or a stop: the invocation ends, nothing is marked failed. */
+const STOP_ERRORS = new Set(["STOPPED", "NOT_AVAILABLE", "DISABLED"]);
+const stops = (cause: unknown) => cause instanceof Error && STOP_ERRORS.has(cause.message);
 
 /**
  * Shared project analysis runtime (P02, P14, P16, P17, P19 · docs/TEAM_AGENT.md).
@@ -93,7 +99,7 @@ export class ProjectRuntime {
   private generation = 0;
   private excludedLabels = new Set<string>();
   private policy: RequestPolicy;
-  private discovery = { cursor: null as string | null, done: false, passSeen: new Set<string>() };
+  private discovery = { cursor: null as string | null, done: false, passSeen: new Set<string>(), failures: 0, failedAt: null as string | null };
   private lastCheckedAt: string | null = null;
   private sequence = 0;
   private dailyLimit: number | undefined;
@@ -123,7 +129,8 @@ export class ProjectRuntime {
     if (record) {
       for (const issue of record.issues) runtime.issues.set(issue.issueId, { ...issue, labels: [...issue.labels] });
       for (const id of record.seenEvents) runtime.seenEvents.add(id);
-      runtime.discovery = { cursor: record.discovery.cursor, done: record.discovery.done, passSeen: new Set(record.discovery.passSeen) };
+      runtime.discovery = { cursor: record.discovery.cursor, done: record.discovery.done, passSeen: new Set(record.discovery.passSeen),
+        failures: record.discovery.failures ?? 0, failedAt: record.discovery.failedAt ?? null };
       runtime.lastCheckedAt = record.lastCheckedAt;
       runtime.sequence = record.sequence;
       for (const [day, calls] of Object.entries(record.dailyCalls)) runtime.dailyCalls.set(day, calls);
@@ -149,7 +156,8 @@ export class ProjectRuntime {
     return {
       issues: [...this.issues.values()].map(issue => ({ ...issue, labels: [...issue.labels] })),
       seenEvents: seen.slice(Math.max(0, seen.length - MAX_SEEN_EVENTS)),
-      discovery: { cursor: this.discovery.cursor, done: this.discovery.done, passSeen: [...this.discovery.passSeen] },
+      discovery: { cursor: this.discovery.cursor, done: this.discovery.done, passSeen: [...this.discovery.passSeen],
+        ...(this.discovery.failedAt !== null ? { failures: this.discovery.failures, failedAt: this.discovery.failedAt } : {}) },
       lastCheckedAt: this.lastCheckedAt,
       sequence: this.sequence,
       dailyCalls: Object.fromEntries(this.dailyCalls),
@@ -182,7 +190,7 @@ export class ProjectRuntime {
     if (this.enabled) return;
     this.enabled = true;
     this.generation++;
-    this.discovery = { cursor: null, done: false, passSeen: new Set() };
+    this.discovery = { cursor: null, done: false, passSeen: new Set(), failures: 0, failedAt: null };
     // Removals, moves and access changes may have been missed while disabled: re-verify everything.
     for (const issue of this.issues.values()) if (issue.phase !== "excluded") this.markChanged(issue);
   }
@@ -234,32 +242,49 @@ export class ProjectRuntime {
    * tracked issues that no longer appear and are no longer readable, and marks changed ones.
    * Runs while paused (removals must apply); it never calls the model.
    */
-  async reconcile(options: { maxPages?: number } = {}): Promise<void> {
-    if (!this.enabled) return;
-    if (this.discovery.done && this.discovery.cursor === null) {
-      this.discovery = { cursor: null, done: true, passSeen: new Set() };
+  async reconcile(options: { maxPages?: number } = {}): Promise<"complete" | "partial" | "failed"> {
+    if (!this.enabled) return "partial";
+    try {
+      return await this.pass(options);
+    } catch (cause) {
+      if (stops(cause)) throw cause;
+      // A missed collection is never a completed check: keep the checkpoint and say so (P19).
+      this.discovery.failures++;
+      this.discovery.failedAt = this.options.clock();
+      if (this.discovery.cursor !== null && this.discovery.failures >= MAX_CURSOR_FAILURES) {
+        // The saved page token is no longer accepted; the next check lists from the first page.
+        this.discovery.cursor = null;
+        this.discovery.passSeen = new Set();
+      }
+      return "failed";
     }
+  }
+
+  private async pass(options: { maxPages?: number }): Promise<"complete" | "partial"> {
+    if (this.discovery.done && this.discovery.cursor === null) this.discovery.passSeen = new Set();
     let pages = 0;
     do {
       const page = await this.options.jira.listIssues(this.options.projectId, this.discovery.cursor);
       for (const summary of page.issues) this.observe(summary);
       this.discovery.cursor = page.next;
+      this.discovery.failures = 0;
       pages++;
       if (page.next === null) break;
     } while (pages < (options.maxPages ?? Number.POSITIVE_INFINITY));
+    if (this.discovery.cursor !== null) return "partial";
 
-    if (this.discovery.cursor === null) {
-      for (const issueId of [...this.issues.keys()]) {
-        if (this.discovery.passSeen.has(issueId)) continue;
-        const fetched = await this.options.jira.getIssue(issueId);
-        if (fetched.kind !== "facts" || fetched.facts.projectId !== this.options.projectId) await this.remove(issueId);
-      }
-      this.discovery.done = true;
-      this.discovery.passSeen = new Set();
-      this.lastCheckedAt = this.options.clock();
+    for (const issueId of [...this.issues.keys()]) {
+      if (this.discovery.passSeen.has(issueId)) continue;
+      const fetched = await this.options.jira.getIssue(issueId);
+      if (fetched.kind !== "facts" || fetched.facts.projectId !== this.options.projectId) await this.remove(issueId);
     }
+    this.discovery.done = true;
+    this.discovery.passSeen = new Set();
+    this.discovery.failures = 0;
+    this.discovery.failedAt = null;
+    this.lastCheckedAt = this.options.clock();
+    return "complete";
   }
-
   /** Returns "duplicate" for a redelivered event and "ignored" for a disabled project. */
   handleEvent(event: RuntimeEvent): "accepted" | "duplicate" | "ignored" {
     if (!this.enabled) return "ignored";
@@ -329,7 +354,19 @@ export class ProjectRuntime {
 
   private async analyze(issueId: string): Promise<AnalyzeOutcome> {
     const generation = this.generation;
-    const fetched = await this.options.jira.getIssue(issueId);
+    let fetched: Awaited<ReturnType<ProjectJiraPort["getIssue"]>>;
+    try {
+      fetched = await this.options.jira.getIssue(issueId);
+    } catch (cause) {
+      if (stops(cause)) throw cause;
+      // One unreadable issue fails alone; the rest of the queue keeps running.
+      const failing = this.issues.get(issueId);
+      if (failing && failing.phase !== "excluded") {
+        failing.phase = "failed";
+        failing.failures++;
+      }
+      return "failed";
+    }
     if (fetched.kind !== "facts" || fetched.facts.projectId !== this.options.projectId) {
       await this.remove(issueId);
       return "removed";
@@ -522,6 +559,7 @@ export class ProjectRuntime {
     if (!this.enabled) reasons.push("disabled");
     if (this.paused) reasons.push("paused");
     if (counts.held > 0 && !this.budgetAvailable()) reasons.push("limit_reached");
+    if (this.discovery.failedAt !== null) reasons.push("check_failed");
     if (!this.discovery.done) reasons.push("initializing");
     if (this.mode === "manual") reasons.push("manual");
     if (reasons.length === 0) reasons.push("active");
@@ -532,7 +570,8 @@ export class ProjectRuntime {
       discovering: !this.discovery.done,
       counts,
       targetTotal,
-      complete: this.enabled && this.discovery.done && targetTotal === counts.current,
+      complete: this.enabled && this.discovery.done && this.discovery.failedAt === null && targetTotal === counts.current,
+      checkFailedAt: this.discovery.failedAt,
       lastCheckedAt: this.lastCheckedAt
     };
   }
@@ -582,7 +621,16 @@ export class ProjectRuntime {
   }
 
   private async verifyAccess(issueId: string): Promise<void> {
-    const fetched = await this.options.jira.getIssue(issueId);
+    let fetched: Awaited<ReturnType<ProjectJiraPort["getIssue"]>>;
+    try {
+      fetched = await this.options.jira.getIssue(issueId);
+    } catch (cause) {
+      if (stops(cause)) throw cause;
+      // Could not verify: keep it out of current results until the next successful read.
+      const unverified = this.issues.get(issueId);
+      if (unverified && unverified.phase !== "excluded") this.markChanged(unverified);
+      return;
+    }
     if (fetched.kind !== "facts" || fetched.facts.projectId !== this.options.projectId) {
       await this.remove(issueId);
       return;

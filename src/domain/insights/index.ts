@@ -47,6 +47,11 @@ export interface PeriodSummaryMetrics {
   readonly currentDueOnTimeRate: number | null;
   readonly medianResponseMinutes: number | null;
   readonly medianFulfillmentMinutes: number | null;
+  /** How many requests each median rests on. A median over a handful of requests is not a trend. */
+  readonly responseSampleCount: number;
+  readonly fulfillmentSampleCount: number;
+  /** Minutes during which at least one request was waiting for its first reply. Overlapping waits count once. */
+  readonly waitingMinutesUnion: number;
   readonly openUnansweredCount: number;
   readonly openUnfulfilledCount: number;
   readonly loggedMinutesUnion: number;
@@ -155,6 +160,7 @@ function summarizePeriod(
   let openUnansweredCount = 0;
   let openUnfulfilledCount = 0;
 
+  const waits: LoggedTimeInterval[] = [];
   const allIntervals: LoggedTimeInterval[] = [];
   const heatmapBuckets: Record<string, number> = {};
   const depMap = new Map<string, string[]>();
@@ -188,6 +194,8 @@ function summarizePeriod(
     }
 
     if (item.requestedAtMs !== undefined && item.requestedAtMs !== null) {
+      // An unanswered request is still waiting at the end of the period.
+      waits.push({ startMs: item.requestedAtMs, endMs: Math.min(item.firstResponseAtMs ?? period.endMs, period.endMs) });
       if (item.firstResponseAtMs !== undefined && item.firstResponseAtMs !== null) {
         responseMins.push(Math.max(0, Math.round((item.firstResponseAtMs - item.requestedAtMs) / 60_000)));
       } else {
@@ -234,6 +242,9 @@ function summarizePeriod(
     currentDueOnTimeRate: currentDueDenom > 0 ? currentDueOnTime / currentDueDenom : null,
     medianResponseMinutes: median(responseMins),
     medianFulfillmentMinutes: median(fulfillmentMins),
+    responseSampleCount: responseMins.length,
+    fulfillmentSampleCount: fulfillmentMins.length,
+    waitingMinutesUnion: computeUnionIntervalMinutes(waits),
     openUnansweredCount,
     openUnfulfilledCount,
     loggedMinutesUnion: computeUnionIntervalMinutes(allIntervals),

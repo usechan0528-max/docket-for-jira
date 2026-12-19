@@ -73,3 +73,16 @@ test("scheduling requires a delivery date and preserves literal slash text", () 
   expect(composeMessage(channel,{text:"/task Review",scheduledAt:"2099-01-01"})).toMatchObject({text:"/task Review"});
   expect(composeMessage(channel,{text:"/schedule Later",scheduledAt:"2099-01-01"})).toBeTruthy();
 });
+
+test("all thirteen commands validate their inputs before submission",()=>{
+  const channel={...room,commands:MESSENGER_COMMANDS};
+  expect(MESSENGER_COMMANDS).toHaveLength(13);
+  for(const command of MESSENGER_COMMANDS){
+    const reply=["/status","/stop"].includes(command);
+    const local=["/summary","/help","/approval","/remember","/skill"].includes(command);
+    const valid=reply?{text:command,parentId:"1"}:local?{text:command}:
+      {text:command+" Review",...(command==="/schedule"?{scheduledAt:"2099-01-01"}:{})};
+    expect(composeMessage(channel,valid),command).toBeTruthy();
+    expect(composeMessage(channel,{text:local?command+" discarded":command}),command).toBeNull();
+  }
+});

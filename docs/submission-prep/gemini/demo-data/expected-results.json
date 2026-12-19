@@ -1,0 +1,198 @@
+{
+  "schemaVersion": "1.0.0",
+  "syntheticOnly": true,
+  "baselineSnapshot": {
+    "issueResults": [
+      {
+        "issueKey": "REL-101",
+        "jiraStatus": "Done",
+        "fulfilledCount": 2,
+        "totalRequests": 3,
+        "requests": [
+          {
+            "requestId": "REQ-101-SEC",
+            "title": "Security review results",
+            "requesterId": "usr-mina",
+            "responderId": "usr-alex",
+            "status": "fulfilled",
+            "evidenceCommentId": "CMT-101-2"
+          },
+          {
+            "requestId": "REQ-101-QA",
+            "title": "QA verification",
+            "requesterId": "usr-mina",
+            "responderId": "usr-jin",
+            "status": "fulfilled",
+            "evidenceCommentId": "CMT-101-3"
+          },
+          {
+            "requestId": "REQ-101-APP",
+            "title": "Final release approval",
+            "requesterId": "usr-mina",
+            "responderId": "usr-priya",
+            "status": "waiting",
+            "replyState": "acknowledged_not_approved",
+            "evidenceCommentId": "CMT-101-4"
+          }
+        ],
+        "excludedCommentIds": ["CMT-101-5"]
+      },
+      {
+        "issueKey": "REL-102",
+        "jiraStatus": "In Progress",
+        "fulfilledCount": 1,
+        "totalRequests": 1,
+        "requests": [
+          {
+            "requestId": "REQ-102-PERF",
+            "title": "API latency verification",
+            "requesterId": "usr-mina",
+            "responderId": "usr-jin",
+            "status": "fulfilled",
+            "evidenceCommentId": "CMT-102-2"
+          }
+        ]
+      },
+      {
+        "issueKey": "REL-103",
+        "jiraStatus": "In Progress",
+        "fulfilledCount": 0,
+        "totalRequests": 1,
+        "requests": [
+          {
+            "requestId": "REQ-103-DB",
+            "title": "Migration plan approval",
+            "requesterId": "usr-mina",
+            "responderId": "usr-alex",
+            "status": "needs_review",
+            "replyState": "conditional_approval",
+            "evidenceCommentId": "CMT-103-2"
+          }
+        ]
+      },
+      {
+        "issueKey": "REL-104",
+        "jiraStatus": "Done",
+        "fulfilledCount": 0,
+        "totalRequests": 1,
+        "requests": [
+          {
+            "requestId": "REQ-104-LOAD",
+            "title": "Peak load test report link",
+            "requesterId": "usr-mina",
+            "responderId": "usr-sam",
+            "status": "waiting",
+            "replyState": "missing_required_evidence",
+            "evidenceCommentId": "CMT-104-2"
+          }
+        ]
+      },
+      {
+        "issueKey": "REL-105",
+        "jiraStatus": "In Progress",
+        "fulfilledCount": 0,
+        "totalRequests": 1,
+        "requests": [
+          {
+            "requestId": "REQ-105-DEP",
+            "title": "Partner webhook schema freeze",
+            "requesterId": "usr-mina",
+            "responderId": "usr-mina",
+            "status": "blocked",
+            "blockedByIssueKey": "REL-106"
+          }
+        ]
+      },
+      {
+        "issueKey": "REL-106",
+        "jiraStatus": "In Progress",
+        "fulfilledCount": 0,
+        "totalRequests": 1,
+        "requests": [
+          {
+            "requestId": "REQ-106-SPEC",
+            "title": "Signed webhook contract specification",
+            "requesterId": "usr-mina",
+            "responderId": "usr-sam",
+            "status": "waiting",
+            "overdue": true,
+            "evidenceCommentId": "CMT-106-1"
+          }
+        ]
+      },
+      {
+        "issueKey": "REL-107",
+        "jiraStatus": "Done",
+        "fulfilledCount": 0,
+        "totalRequests": 1,
+        "requests": [
+          {
+            "requestId": "REQ-107-QA",
+            "title": "Hotfix backport QA sign-off",
+            "requesterId": "usr-mina",
+            "responderId": "usr-jin",
+            "status": "needs_review",
+            "replyState": "approval_withdrawn",
+            "evidenceCommentId": "CMT-107-2"
+          }
+        ]
+      },
+      {
+        "issueKey": "REL-108",
+        "jiraStatus": "In Progress",
+        "visibleToUserIds": ["usr-mina"],
+        "hiddenFromUserIds": ["usr-jin", "usr-alex", "usr-priya", "usr-sam"],
+        "fulfilledCount": 0,
+        "totalRequests": 0,
+        "requests": []
+      },
+      {
+        "issueKey": "REL-109",
+        "jiraStatus": "In Progress",
+        "fulfilledCount": 1,
+        "totalRequests": 1,
+        "dedupEventsProcessed": 1,
+        "requests": [
+          {
+            "requestId": "REQ-109-OBS",
+            "title": "Alert routing verification",
+            "requesterId": "usr-mina",
+            "responderId": "usr-jin",
+            "status": "fulfilled",
+            "evidenceCommentId": "CMT-109-1"
+          }
+        ]
+      },
+      {
+        "issueKey": "REL-110",
+        "jiraStatus": "To Do",
+        "fulfilledCount": 0,
+        "totalRequests": 0,
+        "statusLabel": "No explicit requests",
+        "requests": []
+      }
+    ]
+  },
+  "transitions": {
+    "transitionA_explicitApproval": {
+      "issueKey": "REL-101",
+      "requestId": "REQ-101-APP",
+      "triggerCommentId": "CMT-101-6",
+      "expectedStatus": "fulfilled",
+      "expectedFulfilledCount": 3,
+      "expectedTotalRequests": 3,
+      "removedFromWaitingOn": true,
+      "agentActivityLogged": true
+    },
+    "transitionB_approvalWithdrawal": {
+      "issueKey": "REL-101",
+      "requestId": "REQ-101-APP",
+      "triggerCommentId": "CMT-101-7",
+      "expectedStatus": "needs_review",
+      "expectedFulfilledCount": 2,
+      "expectedTotalRequests": 3,
+      "priorApprovalMarkedSuperseded": true,
+      "agentActivityLogged": true
+    }
+  }
+}

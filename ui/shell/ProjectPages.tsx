@@ -9,20 +9,25 @@ const request=z.object({id:z.string(),kind:z.string(),deliverable:z.string(),res
   issueKey:z.string().optional(),due:z.object({date:z.string(),kind:z.literal("explicit")}).nullish(),
   bucket:z.enum(["overdue","today","future","none"]).optional(),assumedUtc:z.boolean().optional(),
   state:z.string(),reasons:z.array(z.string()).optional(),replyLinked:z.boolean(),
-  evidence:z.array(z.object({quote:z.string(),authorId:z.string().optional(),createdAt:z.string().optional()})).optional()});
+  evidence:z.array(z.object({quote:z.string(),authorId:z.string().optional(),createdAt:z.string().optional(),
+    relation:z.string().optional()})).optional()});
 const check=z.object({trial:z.boolean().optional(),label:z.string().optional(),phase:z.string().nullable().optional(),
   jiraStatus:z.object({name:z.string()}).optional(),sections:z.record(z.string(),z.array(request)).nullable().optional()});
 const counts=z.object({pending:z.number(),current:z.number(),stale:z.number(),held:z.number(),failed:z.number(),excluded:z.number()});
 const status=z.object({state:z.string(),reasons:z.array(z.string()),discovering:z.boolean().optional(),counts:counts.optional(),
-  targetTotal:z.number().optional(),complete:z.boolean().optional(),lastCheckedAt:z.string().nullable().optional()});
+  targetTotal:z.number().optional(),complete:z.boolean().optional(),lastCheckedAt:z.string().nullable().optional(),
+  checkFailedAt:z.string().nullable().optional()});
 const settings=z.object({roles:z.array(z.string()).optional(),enabled:z.boolean(),paused:z.boolean(),version:z.number(),mode:z.string(),canEdit:z.boolean(),
   policyVersion:z.number().int().positive().optional(),excludedLabels:z.array(z.string()).optional(),
-  dailyLimit:z.number().nullable().optional(),generation:z.number().optional(),status:status.optional(),
+  dailyLimit:z.number().nullable().optional(),reviewers:z.array(z.string()).nullable().optional(),generation:z.number().optional(),status:status.optional(),
   testControls:z.boolean().optional()});
 const inventory=z.object({items:z.array(z.object({issueId:z.string(),issueKey:z.string(),phase:z.string(),statusCategory:z.string()})),
   total:z.number(),next:z.string().nullable(),discovering:z.boolean(),parked:z.number()});
-const activity=z.object({items:z.array(z.object({change:z.string(),requestId:z.string(),at:z.string(),
-  from:z.string(),to:z.string(),policyVersion:z.string(),resultVersion:z.number().int().positive().optional()}))});
+const activityRow=z.object({id:z.string().optional(),issueId:z.string().optional(),change:z.string(),requestId:z.string(),at:z.string(),
+  from:z.string(),to:z.string(),policyVersion:z.string(),resultVersion:z.number().int().positive().optional(),
+  actor:z.string().optional(),reason:z.string().optional()});
+const activity=z.object({items:z.array(activityRow),nextCursor:z.string().nullable().optional(),
+  emptyState:z.string().nullable().optional(),canClearFilters:z.boolean().optional()});
 const waiting=z.array(z.object({accountId:z.string().optional(),requests:z.array(request)}));
 const messages:Record<string,string>={STOPPED:"Execution is stopped.",BUDGET_HELD:"Waiting for a model budget or authorization.",
   DISABLED:"Project analysis is off.",VERSION_CONFLICT:"Settings changed. Refresh before trying again."};
@@ -36,7 +41,11 @@ export async function hostCall(route:string,payload:Record<string,unknown>) {
   return result.data;
 }
 
-function useProject<T>(schema:z.ZodType<T>,action:string,layout:ProjectLayout,key?:string,tab?:string,zone="local") {
+/** Open views re-check access on focus and on this interval, so revoked content does not linger. */
+export const REVALIDATE_MS=60_000;
+const UNAVAILABLE="No current result is available. Check configuration and access.";
+
+function useProject<T>(schema:z.ZodType<T>,action:string,layout:ProjectLayout,key?:string,tab?:string,zone="local",extra?:Record<string,unknown>) {
   const [data,setData]=useState<T>();
   const [error,setError]=useState("");
   const [phase,setPhase]=useState<"loading" | "analysis" | "idle">("loading");
@@ -44,6 +53,11 @@ function useProject<T>(schema:z.ZodType<T>,action:string,layout:ProjectLayout,ke
   const analyzing = phase === "analysis";
   const [notice,setNotice]=useState("");
   const ticket=useRef(0);
+  const idle=useRef(false);
+  idle.current=phase==="idle";
+  const query=useCallback(()=>({action,...(key?{issueKey:key}:{}),...(extra ?? {}),
+    ...(tab?{tab}:{}),...((tab||action==="needsReview") && zone!=="utc"?{timeZone:zone==="local"?Intl.DateTimeFormat().resolvedOptions().timeZone:zone}:{})}),
+    [action,key,tab,zone,extra]);
   const run=useCallback(async (mutation?:Record<string,unknown>)=>{
     const current=++ticket.current;
     setData(undefined);setError("");setNotice("");
@@ -54,25 +68,42 @@ function useProject<T>(schema:z.ZodType<T>,action:string,layout:ProjectLayout,ke
         if(current!==ticket.current) return;
         setPhase("loading");
       }
-      const result=schema.parse(await hostCall("project.call",{action,...(key?{issueKey:key}:{}),
-        ...(tab?{tab}:{}),...((tab||action==="needsReview") && zone!=="utc"?{timeZone:zone==="local"?Intl.DateTimeFormat().resolvedOptions().timeZone:zone}:{})}));
+      const result=schema.parse(await hostCall("project.call",query()));
       if(ticket.current===current) {
         setData(result);
         if(mutation?.action==="background.set") setNotice(mutation.enabled?"Background access granted.":"Background access withdrawn.");
       }
     } catch(e) {
       if(current===ticket.current) setError(e instanceof Error && Object.hasOwn(messages,e.message)?
-        messages[e.message]!:"No current result is available. Check configuration and access.");
+        messages[e.message]!:UNAVAILABLE);
     } finally {if(current===ticket.current) setPhase("idle");}
-  },[schema,action,key,tab,zone]);
+  },[schema,query]);
   useEffect(()=>{void run();return ()=>{ticket.current++;};},[run]);
+  // Quiet re-check: replace the content on success, remove it as soon as the host refuses.
+  const revalidate=useCallback(async ()=>{
+    if(!idle.current) return;
+    const current=ticket.current;
+    try {
+      const result=schema.parse(await hostCall("project.call",query()));
+      if(current===ticket.current && idle.current) setData(result);
+    } catch {
+      if(current===ticket.current && idle.current) {setData(undefined);setNotice("");setError(UNAVAILABLE);}
+    }
+  },[schema,query]);
+  useEffect(()=>{
+    const check=()=>{if(document.visibilityState==="visible") void revalidate();};
+    const timer=setInterval(check,REVALIDATE_MS);
+    document.addEventListener("visibilitychange",check);
+    window.addEventListener("focus",check);
+    return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",check);window.removeEventListener("focus",check);};
+  },[revalidate]);
   return {data,busy,run,analyzing,feedback:<>{busy && (analyzing
     ? <p role="status">Requesting issue analysis…</p>
     : <LoadingSkeleton layout={layout}>{key?"Checking issue access…":"Checking access…"}</LoadingSkeleton>)}
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}</>};
 }
 
-export function Requests({rows,mine=false}:{rows:z.infer<typeof request>[];mine?:boolean}) {
+export function Requests({rows,mine=false,onOpen}:{rows:z.infer<typeof request>[];mine?:boolean;onOpen?:(requestId:string)=>void}) {
   return <ul className="docket-list">{rows.map(r=><li key={r.id}>
     <strong>{r.issueKey && r.issueKey+" · "}{r.deliverable}</strong>
     {r.due && <p>{r.bucket==="overdue"?"Overdue · ":r.bucket==="today"?"Due today · ":"Due "}
@@ -93,6 +124,7 @@ export function Requests({rows,mine=false}:{rows:z.infer<typeof request>[];mine?
       </blockquote>)}
     </details>}
     {mine && r.state==="waiting" && r.responderIds.length===1 && <FollowUp requestId={r.id} call={hostCall}/>}
+    {onOpen && <button type="button" aria-label={"Details for "+r.deliverable} onClick={()=>onOpen(r.id)}>Details</button>}
   </li>)}</ul>;
 }
 
@@ -185,7 +217,8 @@ function SolVerification({roles}:{roles:string[]}){
 }
 
 const REASONS:Record<string,string>={disabled:"Analysis is off",paused:"Paused · no new analysis or results",
-  limit_reached:"Daily limit reached · held issues wait until the next UTC day",initializing:"Discovering issues · not complete yet",
+  limit_reached:"Daily limit reached · held issues wait until the next UTC day",
+  check_failed:"Last full check could not list the project · results are unverified until it succeeds",initializing:"Discovering issues · not complete yet",
   manual:"Manual mode · changed issues wait for Analyze now",active:"Automatic analysis is running"};
 const PHASES:[keyof z.infer<typeof counts>,string][]=[["current","Up to date"],["pending","Queued"],
   ["stale","Waiting for Analyze now"],["held","On hold · budget or authorization"],["failed","Failed"],["excluded","Excluded by label"]];
@@ -211,19 +244,24 @@ export function AnalysisStatus({value}:{value:z.infer<typeof status>}) {
 function AnalysisScope({data,run}:{data:z.infer<typeof settings>;run:(mutation:Record<string,unknown>)=>Promise<void>}) {
   const [labels,setLabels]=useState((data.excludedLabels ?? []).join(", "));
   const [limit,setLimit]=useState(data.dailyLimit==null?"":String(data.dailyLimit));
+  const [reviewers,setReviewers]=useState((data.reviewers ?? []).join(", "));
   const parsedLimit=limit.trim()===""?null:Number(limit);
   const validLimit=parsedLimit===null || (Number.isInteger(parsedLimit) && parsedLimit>=0 && parsedLimit<=100000);
   return <form className="docket-fields" onSubmit={e=>{
     e.preventDefault();
     if(!validLimit) return;
     void run({action:"settings.update",expectedVersion:data.version,dailyLimit:parsedLimit,
-      excludedLabels:[...new Set(labels.split(",").map(l=>l.trim()).filter(Boolean))]});
+      excludedLabels:[...new Set(labels.split(",").map(l=>l.trim()).filter(Boolean))],
+      reviewers:[...new Set(reviewers.split(",").map(l=>l.trim()).filter(Boolean))]});
   }}>
     <label>Excluded labels (comma separated)
       <input value={labels} maxLength={2000} onChange={e=>setLabels(e.target.value)} style={{display:"block"}}/></label>
     <label>Daily analysis limit (blank for none)
       <input value={limit} inputMode="numeric" aria-invalid={!validLimit} onChange={e=>setLimit(e.target.value)} style={{display:"block"}}/></label>
-    <button type="submit" disabled={!validLimit}>Save scope and limit</button>
+    <label>Reviewers (Jira account IDs, comma separated)
+      <input value={reviewers} maxLength={4000} aria-describedby="docket-reviewers-hint" onChange={e=>setReviewers(e.target.value)} style={{display:"block"}}/></label>
+    <p id="docket-reviewers-hint">Reviewers can exclude or restore a request for the whole team. They still need access to the issue and cannot approve for anyone.</p>
+    <button type="submit" disabled={!validLimit}>Save scope, limit and reviewers</button>
   </form>;
 }
 
@@ -344,31 +382,243 @@ function DeadlineZone({zone,change}:{zone:string;change:(next:string)=>void}){
   </select></label>;
 }
 
+const words=(value:string)=>value.replaceAll("_"," ");
+
+const detail=z.object({request,jiraStatus:z.object({name:z.string(),category:z.string()}),
+  reply:z.object({linked:z.boolean(),acknowledgedOnly:z.boolean()}),
+  fulfilment:z.object({state:z.string(),fulfilledBy:z.string().nullable()}),
+  viewer:z.object({hidden:z.boolean(),canHide:z.boolean(),canCorrect:z.boolean(),canFollowUp:z.boolean()}),
+  decisionVersion:z.number().int().nonnegative(),
+  decisions:z.array(z.object({version:z.number(),action:z.string(),reason:z.string(),reviewerId:z.string(),at:z.string()})),
+  activity:z.array(activityRow),policyVersion:z.string(),resultVersion:z.number().nullable(),basedOn:z.string()});
+/** Data of a successful `waitingOn.detail` call (src/forge/project/surfaces.ts WaitingDetail). */
+export type WaitingDetailData=z.infer<typeof detail>;
+export type WaitingDetailAction="hide"|"unhide"|"report"|"exclude"|"restore"|"set_waiting";
+type HostCall=(route:string,payload:Record<string,unknown>)=>Promise<unknown>;
+
+/** What each action changes and for whom; shown before it runs (docs/UI_GUIDE.md). */
+export const DETAIL_ACTIONS:Record<WaitingDetailAction,{label:string;scope:string;reason:boolean}>={
+  hide:{label:"Hide for me",scope:"Only your own Waiting On tabs change. The team result, other people and Jira stay the same.",reason:false},
+  unhide:{label:"Show again",scope:"Only your own Waiting On tabs change.",reason:false},
+  report:{label:"Report a wrong result",scope:"Sends a report to the project reviewers. The result does not change until a reviewer decides.",reason:true},
+  exclude:{label:"Exclude from tracking",scope:"Changes the team result for everyone who can read this issue. Recorded in Agent Activity. Jira is not changed.",reason:true},
+  restore:{label:"Restore tracking",scope:"Removes the reviewer decision for everyone who can read this issue. Recorded in Agent Activity.",reason:true},
+  set_waiting:{label:"Set back to waiting",scope:"Changes the team result to waiting for everyone who can read this issue. It does not approve anything.",reason:true}
+};
+
+function actionsFor(value:WaitingDetailData):WaitingDetailAction[] {
+  const decided=value.decisions.at(-1)?.action;
+  return [
+    ...(value.viewer.canHide?[value.viewer.hidden?"unhide" as const:"hide" as const]:[]),
+    "report" as const,
+    ...(value.viewer.canCorrect?[decided && decided!=="restore"?"restore" as const:"exclude" as const,
+      ...(value.request.state==="waiting"?[]:["set_waiting" as const])]:[])
+  ];
+}
+
+/** Presentation of one request. Reply, fulfilment and Jira status are three separate rows. */
+export function WaitingDetailView({value,onAction,followUp}:{value:WaitingDetailData;
+  onAction?:(action:WaitingDetailAction)=>void;followUp?:React.ReactNode}) {
+  const r=value.request;
+  return <>
+    <h3>{r.issueKey && r.issueKey+" · "}{r.deliverable}</h3>
+    <p className="docket-scope">{value.basedOn}</p>
+    <dl className="check-summary">
+      <div><dt>Jira status</dt><dd>{value.jiraStatus.name}</dd></div>
+      <div><dt>Reply</dt><dd>{!value.reply.linked?"No linked reply":value.reply.acknowledgedOnly?
+        "Reply linked · not a fulfilment":"Reply linked"}</dd></div>
+      <div><dt>Docket assessment</dt><dd>{words(value.fulfilment.state)}
+        {value.fulfilment.fulfilledBy && " · by "+value.fulfilment.fulfilledBy}</dd></div>
+    </dl>
+    {value.jiraStatus.category==="done" && value.fulfilment.state!=="fulfilled" && value.fulfilment.state!=="excluded" &&
+      <p role="note">Jira shows this issue as done, but this request is not fulfilled.</p>}
+    {r.kind==="approval" && r.reasons?.includes("approval_withdrawn") &&
+      <p role="note">The approval was withdrawn. The earlier approval no longer counts.</p>}
+    <p>{r.kind} · Responders · {r.responderIds.join(", ") || "Unconfirmed"}
+      {r.due && <> · Due <time dateTime={r.due.date}>{r.due.date}</time>{r.assumedUtc && " (UTC)"}</>}</p>
+    {!!r.reasons?.length && <p>Reason · {r.reasons.map(words).join(", ")}</p>}
+    {value.viewer.hidden && <p role="status">Hidden from your personal tabs.</p>}
+    <h4>Evidence</h4>
+    {r.evidence?.length?r.evidence.map((e,i)=><blockquote key={i}>{e.quote}
+      <footer>{e.relation && words(e.relation)+" · "}{e.authorId} {e.createdAt && <time dateTime={e.createdAt}>{e.createdAt}</time>}</footer>
+    </blockquote>):<p>No shared evidence.</p>}
+    {followUp}
+    <h4>History</h4>
+    {value.activity.length===0 && value.decisions.length===0 && <p>No recorded changes.</p>}
+    <ul className="docket-list">
+      {value.decisions.map(d=><li key={"d"+d.version}><strong>Reviewer · {words(d.action)}</strong>
+        <p>{d.reason}</p><p>{d.reviewerId} · <time dateTime={d.at}>{d.at}</time></p></li>)}
+      {value.activity.map((row,i)=><li key={row.id ?? i}><strong>{words(row.change)}</strong>
+        <p>{words(row.from)} → {words(row.to)}</p>
+        <p><time dateTime={row.at}>{row.at}</time> · Rule {row.policyVersion}{row.resultVersion!==undefined && ` · Result v${row.resultVersion}`}</p></li>)}
+    </ul>
+    {onAction && <div className="docket-tools">{actionsFor(value).map(action=>
+      <button key={action} type="button" onClick={()=>onAction(action)}>{DETAIL_ACTIONS[action].label}</button>)}</div>}
+  </>;
+}
+
+/**
+ * Waiting On detail for one request id (the `/waiting/{requestId}` overview route).
+ * The server finds the request only among issues the caller can read now; any refusal clears
+ * the view and shows no request content. Every change names its scope and asks before it runs.
+ */
+export function WaitingOnDetail({requestId,call=hostCall,onClose,overviewProject}:{requestId:string;overviewProject?:string;call?:HostCall;onClose?:()=>void}) {
+  const [value,setValue]=useState<WaitingDetailData>();
+  const [busy,setBusy]=useState(true);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const [pending,setPending]=useState<WaitingDetailAction>();
+  const [reason,setReason]=useState("");
+  const ticket=useRef(0);
+  const load=useCallback(async (quiet=false)=>{
+    const current=++ticket.current;
+    if(!quiet) {setBusy(true);setValue(undefined);setError("");}
+    try {
+      const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const next=detail.parse(await call(overviewProject?"workspace.call":"project.call",{
+        action:"waitingOn.detail",requestId,...(overviewProject?{detailProjectId:overviewProject}:{}),...(zone?{timeZone:zone}:{})
+      }));
+      if(next.request.id!==requestId) throw Error("NOT_AVAILABLE");
+      if(current===ticket.current) setValue(next);
+    } catch {
+      if(current===ticket.current) {setValue(undefined);setPending(undefined);setNotice("");
+        setError("This request is unavailable. It may have changed, or you may no longer have access.");}
+    } finally {if(current===ticket.current) setBusy(false);}
+  },[call,requestId,overviewProject]);
+  useEffect(()=>{void load();return ()=>{ticket.current++;};},[load]);
+  useEffect(()=>{
+    const check=()=>{if(document.visibilityState==="visible") void load(true);};
+    const timer=setInterval(check,REVALIDATE_MS);
+    document.addEventListener("visibilitychange",check);
+    window.addEventListener("focus",check);
+    return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",check);window.removeEventListener("focus",check);};
+  },[load]);
+  async function confirm() {
+    if(!value || !pending || busy) return;
+    const action=pending;
+    const text=reason.trim();
+    if(DETAIL_ACTIONS[action].reason && !text) return;
+    setBusy(true);setNotice("");
+    try {
+      await call("project.call",action==="hide"||action==="unhide"?{action,requestId}:
+        action==="report"?{action:"report",requestId,reason:text}:
+        {action:"correct",requestId,decision:action,reason:text,expectedVersion:value.decisionVersion});
+      setPending(undefined);setReason("");
+      setNotice(action==="report"?"Report sent. The result is unchanged.":"Saved.");
+    } catch(e) {
+      setNotice(e instanceof Error && e.message==="VERSION_CONFLICT"?
+        "Someone else changed this request first. Review the latest result and try again.":
+        "The change was refused. Check your access and try again.");
+    }
+    await load(true);
+    setBusy(false);
+  }
+  const chosen=pending && DETAIL_ACTIONS[pending];
+  return <section aria-label="Request detail" aria-busy={busy}>
+    <div className="docket-tools">
+      {onClose && <button type="button" onClick={onClose}>Back to Waiting On</button>}
+      <button type="button" disabled={busy} onClick={()=>void load()}>Refresh detail</button>
+    </div>
+    {busy && !value && <LoadingSkeleton layout="waitingOn">Checking request access…</LoadingSkeleton>}
+    {error && <p role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+    {value && <WaitingDetailView value={value} onAction={busy || overviewProject?undefined:action=>{setPending(action);setReason("");setNotice("");}}
+      followUp={!overviewProject && value.viewer.canFollowUp?<FollowUp requestId={requestId} call={call}/>:undefined}/>}
+    {value && chosen && <form aria-label={chosen.label} className="docket-fields" onSubmit={e=>{e.preventDefault();void confirm();}}>
+      <h4>{chosen.label}</h4>
+      <p>{chosen.scope}</p>
+      {chosen.reason && <label>Reason
+        <textarea value={reason} maxLength={1000} required onChange={e=>setReason(e.target.value)} style={{display:"block",width:"100%"}}/></label>}
+      <div className="docket-tools">
+        <button className="docket-primary" type="submit" disabled={busy || (chosen.reason && !reason.trim())}>{busy && <BusySpinner />}Confirm</button>
+        <button type="button" disabled={busy} onClick={()=>setPending(undefined)}>Cancel</button>
+      </div>
+    </form>}
+  </section>;
+}
+
 export function WaitingOn() {
   const [zone,setZone]=useState("local");
   const [tab,select]=useState("others");
+  const [open,setOpen]=useState<string>();
   const {data,busy,run,feedback}=useProject(waiting,"waitingOn","waitingOn",undefined,tab,zone);
+  if(open) return <><h2>Waiting On</h2><WaitingOnDetail key={open} requestId={open} onClose={()=>{setOpen(undefined);void run();}}/></>;
   return <><h2>Waiting On</h2><div className="docket-tools">
     {["others","me","team"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>select(t)}>{t==="others"?"Waiting on others":t==="me"?"Needs my reply":"Team requests"}</button>)}
     <button disabled={busy} onClick={()=>void run()}>Refresh requests</button></div>
     <DeadlineZone zone={zone} change={setZone}/>
     {feedback}{data && <div className="docket-reveal">{data.length?data.map(group=><section key={tab+group.accountId}>
       {group.accountId && <h3>{tab==="me"?"Requested by":"Waiting on"} {group.accountId}</h3>}
-      <Requests rows={group.requests} mine={tab==="others"}/>
+      <Requests rows={group.requests} mine={tab==="others"} onOpen={setOpen}/>
     </section>):<StatusNote title="No visible requests">Check another tab or refresh after analysis.</StatusNote>}</div>}</>;
 }
-export function Activity() {
-  const {data,busy,run,feedback}=useProject(activity,"activity","activity");
-  return <><h2>Agent Activity</h2>{feedback}
-    {data && <div className="docket-reveal">{data.items.length===0 && <p>No visible activity.</p>}
-    <ul className="docket-list">{data.items.map((event,i)=><li key={i}>
-      <strong>{event.change.replaceAll("_"," ")}</strong> · {event.requestId}
-      <p>{event.from.replaceAll("_"," ")} → {event.to.replaceAll("_"," ")}</p>
+
+const compared=z.object({row:activityRow,current:z.object({state:z.string(),deliverable:z.string()}).nullable()});
+type ActivityRowData=z.infer<typeof activityRow>;
+
+/** One activity row: the change as recorded then, and on request the state of the request now. */
+export function ActivityRows({rows,now,onCompare,onIssue}:{rows:ActivityRowData[];
+  now?:Record<string,z.infer<typeof compared>["current"]|"unavailable">;onCompare?:(rowId:string)=>void;onIssue?:(issueId:string)=>void}) {
+  return <ul className="docket-list">{rows.map((event,i)=>{
+    const current=event.id?now?.[event.id]:undefined;
+    return <li key={event.id ?? i}>
+      <strong>{words(event.change)}</strong> · {event.requestId}{event.actor==="reviewer" && " · Reviewer"}
+      <p>Then · {words(event.from)} → {words(event.to)}</p>
+      {event.reason && <p>Reason · {event.reason}</p>}
       <p><time dateTime={event.at}>{event.at}</time> · Rule {event.policyVersion}{event.resultVersion!==undefined && ` · Result v${event.resultVersion}`}</p>
-    </li>)}</ul></div>}
-    <button disabled={busy} onClick={()=>void run()}>Refresh activity</button></>;
+      {current!==undefined && <p role="status">Now · {current==="unavailable"?"No longer available":
+        current===null?"The request is no longer tracked":words(current.state)}</p>}
+      <div className="docket-tools">
+        {event.id && onCompare && <button type="button" aria-label={"Compare "+event.requestId+" with the current state"}
+          onClick={()=>onCompare(event.id!)}>Compare with now</button>}
+        {event.issueId && onIssue && <button type="button" aria-label={"Show only the issue of "+event.requestId}
+          onClick={()=>onIssue(event.issueId!)}>Only this issue</button>}
+      </div>
+    </li>;})}</ul>;
 }
 
+export function Activity() {
+  const [actor,setActor]=useState("");
+  const [issue,setIssue]=useState("");
+  const filters=React.useMemo(()=>actor||issue?{filters:{...(actor?{actor}:{}),...(issue?{issueId:issue}:{})}}:undefined,[actor,issue]);
+  const {data,busy,run,feedback}=useProject(activity,"activity","activity",undefined,undefined,"local",filters);
+  const [more,setMore]=useState<{rows:ActivityRowData[];next:string|null}>();
+  const [now,setNow]=useState<Record<string,z.infer<typeof compared>["current"]|"unavailable">>({});
+  const [loading,setLoading]=useState(false);
+  useEffect(()=>{setMore(undefined);setNow({});},[data]);
+  const rows=[...(data?.items ?? []),...(more?.rows ?? [])];
+  const next=more?more.next:data?.nextCursor ?? null;
+  async function loadMore() {
+    if(!next || loading) return;
+    setLoading(true);
+    try {
+      const page=activity.parse(await hostCall("project.call",{action:"activity",...(filters ?? {}),cursor:next}));
+      setMore({rows:[...(more?.rows ?? []),...page.items],next:page.nextCursor ?? null});
+    } catch {void run();}
+    finally {setLoading(false);}
+  }
+  async function compare(rowId:string) {
+    try {
+      const result=compared.parse(await hostCall("project.call",{action:"activity.detail",rowId}));
+      setNow(state=>({...state,[rowId]:result.current}));
+    } catch {setNow(state=>({...state,[rowId]:"unavailable"}));}
+  }
+  const filtered=Boolean(actor||issue);
+  return <><h2>Agent Activity</h2>
+    <div className="docket-tools">
+      <label>Recorded by <select value={actor} onChange={e=>setActor(e.target.value)}>
+        <option value="">Anyone</option><option value="agent">Agent</option><option value="reviewer">Reviewer</option></select></label>
+      {filtered && <button type="button" onClick={()=>{setActor("");setIssue("");}}>Clear filters</button>}
+    </div>
+    {issue && <p role="status">Showing one issue.</p>}
+    {feedback}
+    {data && <div className="docket-reveal">
+      {rows.length===0 && <p>{filtered?"No activity matches these filters.":"No visible activity."}</p>}
+      <ActivityRows rows={rows} now={now} onCompare={id=>void compare(id)} onIssue={issue?undefined:setIssue}/>
+      {next && <button type="button" disabled={loading} onClick={()=>void loadMore()}>{loading && <BusySpinner />}Load more activity</button>}
+    </div>}
+    <button disabled={busy} onClick={()=>void run()}>Refresh activity</button></>;
+}
 const review=z.object({requests:z.array(request),reports:z.array(z.object({id:z.string(),at:z.string()}))});
 export function ReviewItems({reports}:{reports:boolean}) {
   const [zone,setZone]=useState("local");

@@ -131,3 +131,13 @@ test("published deployment rooms cross the bridge only in their current scope",a
   expect((await channelSnapshot(store,scope,actor,access))?.rooms).toEqual([]);
   db.close();
 });
+
+test("a suspended leader cannot receive leader mentions in the current room", async () => {
+  const source = {...snapshot(),deployment:{...deployment,leaderSuspended:true}};
+  const provider = createRoomProvider(async () => source);
+  const grant = await provider(actor, "r");
+  expect(grant).toBeTruthy();
+  expect(grant?.room.leaderId).toBeUndefined();
+  const store = new ChatStore(new RevisionStore({ read: async () => undefined, write: async () => 0 }), provider);
+  expect((await store.getRoom(actor,"r"))?.mentions).not.toContain("@leader");
+});

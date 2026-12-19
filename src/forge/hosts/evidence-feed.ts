@@ -184,7 +184,7 @@ export async function personalEvidenceFeed(deps: EvidenceFeedDeps, caller: Calle
     const overview: EvidenceFeedPage["overview"] = {
       waitingOn: [...byId.values()].map(i => ({ requestId: i.requestId, issueKey: `issue:${i.issueId}`, route: i.route })),
       approvals: approvals.map(a => ({
-        approvalId: a.approvalId, route: a.route,
+        approvalId: a.approvalId, route: a.projectId ? `/project/${a.projectId}${a.route}` : a.route,
         issueKey: a.issueKey ? `key:${a.issueKey}` : a.projectId ? `project:${a.projectId}` : `approval:${a.approvalId}`
       })),
       risks: risks.map(r => {

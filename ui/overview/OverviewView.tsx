@@ -17,6 +17,28 @@ export interface OverviewViewProps {
   readonly onNavigate: (route: string) => void;
 }
 
+export function overviewDetail(widget:string,item:unknown){
+  if(!item || typeof item!=="object") return null;
+  const data=item as Record<string,unknown>;
+  if(widget==="waiting_on"){
+    const id=data.requestId;
+    if(typeof id!=="string" || !id.trim() || id!==id.trim() || id.length>256 || typeof data.route!=="string") return null;
+    const prefix=/^\/project\/[1-9]\d{0,254}\/waiting\//.exec(data.route)?.[0] ?? "/waiting/";
+    const route=prefix+encodeURIComponent(id);
+    if(data.route!==route && data.route!==prefix+id) return null;
+    return {route,label:"Open waiting request"};
+  }
+  const task=widget==="my_day";
+  if(!task && widget!=="approval_inbox") return null;
+  const id=task?data.id:data.approvalId;
+  if(typeof id!=="string" || !id.trim() || id.length>128 || id!==id.trim()) return null;
+  const project=!task && typeof data.route==="string" && /^\/project\/([1-9]\d{0,254})\/approvals\//.exec(data.route);
+  const prefix=task?"/tasks/":project?project[0]:"/approvals/";
+  const route=prefix+encodeURIComponent(id);
+  if(data.route!==route && data.route!==prefix+id) return null;
+  return {route,label:task?"Open task":"Open approval"};
+}
+
 function renderWidgetSummary(item: unknown): string {
   if (!item || typeof item !== "object") {
     return String(item);
@@ -127,9 +149,13 @@ export function OverviewView({
                 <p className="empty-copy">{empty[widget.id] ?? "No items to show."}</p>
               ) : (
                 <ItemList label={`${widget.title} items`}>
-                  {widget.items.map((item, idx) => (
-                    <li key={`${widget.id}-${idx}`}>{renderWidgetSummary(item)}</li>
-                  ))}
+                  {widget.items.map((item, idx) => {
+                    const target=overviewDetail(widget.id,item);
+                    const detail=target && (isPersonal ? !target.route.startsWith("/waiting/") : widget.id==="waiting_on") && target;
+                    return <li key={`${widget.id}-${idx}`}>{renderWidgetSummary(item)}{" "}
+                      {detail && <button type="button" onClick={()=>onNavigate(detail.route)}>{detail.label}</button>}
+                    </li>;
+                  })}
                 </ItemList>
               )}
             </article>

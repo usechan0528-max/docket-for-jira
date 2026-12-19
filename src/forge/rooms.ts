@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { TeamDeployment } from "../domain/deployments/types.js";
+import { effectiveLeader, type TeamDeployment } from "../domain/deployments/types.js";
 import type { RoleId } from "../domain/library/types.js";
 import { validateTeamDefinitionMembers } from "../domain/library/validation.js";
 import type { Room } from "../domain/messenger.js";
@@ -88,7 +88,7 @@ export function createRoomProvider(resolve: RoomDirectory): RoomProvider {
         groups[group.name] = ids;
       }
     }
-    const leaderId = dep.leaderMode === "ai_leader" && dep.leaderAgentId && selected.has(dep.leaderAgentId)
+    const leaderId = effectiveLeader(dep) === "ai" && dep.leaderAgentId && selected.has(dep.leaderAgentId)
       ? dep.leaderAgentId : undefined;
     const version = dep.deploymentVersion;
     const access = entry.accessVersion;

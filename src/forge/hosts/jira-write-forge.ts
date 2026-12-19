@@ -233,9 +233,11 @@ const FIELD_TYPES: Readonly<Record<string, CreateField["type"]>> = { date: "date
 
 export const forgeCreateMeta: CreateMetaReader = {
   async fields(_caller, projectId, issueTypeId) {
+    if (!NUMERIC.test(projectId) || !NUMERIC.test(issueTypeId)) return null;
     const meta = await getJson(route`/rest/api/3/issue/createmeta/${projectId}/issuetypes/${issueTypeId}?maxResults=200`);
     const list = meta?.fields ?? meta?.values;
-    if (!Array.isArray(list)) return null;
+    if (!Array.isArray(list) || !list.length || meta?.isLast===false ||
+        (typeof meta?.total==="number" && meta.total!==list.length)) return null;
     return list.flatMap(raw => {
       const f = obj(raw);
       const id = str(f?.fieldId) ?? str(f?.key);

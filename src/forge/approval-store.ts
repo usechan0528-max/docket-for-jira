@@ -8,6 +8,9 @@ export interface ApprovalAccess {
   accountId: string;
   /** Server-side grant covering the target, sources, membership and operation. */
   current(record: Readonly<ApprovalRecord>, action: "read" | "write"): boolean;
+  revalidate?(record: Readonly<ApprovalRecord>, action: "read" | "write"): Promise<boolean>;
+  writeGuardResource?(record:Readonly<ApprovalRecord>):string|undefined;
+  executionVersion?(record:Readonly<ApprovalRecord>):Promise<number | undefined>;
   /** Supply the current scoped ACL revision to fence revocations within SQL. */
   guard?: {resource:string;version:number};
 }
@@ -46,7 +49,9 @@ export class ApprovalStore implements Port {
         !Number.isSafeInteger(access.guard.version) || access.guard.version<1)) throw Error("INVALID_GUARD");
     this.scope={...scope};
     this.access={accountId:access.accountId,current:access.current.bind(access),
-      guard:access.guard && {...access.guard}};
+      writeGuardResource:access.writeGuardResource?.bind(access),
+      executionVersion:access.executionVersion?.bind(access),
+      revalidate:access.revalidate?.bind(access),guard:access.guard && {...access.guard}};
   }
 
   private allowed(record: ApprovalRecord, action:"read"|"write") {
@@ -63,6 +68,13 @@ export class ApprovalStore implements Port {
     } catch { return false; }
   }
 
+  private async authorized(record:ApprovalRecord, action:"read"|"write") {
+    if (!this.allowed(record,action)) return false;
+    try {
+      return !this.access.revalidate || await this.access.revalidate(structuredClone(record),action)===true;
+    } catch { return false; }
+  }
+
   private async guardCurrent() {
     const guard=this.access.guard;
     return !guard || (await this.revisions.read(this.scope,guard.resource))?.version===guard.version;
@@ -72,7 +84,10 @@ export class ApprovalStore implements Port {
     if (installationId!==this.scope.installationId) return [];
     const row=await this.revisions.read<Inbox>(this.scope,resource);
     if (!row || !await this.guardCurrent()) return [];
-    return row.value.records.filter(record=>(id===undefined || record.id===id) && this.allowed(record,"read"));
+    const visible:ApprovalRecord[]=[];
+    for(const record of row.value.records)
+      if((id===undefined || record.id===id) && await this.authorized(record,"read")) visible.push(record);
+    return await this.guardCurrent() ? visible : [];
   }
 
   async read(installationId:string,id:string) {
@@ -95,6 +110,16 @@ export class ApprovalStore implements Port {
 
     for (let attempt=0; attempt<2; attempt++) {
       try {
+        // Capture before authorization so a newer directory cannot validate an older grant.
+        const acl=this.access.writeGuardResource?.(record);
+        if(acl && (acl===resource || this.access.guard)) return false;
+        const directory=acl ? await this.revisions.read(this.scope,acl) : null;
+        if(acl && !directory) return false;
+        if (!await this.authorized(record,"write")) return false;
+        const executionVersion=await this.access.executionVersion?.(record);
+        const guard=acl && directory ? {resource:acl,version:directory.version} :
+          this.access.guard ?? (executionVersion===undefined ? undefined :
+          {resource,version:(await this.revisions.read(this.scope,resource))?.version ?? 0});
         await this.revisions.transition<Inbox,boolean>(this.scope,resource,{records:[]},state=>{
           const old=state.records.find(row=>row.id===record.id);
           if ((old?.version??0)!==expectedVersion ||
@@ -103,8 +128,8 @@ export class ApprovalStore implements Port {
               state.records.some(row=>row.id!==record.id && row.createKey===record.createKey)) throw rejected;
           return {state:{records:old ? state.records.map(row=>row===old?record:row)
             : [...state.records,record]},result:true};
-        },this.access.guard);
-        return await this.guardCurrent() && this.allowed(record,"read");
+        },guard && {...guard,executionVersion});
+        return await this.guardCurrent() && this.authorized(record,"read");
       } catch (error) {
         if (error===rejected) return false;
         if (error instanceof Error) {

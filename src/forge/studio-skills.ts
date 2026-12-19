@@ -427,6 +427,22 @@ export class StudioSkillStore {
       .filter((skill) => libraryScopeKey(skill.scope) === targetKey);
   }
 
+  /**
+   * The version of each skill that runs: the published one. While its owner edits a newer draft,
+   * the published version keeps running. Skills that were never published are left out.
+   */
+  async listPublishedSkills(scope: LibraryScope): Promise<readonly StoredSkillDefinition[]> {
+    const state = await this.readScopeState(scope);
+    const targetKey = libraryScopeKey(scope);
+    return Object.values(state.skills)
+      .filter((entry) => libraryScopeKey(entry.latest.scope) === targetKey && entry.latest.publishedVersion !== null)
+      .flatMap((entry) => {
+        if (entry.latest.status === "Active") return [entry.latest];
+        const published = entry.latest.status === "Draft" ? entry.versions[String(entry.latest.publishedVersion)] : undefined;
+        return published ? [published] : [];
+      });
+  }
+
   async mountSkills(
     scope: LibraryScope,
     agentId: string,

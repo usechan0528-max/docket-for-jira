@@ -1,0 +1,88 @@
+{
+  "schemaVersion": "1.0.0",
+  "syntheticOnly": true,
+  "projectId": "10420",
+  "projectKey": "REL",
+  "steps": [
+    {
+      "stepId": "STEP-01",
+      "actorUserId": "usr-mina",
+      "surface": "jira:issuePanel",
+      "targetIssueKey": "REL-101",
+      "action": "Open Completion Check on Done issue REL-101",
+      "expectedState": "Jira status Done; Docket shows 2/3 fulfilled, 1 waiting (REQ-101-APP); CMT-101-5 excluded"
+    },
+    {
+      "stepId": "STEP-02",
+      "actorUserId": "usr-mina",
+      "surface": "jira:projectPage",
+      "targetIssueKey": "REL-101",
+      "action": "Open Waiting On and inspect Waiting on others / Team waiting",
+      "expectedState": "Lists REL-101 (REQ-101-APP), REL-103 (conditional), REL-104 (missing evidence), REL-106 (overdue)"
+    },
+    {
+      "stepId": "STEP-03",
+      "actorUserId": "usr-priya",
+      "surface": "jira:issuePanel",
+      "targetIssueKey": "REL-101",
+      "action": "Post explicit release approval comment CMT-101-6",
+      "expectedState": "REQ-101-APP transitions to fulfilled (3/3); removed from Waiting On; Agent Activity logs approval"
+    },
+    {
+      "stepId": "STEP-04",
+      "actorUserId": "usr-priya",
+      "surface": "jira:issuePanel",
+      "targetIssueKey": "REL-101",
+      "action": "Post approval withdrawal comment CMT-101-7",
+      "expectedState": "REQ-101-APP transitions to needs_review (2/3); top Agent Activity entry shows withdrawal and marks prior approval superseded"
+    },
+    {
+      "stepId": "STEP-05",
+      "actorUserId": "usr-mina",
+      "surface": "jira:projectSettingsPage",
+      "targetIssueKey": "REL-104",
+      "action": "Preview Project Instructions update and toggle Pause/Resume",
+      "expectedState": "Preview compares rule impact without modifying shared results; Pause preserves existing output"
+    },
+    {
+      "stepId": "STEP-06",
+      "actorUserId": "usr-sam",
+      "surface": "jira:projectSettingsPage",
+      "targetIssueKey": "REL-108",
+      "action": "Attempt to open Project Settings and look up admin-only REL-108 as non-admin",
+      "expectedState": "Safe AccessError on Settings; REL-108 absent from counts, lists, and Issue Lookup"
+    },
+    {
+      "stepId": "STEP-07",
+      "actorUserId": "usr-mina",
+      "surface": "jira:globalPage",
+      "targetIssueKey": "REL-110",
+      "action": "Create AI-blocked private task in My Tasks and verify Overview/Studio isolation",
+      "expectedState": "Private task persists for Mina only and never appears in AI summaries or REL shared channels"
+    },
+    {
+      "stepId": "STEP-08",
+      "actorUserId": "usr-mina",
+      "surface": "jira:globalPage",
+      "targetIssueKey": "REL-101",
+      "action": "Run AI Studio Playground preview and inspect Skills/Knowledge/Memory",
+      "expectedState": "Playground runs with 0 live writes/delegations/memory mutations; Knowledge verifies citations; Memory requires explicit approval"
+    },
+    {
+      "stepId": "STEP-09",
+      "actorUserId": "usr-mina",
+      "surface": "jira:globalPage",
+      "targetIssueKey": "REL-101",
+      "action": "Inspect Approval Inbox and verify Jira write read-only baseline",
+      "expectedState": "Displays human confirmation fields; zero unconfirmed Jira writes"
+    },
+    {
+      "stepId": "STEP-10",
+      "actorUserId": "usr-mina",
+      "surface": "jira:globalPage",
+      "targetIssueKey": "REL-109",
+      "action": "Verify Execution Control Emergency Stop/Resume and duplicated-event idempotency on REL-109",
+      "expectedState": "Emergency Stop halts queued runs cleanly; REL-109 shows single processed record with 0 duplicates"
+    }
+  ]
+}

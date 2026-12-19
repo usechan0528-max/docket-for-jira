@@ -105,7 +105,7 @@ export async function projectEventHandler(deps: ProjectEventDeps, input: unknown
     const outcomes: ProjectEventOutcome[] = [];
     for (const projectId of projects) {
       // One failing project must not stop the others; it is retried on the next schedule.
-      try { outcomes.push(await runProject(deps, projectId, null, true)); } catch { outcomes.push({ projectId, outcome: "ignored" }); }
+      try { outcomes.push((await runProject(deps, projectId, null, true)).outcome); } catch { outcomes.push({ projectId, outcome: "ignored" }); }
     }
     return outcomes;
   }
@@ -114,34 +114,46 @@ export async function projectEventHandler(deps: ProjectEventDeps, input: unknown
   const event = parsed.data;
   const intake: RuntimeEvent = { eventId: readQueuedEvent(input)?.timestamp ?? eventId(event), type: kindOf(event.eventType), issueId: event.issue.id };
   const projectId = event.issue.fields?.project?.id;
-  if (projectId) return [await runProject(deps, projectId, intake, false)];
-  // Deletions may arrive without fields: route to enabled projects that track the issue.
   const outcomes: ProjectEventOutcome[] = [];
+  let moved = false;
+  if (projectId) {
+    const run = await runProject(deps, projectId, intake, false);
+    outcomes.push(run.outcome);
+    // An issue the named project has never tracked may have just moved in from another project.
+    // The payload is only a hint: the origin re-reads the issue before removing anything.
+    moved = event.eventType === "avi:jira:updated:issue" && !run.known;
+    if (!moved) return outcomes;
+  }
+  // Deletions may arrive without fields: route to enabled projects that track the issue.
   for (const candidate of await ProjectRecords.indexed(deps.revisions, deps.installationId)) {
+    if (candidate === projectId) continue;
     const tracking = await new ProjectRecords(deps.revisions, deps.installationId, candidate).tracking();
     if (tracking.value.runtime?.issues.some(issue => issue.issueId === intake.issueId)) {
-      outcomes.push(await runProject(deps, candidate, intake, false));
+      const routed: RuntimeEvent = moved ? { ...intake, type: "issue_moved" } : intake;
+      outcomes.push((await runProject(deps, candidate, routed, false)).outcome);
     }
   }
   return outcomes;
 }
 
 async function runProject(deps: ProjectEventDeps, projectId: string, intake: RuntimeEvent | null,
-  reconcile: boolean): Promise<ProjectEventOutcome> {
+  reconcile: boolean): Promise<{ outcome: ProjectEventOutcome; known: boolean }> {
   const now = deps.now ?? Date.now;
   const deadline = now() + (deps.limits?.maxMs ?? WORK_MS);
   const records = new ProjectRecords(deps.revisions, deps.installationId, projectId);
   const settings = await records.settings(deps.clock, deps.defaultPolicy);
-  if (!settings.value.enabled) return { projectId, outcome: "ignored" };
+  if (!settings.value.enabled) return { outcome: { projectId, outcome: "ignored" }, known: false };
   const tracking = await records.tracking();
+  const known = intake !== null && (tracking.value.runtime?.issues.some(issue => issue.issueId === intake.issueId) ?? false);
 
   const grant = await deps.backgroundGrant(projectId);
   if (!grant) {
-    if (!intake) return { projectId, outcome: "parked" };
-    const parked: ParkedEvent = { issueId: intake.issueId, kind: intake.type === "issue_deleted" ? "removed" : "changed" };
+    if (!intake) return { outcome: { projectId, outcome: "parked" }, known };
+    const parked: ParkedEvent = { issueId: intake.issueId,
+      kind: intake.type === "issue_deleted" || intake.type === "issue_moved" ? "removed" : "changed" };
     const list = tracking.value.parked.filter(p => !(p.issueId === parked.issueId && p.kind === parked.kind));
     await records.saveTracking(tracking, { ...tracking.value, parked: [...list, parked] });
-    return { projectId, outcome: "parked" };
+    return { outcome: { projectId, outcome: "parked" }, known };
   }
 
   const cache = await records.cache();
@@ -161,7 +173,7 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
   }));
   let outcome: "processed" | "duplicate" = "processed";
   if (intake && runtime.handleEvent(intake) === "duplicate") outcome = "duplicate";
-  if (outcome === "duplicate" && consumed.length === 0) return { projectId, outcome };
+  if (outcome === "duplicate" && consumed.length === 0) return { outcome: { projectId, outcome }, known };
 
   await runtime.settle();
   if (reconcile) await runtime.reconcile({ maxPages: deps.limits?.maxPages ?? 20 });
@@ -183,5 +195,5 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
   const next = runtime.exportRecord();
   await records.saveTracking(tracking, { runtime: next, parked: [] }, consumed);
   await records.saveCache(cache, runtime.interpretations(), next.issues.map(i => i.issueId));
-  return { projectId, outcome };
+  return { outcome: { projectId, outcome }, known };
 }

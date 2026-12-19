@@ -4,8 +4,9 @@ import React, { useState } from "react";
 import { AccessError, AiBadge, DetailPanel, ItemList, WorkspaceShell } from "../components/Workspace";
 import type { SurfaceState } from "../../src/surface-contract";
 import { ExecutionControl } from "./ExecutionControl";
-import {IssueResult,WaitingOn,Activity,ProjectSettings,ReviewItems} from "./ProjectPages";
-import {MyTasks,ApprovalInbox} from "./PersonalPages";
+import {IssueResult,WaitingOn,WaitingOnDetail,Activity,ProjectSettings,ReviewItems} from "./ProjectPages";
+import {MyTasks,ApprovalInbox,TaskDetail} from "./PersonalPages";
+import {SafetyCenter} from "./SafetyCenter";
 import "./styles.css";
 
 const pages = ["Overview","Studio","Skills","Knowledge","Coach"] as const;
@@ -52,7 +53,8 @@ function IssueLookup({ onLookup }: Pick<Props, "onLookup">) {
 }
 
 export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) {
-  const [page,setPage] = useState<typeof pages[number] | "Approval Inbox" | "My Tasks" | "Waiting On" | "Agent Activity" | "Risks" | "Reports" | null>(null);
+  const [page,setPage] = useState<typeof pages[number] | "Safety Center" | "Approval Inbox" | "My Tasks" | "Waiting On" | "Agent Activity" | "Risks" | "Reports" | null>(null);
+  const [detail,setDetail]=useState<{kind:"tasks"|"approvals"|"waiting";id:string;project:string}>();
   const [showRelease, setShowRelease] = useState(false);
   const [showMessenger, setShowMessenger] = useState(false);
   const [compact, setCompact] = useState(false);
@@ -77,19 +79,40 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
     const personal = surface === "global";
     return <div className="docket" data-density={density} data-page={page}>
       <header>
-        <button type="button" onClick={() => {setPage(null); onRetry();}}>
+        <button type="button" onClick={() => {setDetail(undefined);setPage(null); onRetry();}}>
           {personal ? "Back to workspace" : "Back to project"}
         </button>
-        <span className="docket-scope">{personal ? "Personal" : "Project · "+projectKey}</span>
+        <span className="docket-scope">{personal ? (detail?.project?"Project · "+detail.project:"Personal") : "Project · "+projectKey}</span>
       </header>
       <React.Suspense key={page} fallback={<LoadingSkeleton shared={!personal} layout={pages.find(name => name === page) ?? "inline"}>Opening {page}…</LoadingSkeleton>}>
-        {page==="Approval Inbox" ? <ApprovalInbox/> : page==="My Tasks" ? <MyTasks/> :
+        {page==="Overview" && detail?.kind==="waiting" ? <>
+          <button type="button" onClick={()=>setDetail(undefined)}>Back to overview</button>
+          <WaitingOnDetail key={detail.project+":"+detail.id} requestId={detail.id} overviewProject={personal?detail.project:undefined}/>
+        </> : personal && page==="Overview" && detail ?
+          (detail.kind==="tasks"?<TaskDetail taskId={detail.id}/>:<ApprovalInbox initialRequestId={detail.id} project={detail.project}/>) :
+          page==="Safety Center" ? <SafetyCenter key={personal?"personal":projectKey}/> : page==="Approval Inbox" ? <ApprovalInbox/> : page==="My Tasks" ? <MyTasks/> :
           page==="Waiting On" ? <WaitingOn/> : page==="Agent Activity" ? <Activity/> :
           page==="Risks" || page==="Reports" ? <ReviewItems reports={page==="Reports"}/> :
           <StudioRoutes scope={personal ? "personal" : "shared"} density={density} page={page}
             onNavigate={route=>{
               if(route.endsWith("/messenger")) {setPage(null);setShowMessenger(true);return;}
+              const waiting=/^(?:\/project\/([1-9]\d{0,254}))?\/waiting\/([^/]+)$/.exec(route);
+              if(waiting && page==="Overview" && (!personal || waiting[1])){
+                try{
+                  const id=decodeURIComponent(waiting[2]!);
+                  if(id.trim() && id.length<=256) setDetail({kind:"waiting",id,project:waiting[1]??""});
+                }catch{ /* Ignore malformed links. */ }
+                return;
+              }
               if(personal) {
+                const match=/^(?:\/project\/([1-9]\d{0,254}))?\/(tasks|approvals)\/([^/]+)$/.exec(route);
+                if(match && page==="Overview"){
+                  try{
+                    const id=decodeURIComponent(match[3]!);
+                    if(id.trim() && id.length<=128) setDetail({kind:match[2]==="tasks"?"tasks":"approvals",id,project:match[1]??""});
+                  }catch{ /* Ignore malformed links. */ }
+                  return;
+                }
                 if(route==="/tasks") setPage("My Tasks");
                 if(route==="/approvals") setPage("Approval Inbox");
                 if(route==="/insights") setPage("Coach");
@@ -145,6 +168,8 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
           <button type="button" onClick={onSettings}>Agent Settings</button>}
       </header>
       {surface==="global" && <ExecutionControl />}
+      {(surface==="global" || (surface==="project" && canManage)) &&
+        <button type="button" onClick={()=>setPage("Safety Center")}>Safety Center</button>}
       {surface === "project" && (
         <>
           <IssueLookup onLookup={onLookup} />

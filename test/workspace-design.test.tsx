@@ -39,3 +39,13 @@ test("project home puts issue lookup before navigation and keeps private setup s
   expect(html.indexOf("Open issue check")).toBeLessThan(html.indexOf("Track project work"));
   expect(html).not.toContain("My Tasks");
 });
+
+test("overview links only open matching personal item IDs",()=>{
+  const html=renderToStaticMarkup(<OverviewView overview={{
+    viewKind:"personal_workspace",scope:{scopeType:"personal",ownerAccountId:"me",installationId:"test"},
+    density:"Comfortable",navigationLinks:[],commands:SLASH_COMMANDS,
+    widgets:[{id:"approval_inbox",title:"Approval Inbox",targetSurface:"approval_inbox",count:2,
+      items:[{approvalId:"a",issueKey:"PAY-1",route:"/approvals/a"},{approvalId:"b",issueKey:"PAY-2",route:"/tasks/a"}]}]
+  }} onMoveWidget={vi.fn()} onToggleWidget={vi.fn()} onNavigate={vi.fn()} onChangeDensity={vi.fn()}/>);
+  expect(html.match(/>Open approval</g)).toHaveLength(1);
+});

@@ -17,6 +17,7 @@ type StoreScope = { installationId: string } & ({ area: "project"; projectId: st
 
 export interface ApprovalsHostDeps {
   revisions: RevisionStore;
+  captureConversation?(projectId:string,roomId:string,messageId:string):Promise<{sourceId:string;revision:string}|null>;
   /** Approval ports without the store: clock, ids, live Jira permissions, target versions and policy. */
   ports: Omit<ApprovalPorts, "store">;
   /** Server-side grant callback for this caller and scope (Track A ApprovalAccess). Never from the client. */
@@ -155,7 +156,9 @@ export async function approvalsHost(deps: ApprovalsHostDeps, caller: Caller | nu
         const current = await deps.ports.targets.currentVersion({ projectId, ...(issueKey ? { issueKey } : {}) });
         if (current === null) return fail("NOT_AVAILABLE");
         const targetChanged = current !== sourceVersion;
-        return ok({ ...view, targetChanged, canDecide: !targetChanged && view.canDecide });
+        return ok({ ...view, targetChanged, canDecide: !targetChanged && view.canDecide,
+          canCancel: view.requesterId===caller.accountId && !view.claimed &&
+            ["pending","changes_requested","approved"].includes(view.status) });
       }
       case "decide":
         return fromApproval(await api.decide(who, {

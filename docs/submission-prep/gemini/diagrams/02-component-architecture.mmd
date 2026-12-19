@@ -1,0 +1,44 @@
+flowchart TD
+  subgraph UI["Custom UI (ui/)"]
+    Shell["Shell & Destinations (ui/shell/)"]
+    StudioUI["AI Studio & Skills (ui/studio/, ui/skills/)"]
+    MsgUI["Messenger & Release Room (ui/messenger/)"]
+    KMUI["Knowledge, Memory & Coach (ui/knowledge/, ui/coach/)"]
+  end
+
+  subgraph Entry["Forge Entrypoints (src/)"]
+    Idx["Resolvers (src/index.ts)"]
+    Ana["Analysis Worker (src/analysis.ts)"]
+    Wfl["Workflow Worker (src/workflow.ts)"]
+    Rev["Review Worker (src/review.ts)"]
+    Con["Run Worker (src/consumer.ts)"]
+    Del["Delivery Tick (src/delivery.ts)"]
+    Mig["SQL Migration (src/database.ts)"]
+  end
+
+  subgraph Domain["Pure Domain Layer (src/domain/)"]
+    Req["Requests & Evidence (requests/, facts.ts)"]
+    App["Approvals & Actions (approvals/, actions/, policy/)"]
+    Team["Studio, Messenger, Release Team (playground/, messenger.ts, release-team/)"]
+    SKM["Skills, Knowledge, Memory (skills/, knowledge/, memory/)"]
+    Work["Workspace & Insights (workspace/, insights/, coach/)"]
+    Safe["Safety, Budget, Guardian (safety.ts, budget.ts, guardian/, safety-center/)"]
+  end
+
+  subgraph Forge["Forge Adapters (src/forge/)"]
+    DB["RevisionStore / Forge SQL (database.ts)"]
+    JiraAd["Jira Evidence & Permissions (jira-evidence.ts, permissions.ts)"]
+    ModelAd["Model Adapters (anthropic.ts, model.ts, offline-model.ts)"]
+  end
+
+  UI --> Idx
+  Idx --> Domain
+  Idx --> Forge
+  Ana --> Req
+  Ana --> Safe
+  Wfl --> Team
+  Rev --> Team
+  Con --> Safe
+  Del --> Team
+  Mig --> DB
+  Domain --> Forge

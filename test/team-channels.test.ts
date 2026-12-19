@@ -122,6 +122,8 @@ test("route every command through an authorized channel and keep forwarded text 
     for (const [text,page] of [["/skill","Skills"],["/remember","Knowledge"],["/approval","Approval Inbox"]]) {
       expect(await send(text!)).toMatchObject({ok:true,page});
     }
+    for(const command of ["/help","/summary","/skill","/remember","/approval"])
+      expect(await send(command+" discarded")).toMatchObject({ok:false});
     expect(await send("/help")).toMatchObject({ok:true,intent:"/help"});
     expect(await send("/schedule missing date")).toMatchObject({ok:false});
     expect(await send("/summary")).toMatchObject({ok:true,intent:"/summary"});

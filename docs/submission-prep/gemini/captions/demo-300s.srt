@@ -1,0 +1,144 @@
+1
+00:00:00,500 --> 00:00:09,000
+Welcome to Docket for Jira. Before a critical release,
+REL-101 looks complete on the board—its status is Done.
+
+2
+00:00:09,400 --> 00:00:19,200
+In reality, Jira status tracks workflow movement,
+not whether every request in comments was fulfilled.
+
+3
+00:00:20,200 --> 00:00:27,500
+Docket's Completion Check panel inspects shared
+issue content without altering Jira status.
+
+4
+00:00:27,900 --> 00:00:34,500
+Alex's security scan and Jin's QA regression run
+are verified with linked evidence.
+
+5
+00:00:34,900 --> 00:00:42,500
+Priya Nair replied that she saw the updates
+and would review after her meeting.
+
+6
+00:00:42,900 --> 00:00:49,500
+Docket recognizes acknowledgment, not approval—
+and excludes admin-only comments from shared analysis.
+
+7
+00:00:50,400 --> 00:00:58,500
+At the project level, Waiting On groups requests
+into Waiting on me, Waiting on others, and Team waiting.
+
+8
+00:00:58,900 --> 00:01:08,500
+Alongside REL-101, Docket surfaces conditional
+approvals on REL-103 and missing links on REL-104.
+
+9
+00:01:08,900 --> 00:01:19,200
+Every read revalidates Jira permissions via asUser,
+so restricted issues like REL-108 never leak.
+
+10
+00:01:20,200 --> 00:01:28,500
+When Priya posts an explicit approval for the release,
+Docket marks REQ-101-APP fulfilled and clears Waiting On.
+
+11
+00:01:28,900 --> 00:01:38,500
+When a staging alert prompts Priya to withdraw approval
+thirty minutes later, Docket flags it for review.
+
+12
+00:01:38,900 --> 00:01:49,200
+Agent Activity preserves the audit trail—linking the
+withdrawal, superseded approval, quotes, and rule version.
+
+13
+00:01:50,200 --> 00:01:58,000
+Project administrators control shared analysis
+in Agent Settings.
+
+14
+00:01:58,400 --> 00:02:08,000
+Mina can set Automatic or Manual mode, daily limits,
+Reviewers, and plain-English Project Instructions.
+
+15
+00:02:08,400 --> 00:02:19,200
+Preview compares new rules before publishing, and
+Pausing stops new runs while keeping evidence visible.
+
+16
+00:02:20,200 --> 00:02:29,000
+Beyond shared tracking, Docket lets every user build
+configurable Personal AI Teams in AI Studio.
+
+17
+00:02:29,400 --> 00:02:39,500
+Choose from eleven roles and nine templates, test in
+the zero-write Playground, and collaborate in Messenger.
+
+18
+00:02:39,900 --> 00:02:54,200
+Personal teams and the Project Shared AI Team remain
+strictly isolated—no auto-delegation or private reads.
+
+19
+00:02:55,200 --> 00:03:06,500
+Standardize procedures using fifty-seven built-in skills
+or Skill Builder, which blocks cycles and arbitrary code.
+
+20
+00:03:06,900 --> 00:03:19,500
+In Knowledge, sources are untrusted data with
+stale-citation checks and instant purge on revocation.
+
+21
+00:03:19,900 --> 00:03:34,200
+Long-term memory requires explicit approval per item
+and supports running without memory at any time.
+
+22
+00:03:35,200 --> 00:03:45,500
+In My Tasks, users combine Jira items with private tasks.
+Marking a task AI-blocked excludes it from AI views.
+
+23
+00:03:45,900 --> 00:03:58,000
+Work Insights and Coach are opt-in, with accessible
+thirty-day tables, zero rankings, and zero auto-mutations.
+
+24
+00:03:58,400 --> 00:04:09,200
+When a Jira feed is partial or exceeds fifty projects,
+Docket displays Unavailable instead of misleading zeros.
+
+25
+00:04:10,200 --> 00:04:19,000
+Safety is enforced by deterministic server code.
+AI models hold zero direct Jira posting authority.
+
+26
+00:04:19,400 --> 00:04:30,500
+Proposed writes go through Approval Inbox with version
+checks, while live write scope remains release-gated.
+
+27
+00:04:30,900 --> 00:04:44,200
+Root-task budgets reserve costs atomically, Guardian stays
+event-driven, and Emergency Stop halts runs immediately.
+
+28
+00:04:45,200 --> 00:04:54,500
+Built natively on Atlassian Forge with Forge SQL,
+Async Events, and per-user permission checks,
+
+29
+00:04:54,800 --> 00:04:59,500
+Docket turns buried comments into verifiable execution.
+Thank you for reviewing Docket for Jira.

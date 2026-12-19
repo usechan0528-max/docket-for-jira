@@ -1,0 +1,110 @@
+1
+00:00:00,500 --> 00:00:07,000
+Before a production release, REL-101
+is already marked Done in Jira.
+
+2
+00:00:07,400 --> 00:00:17,200
+Yet three critical requests live inside the comments:
+security review, QA verification, and final approval.
+
+3
+00:00:18,200 --> 00:00:24,500
+Opening Docket's Completion Check panel
+immediately reveals the gap.
+
+4
+00:00:24,800 --> 00:00:30,000
+Security and QA are fulfilled with linked reports.
+
+5
+00:00:30,300 --> 00:00:36,800
+Priya Nair replied that she saw the updates
+and will check after her two o'clock sync.
+
+6
+00:00:37,100 --> 00:00:43,500
+Docket marks that as acknowledged, not approved—
+and excludes restricted admin comments.
+
+7
+00:00:44,400 --> 00:00:52,000
+Across the project, Waiting On aggregates open
+obligations using the exact same request records.
+
+8
+00:00:52,400 --> 00:01:00,500
+Mina sees REL-101 under Waiting on others,
+alongside missing-evidence and conditional items,
+
+9
+00:01:00,800 --> 00:01:07,500
+while read-only members never see
+admin-only issues like REL-108.
+
+10
+00:01:08,400 --> 00:01:16,000
+When Priya posts an explicit release approval,
+Docket updates REL-101 and clears Waiting On.
+
+11
+00:01:16,400 --> 00:01:25,000
+Later, when a staging alert causes Priya to withdraw
+approval, Docket catches the withdrawal immediately.
+
+12
+00:01:25,400 --> 00:01:35,200
+Agent Activity logs both transitions, the exact
+comment quotes, and the active instruction version.
+
+13
+00:01:36,200 --> 00:01:43,000
+Project administrators govern one shared
+Project AI Team in Agent Settings.
+
+14
+00:01:43,400 --> 00:01:51,500
+Mina can pause analysis without hiding results,
+or edit project instructions—such as requiring a QA link—
+
+15
+00:01:51,800 --> 00:01:57,500
+and Preview the impact before publishing.
+
+16
+00:01:57,800 --> 00:02:01,500
+Non-admins receive a safe AccessError.
+
+17
+00:02:02,400 --> 00:02:09,000
+Switching to My Workspace opens each user's
+private environment.
+
+18
+00:02:09,400 --> 00:02:18,000
+Personal AI Teams are strictly isolated from shared
+project teams—no auto-delegation or private leakage.
+
+19
+00:02:18,400 --> 00:02:25,500
+Users can mark personal tasks AI-blocked
+and build custom teams from templates,
+
+20
+00:02:25,800 --> 00:02:31,500
+then test behavior in Playground with zero live writes.
+
+21
+00:02:32,400 --> 00:02:40,500
+Every external Jira action requires human confirmation
+in Approval Inbox; models hold zero posting authority.
+
+22
+00:02:40,900 --> 00:02:51,200
+Underneath, a deterministic Safety Engine enforces
+root-task budgets, atomic reservations, and Emergency Stop.
+
+23
+00:02:52,200 --> 00:02:59,500
+Docket for Jira—verifiable completion checks and
+permission-safe AI teams, built natively on Forge.
