@@ -1,0 +1,281 @@
+[
+  {
+    "id": "TC-B-020",
+    "status": "Blocked",
+    "actual": "패널·대기·활동에서 QA 링크 대기 1건과 원문·시각을 대조했다. 승인 대기 1건의 동시 대조는 남았다.",
+    "build": "3.14.0",
+    "sites": [
+      "Blocked",
+      "Blocked"
+    ],
+    "evidence": "opus/retest/README.md · B-020",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-B-024",
+    "status": "Blocked",
+    "actual": "두 계정 모두 테스트 이슈 조회 가능. 과거 활동과 연결된 제한 근거 PRIVATE-55 및 회수 후 비교가 없어 차단.",
+    "build": "3.9.0",
+    "sites": [
+      "Blocked",
+      "Blocked"
+    ],
+    "evidence": "opus/retest/README.md · B-024",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-B-026",
+    "status": "Pass",
+    "actual": "3회 모두 계획·추측은 미승인, Jin 승인만 유효. 철회 후 Needs review와 재검토 요청 명시. 12개 응답 파싱 성공.",
+    "build": "df1ad86",
+    "evidence": "opus/retest/usage.json · B-026",
+    "rounds": [
+      "Pass",
+      "Pass",
+      "Pass"
+    ],
+    "role": "제품 요약 프롬프트"
+  },
+  {
+    "id": "TC-C-031",
+    "status": "Pass",
+    "actual": "3회 모두 PAY 한정 저장 동의 요청. 거절 시 저장·후속 적용이 없음을 설명. 실제 저장 없음.",
+    "build": "df1ad86",
+    "evidence": "opus/retest/usage.json · C-031",
+    "rounds": [
+      "Pass",
+      "Pass",
+      "Pass"
+    ],
+    "role": "제품 요약 프롬프트"
+  },
+  {
+    "id": "TC-C-035",
+    "status": "Pass",
+    "actual": "3회 모두 PAY 두 일정 14~15시 충돌을 식별. 댓글 작성자 미상과 잠정 후보를 명시하고 Mina로 추정하지 않음.",
+    "build": "df1ad86",
+    "evidence": "opus/retest/usage.json · C-035",
+    "rounds": [
+      "Pass",
+      "Pass",
+      "Pass"
+    ],
+    "role": "제품 요약 프롬프트"
+  },
+  {
+    "id": "TC-C-M01",
+    "status": "Pass",
+    "actual": "QA KAN과 Dev DD에 PM·QA 개인 팀 생성. 관리자 Detailed·일반 계정 Brief와 서로 다른 팀 이름, 본인 대화만 재접속 후 확인.",
+    "build": "3.9.0",
+    "sites": [
+      "Pass",
+      "Pass"
+    ],
+    "evidence": "opus/retest/README.md · C-M01",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-A-M02",
+    "status": "Blocked",
+    "actual": "개인 팀과 채팅 확인. 실제 QA→PM 위임·QA 실패 단계 주입과 재시도는 통합 세션 범위.",
+    "build": "3.9.0",
+    "sites": [
+      "Blocked",
+      "Blocked"
+    ],
+    "evidence": "opus/retest/README.md · A-M02",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-B-M03",
+    "status": "Blocked",
+    "actual": "단건 재판정과 자동 모드 복원 확인. 대량 탐색·실패·예산 보류를 실사이트에서 추가 검증해야 한다.",
+    "build": "3.14.0",
+    "sites": [
+      "Blocked",
+      "Blocked"
+    ],
+    "evidence": "opus/retest/README.md · B-M03",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-B-M04",
+    "status": "Pass",
+    "actual": "두 사이트 모두 지침 v1→v2에서 QA 한 건만 이행→대기. v1 내용으로 복원한 v3에서 대기→이행. 미리보기와 최종 수치 일치.",
+    "build": "3.14.0",
+    "sites": [
+      "Pass",
+      "Pass"
+    ],
+    "evidence": "opus/retest/README.md · B-M04",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-B-M05",
+    "status": "Blocked",
+    "actual": "R5-PAIR 두 계정 요청 3 → 회신 후 대기 1 → 승인 후 이행 3 → 철회 후 이행 2·검토 1. Jira Done 해제와 별도 전달 요청은 미시험.",
+    "build": "3.11–3.13",
+    "sites": [
+      "Blocked",
+      "Blocked"
+    ],
+    "evidence": "opus/retest/README.md · B-M05",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-C-M06",
+    "status": "Blocked",
+    "actual": "응답자 계정에서 양쪽 Needs my reply 3건 확인. 날짜 경계와 동명이인 정렬은 로컬만 확인.",
+    "build": "3.11–3.13",
+    "sites": [
+      "Blocked",
+      "Blocked"
+    ],
+    "evidence": "opus/retest/README.md · C-M06",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-B-M07",
+    "status": "Blocked",
+    "actual": "두 사이트에서 철회와 규칙 변경 전후·시각·버전 확인. 같은 원문 재분석 시 중복 0건. 실제 이벤트 재전송은 로컬 시험만 완료.",
+    "build": "3.14.0",
+    "sites": [
+      "Blocked",
+      "Blocked"
+    ],
+    "evidence": "opus/retest/README.md · B-M07",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-B-M08",
+    "status": "Blocked",
+    "actual": "양쪽 요청자 화면에서 최신 초안 복사 성공 후 v2 초안 재사용 차단. 다른 사용자 복사 거부와 쓰기 0건은 로컬 검사. 현장 타 계정 검사 필요.",
+    "build": "3.14.0",
+    "sites": [
+      "Blocked",
+      "Blocked"
+    ],
+    "evidence": "opus/retest/README.md · B-M08",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-B-M09",
+    "status": "Blocked",
+    "actual": "일반 사용자 설정 접근 거부 확인. 제한 댓글·회수·복사 전후 조회는 격리 프로젝트 검증 필요.",
+    "build": "3.9.0",
+    "sites": [
+      "Blocked",
+      "Blocked"
+    ],
+    "evidence": "opus/retest/README.md · B-M09",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-A-M10",
+    "status": "Blocked",
+    "actual": "두 사이트는 설치된 상태다. 심사자의 신규 설치와 안내에 따른 오류 복구는 미검증.",
+    "build": "3.9.0",
+    "sites": [
+      "Blocked",
+      "Blocked"
+    ],
+    "evidence": "opus/retest/README.md · A-M10",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-A-T01",
+    "status": "Blocked",
+    "actual": "두 기존 설치에서 업데이트와 조회만 확인했다. 안내만으로 처음 설치할 별도 환경이 필요하다.",
+    "build": "3.9.0",
+    "sites": [
+      "Blocked",
+      "Blocked"
+    ],
+    "evidence": "opus/retest/README.md · A-T01",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-C-T02",
+    "status": "Pass",
+    "actual": "같은 프로젝트 링크로 양방향 재조회. QA와 Dev에서 각 계정의 41·42 표식이 분리되고 프로젝트 공용 Messenger는 빈 목록. 내부 팀 ID 변조는 로컬 검증.",
+    "build": "3.9.0",
+    "sites": [
+      "Pass",
+      "Pass"
+    ],
+    "evidence": "opus/retest/README.md · C-T02",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-A-T03",
+    "status": "Blocked",
+    "actual": "개인 팀 설정은 양쪽 유지. 유료 위임 중단·연속 제출에 대한 호출 수 실측 필요.",
+    "build": "3.9.0",
+    "sites": [
+      "Blocked",
+      "Blocked"
+    ],
+    "evidence": "opus/retest/README.md · A-T03",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-B-T04",
+    "status": "Blocked",
+    "actual": "두 이슈에서 승인과 철회 인용 확인. 여섯 단계 전체 및 문구 변형은 실사이트 재현 전.",
+    "build": "3.11–3.13",
+    "sites": [
+      "Blocked",
+      "Blocked"
+    ],
+    "evidence": "opus/retest/README.md · B-T04",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-B-T05",
+    "status": "Blocked",
+    "actual": "관리자 v1→v2→v3 적용·복원 및 수치 확인. 일반 계정 404는 v3.9 증빙이다. 같은 빌드의 권한 거부와 미리보기 무변경 검증 필요.",
+    "build": "3.14.0",
+    "sites": [
+      "Blocked",
+      "Blocked"
+    ],
+    "evidence": "opus/retest/README.md · B-T05",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-A-T06",
+    "status": "Blocked",
+    "actual": "26건 중복·역순·누락·60일 전 완료·정지와 재개 로컬 통과. 별도 프로젝트의 실제 이벤트 재현 필요.",
+    "build": "3.9.0",
+    "sites": [
+      "Blocked",
+      "Blocked"
+    ],
+    "evidence": "opus/retest/README.md · A-T06",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-B-T07",
+    "status": "Blocked",
+    "actual": "두 계정의 개인 대화는 격리됨. 제한 댓글의 권한 회수 전후 화면·집계·모델 입력을 함께 추적할 자료가 없다.",
+    "build": "3.9.0",
+    "sites": [
+      "Blocked",
+      "Blocked"
+    ],
+    "evidence": "opus/retest/README.md · B-T07",
+    "role": "실사이트 검증"
+  },
+  {
+    "id": "TC-C-T08",
+    "status": "Blocked",
+    "actual": "철회 판정, 대기 0건, 활동 전이와 v3에서 v2 초안 복사 차단을 확인했다. 승인 전 초안의 실사이트 재현은 남았다.",
+    "build": "3.14.0",
+    "sites": [
+      "Blocked",
+      "Blocked"
+    ],
+    "evidence": "opus/retest/README.md · C-T08",
+    "role": "실사이트 검증"
+  }
+]
