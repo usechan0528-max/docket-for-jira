@@ -5,6 +5,7 @@ import type { Meter } from "../domain/budget";
 import type { RevisionStore, Scope } from "./storage";
 
 export interface Authorization extends Omit<Gate,"now"> {
+  pricing?:import("./model").ModelSelection;
   guard?:{resource:string;version:number};
   current():boolean;
   execute(signal?:AbortSignal,record?:(meter:Meter)=>void):Promise<{cost:number|null;result:unknown}>;
@@ -196,6 +197,7 @@ export class RunService {
       if (live?.phase !== "running" || controller.signal.aborted || !current(grant) ||
           !fresh?.authorized || !current(fresh) || !fresh.approvalValid || fresh.appEvent ||
           fresh.userId!==grant.userId || fresh.inputVersion!==item.job.inputVersion || fresh.maxCost!==grant.maxCost ||
+          !isDeepStrictEqual(fresh.pricing,grant.pricing) ||
           !isDeepStrictEqual(fresh.limits,grant.limits) || !isDeepStrictEqual(fresh.safetyLimits,grant.safetyLimits) ||
           !isDeepStrictEqual(fresh.area,grant.area) || fresh.lowPriority!==grant.lowPriority ||
           this.clock()>=item.job.deadline) {

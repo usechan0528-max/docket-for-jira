@@ -19,7 +19,14 @@ export interface Meter {
   inputTokens: number;
   outputTokens: number;
 }
+export function rootCeilings(limits:BudgetLimit[],rootTaskId:string) {
+  return limits.filter(l=>l.scope==="root:"+rootTaskId || l.scope==="installation")
+    .map(l=>({...l}));
+}
+
 interface Reservation {
+  initialLimits?:BudgetLimit[];
+  threshold?:0|70|90|100;
   meter?: Meter;
   confirmedCost?: number;
   evidence?: {receiptHash:string; statementHash:string; currency:string};
@@ -92,7 +99,9 @@ export function reserveCall(state: BudgetState, request: BudgetRequest): Result 
   if (!scopes.includes('installation') || !scopes.includes('root:' + rootTaskId) ||
       (request.guardian && !scopes.includes('guardian'))) return deny('MISSING_SCOPE');
   let ratio = 0;
-  for (const limit of limits) {
+  // Keep the original ceilings even if a later child receives a more generous grant.
+  const original=state.calls.find(c=>c.scopes.includes("root:"+rootTaskId) && c.initialLimits)?.initialLimits;
+  for (const limit of [...limits,...(original??[])]) {
     if (!limit.scope.trim() || !Number.isFinite(windowStart(limit.period, now)) ||
         (limit.cost === undefined && limit.calls === undefined)) return deny('INVALID_LIMIT');
     const used = usageFor(state, limit, now);
@@ -107,9 +116,10 @@ export function reserveCall(state: BudgetState, request: BudgetRequest): Result 
     }
   }
   if (request.lowPriority && ratio >= 0.9) return deny('LOW_PRIORITY_HELD');
-  const entry: Reservation = {id: callId, at: now, scopes, maxCost, status: 'reserved'};
+  const threshold = ratio >= 1 ? 100 : ratio >= 0.9 ? 90 : ratio >= 0.7 ? 70 : 0;
+  const entry: Reservation = {threshold,...(original?{}:{initialLimits:rootCeilings(limits,rootTaskId)}),id: callId, at: now, scopes, maxCost, status: 'reserved'};
   return {ok: true, state: {calls: [...state.calls, entry]},
-    threshold: ratio >= 1 ? 100 : ratio >= 0.9 ? 90 : ratio >= 0.7 ? 70 : 0};
+    threshold};
 }
 
 export function settleCall(state: BudgetState, callId: string, actualCost: number | null, endedAt?:number): Result {

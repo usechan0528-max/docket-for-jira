@@ -130,7 +130,7 @@ function sharedBudget(store:RevisionStore,entry:Entry,grant:ReviewGrant,task:Rel
   let snapshot:Ledger|undefined;
   let version:number|null=null;
   return {
-    unitCost:grant.unitCost,
+    unitCost:grant.unitCost,quote:grant.quote,
     limits:async(id,root)=>id===site && root===rootTaskId?limits:reject(),
     async read(id){
       if(id!==site) return reject();

@@ -3,7 +3,7 @@ import { scopeKey } from "./safety-center/controls";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { checkExecution, failExecution, initialSafety, setStopped, type SafetyInput } from "./safety";
-import { initialBudget, reserveCall, settleCall, type Meter, type BudgetLimit } from "./budget";
+import { rootCeilings, initialBudget, reserveCall, settleCall, type Meter, type BudgetLimit } from "./budget";
 
 const id = z.string().min(1).max(255);
 const jobSchema = z.strictObject({
@@ -40,7 +40,7 @@ export type LocalLimit=BudgetLimit & {version:number};
 export interface Ledger {
   localLimits?:Record<string,LocalLimit>;
   controls?:ControlState;
-  admissions?:{callId:string;enqueuedAt:number;area?:Area;delegationDepth?:number;depthLimit?:number}[];
+  admissions?:{callId:string;enqueuedAt:number;area?:Area;delegationDepth?:number;depthLimit?:number;initialLimits?:BudgetLimit[]}[];
   safety:ReturnType<typeof initialSafety>;
   budget:ReturnType<typeof initialBudget>;
   jobs:RecordState[];
@@ -155,7 +155,8 @@ export function advanceRun(state:Ledger, event:Event, gate:Gate):Ledger {
     const queued=check(state,job,gate,"enqueue");
     if (!queued.ok) throw Error(queued.reason);
     return {...state,safety:queued.state,admissions:[...(state.admissions??[]),
-      {callId:job.callId,enqueuedAt:gate.now,area:gate.area,delegationDepth,depthLimit}],jobs:[...state.jobs,{...job,phase:"queued"}]};
+      {callId:job.callId,enqueuedAt:gate.now,area:gate.area,delegationDepth,depthLimit,
+        ...(!root?{initialLimits:rootCeilings(gate.limits,job.rootTaskId)}:{})}],jobs:[...state.jobs,{...job,phase:"queued"}]};
   }
 
   const job=state.jobs.find(j=>j.callId===event.callId);
@@ -201,8 +202,10 @@ export function advanceRun(state:Ledger, event:Event, gate:Gate):Ledger {
     const limit=state.localLimits?.[ref];
     return limit?[limit]:[];
   }):[];
+  const first=state.jobs.find(j=>j.rootTaskId===job.rootTaskId);
+  const original=state.admissions?.find(a=>a.callId===first?.callId)?.initialLimits ?? [];
   const reserved=reserveCall(state.budget,{rootTaskId:job.rootTaskId,callId:job.callId,
-    limits:[...gate.limits,...local],maxCost:gate.maxCost,now:gate.now,lowPriority:gate.lowPriority,guardian:job.kind==="guardian"});
+    limits:[...gate.limits,...local,...original],maxCost:gate.maxCost,now:gate.now,lowPriority:gate.lowPriority,guardian:job.kind==="guardian"});
   if (!reserved.ok) throw Error(reserved.reason);
   return {...state,jobs:move("running"),safety:start.state,budget:reserved.state};
 }

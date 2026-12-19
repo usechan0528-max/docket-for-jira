@@ -4,7 +4,7 @@ import {z} from "zod";
 import type {ReleaseTask} from "../domain/release-team";
 import {sourceBasis} from "../domain/release-team/qa";
 import type {BudgetLimit,Meter} from "../domain/budget";
-import {activeModels,reviewCompletion,selectModel} from "./model";
+import {priceDate,activeModels,reviewCompletion,selectModel} from "./model";
 import {backgroundProjectAccess,reader} from "./jira-evidence";
 import {ProjectRecords,runtimeSettings} from "./hosts/project";
 import {projectEvidence} from "./project-evidence";
@@ -16,7 +16,7 @@ const id=z.string().trim().min(1).max(255);
 const positive=z.number().int().positive();
 const scope={
   installationId:id,accountId:id,teamId:id,projectId:id,issueId:id,generation:z.number().int().nonnegative(),
-  expiresAt:positive,inputRate:positive,outputRate:positive,
+  expiresAt:positive,asOf:priceDate.optional(),inputRate:positive,outputRate:positive,
   maxInputTokens:positive,maxOutputTokens:positive,dailyCost:positive,dailyCalls:positive,rootCost:positive,rootCalls:positive
 };
 // The grant names its provider. A model of one provider is never accepted under the other.
