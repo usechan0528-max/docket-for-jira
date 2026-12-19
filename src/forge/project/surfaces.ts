@@ -59,6 +59,28 @@ export interface ReviewerActivityRow {
 
 export type ActivityItem = (ActivityRow | ReviewerActivityRow) & { seq: number };
 
+/** Contract of the `waitingOn.detail` host action (data of a successful result). */
+export interface WaitingDetail {
+  ok: true;
+  request: WaitingEntry & { issueKey: string };
+  /** Jira's own status. It never decides the request. */
+  jiraStatus: IssueAssessment["jiraStatus"];
+  /** Whether a reply is linked, and whether that reply stops short of fulfilment. */
+  reply: { linked: boolean; acknowledgedOnly: boolean };
+  /** Docket's fulfilment judgement. */
+  fulfilment: { state: AssessedRequest["state"]; fulfilledBy: AccountId | null };
+  /** What this viewer may do. canHide changes personal tabs only; canCorrect changes the team result. */
+  viewer: { hidden: boolean; canHide: boolean; canCorrect: boolean; canFollowUp: boolean };
+  /** Pass as expectedVersion to `correct`. */
+  decisionVersion: number;
+  decisions: Array<Pick<Decision, "version" | "action" | "reason" | "reviewerId" | "at">>;
+  /** Newest first: what changed, from and to, and the rule version applied at the time. */
+  activity: ActivityItem[];
+  policyVersion: string;
+  resultVersion: number | null;
+  basedOn: string;
+}
+
 export interface PolicyVersionRecord {
   number: number;
   policy: RequestPolicy;
@@ -231,6 +253,46 @@ export class ProjectReviewService {
       ...(options.timeZone ? { timeZone: options.timeZone } : {}),
       hiddenRequestIds: [...(this.hidden.get(viewer) ?? [])]
     });
+  }
+
+  /**
+   * One request for the Waiting On detail view. It is found only among assessments the viewer
+   * can read right now, so an unknown id, another project's id and a revoked issue all answer
+   * NOT_AVAILABLE with nothing else. Reply, fulfilment and Jira status are reported apart.
+   */
+  async requestDetail(viewer: AccountId, requestId: string, options: { timeZone?: string } = {}): Promise<WaitingDetail | Failure<"NOT_AVAILABLE">> {
+    const found = await this.findRequest(viewer, requestId);
+    if (!found) return { ok: false, code: "NOT_AVAILABLE" };
+    const { request, assessment } = found;
+    const { bucket, assumedUtc } = dueBucket(request, this.options.clock(), options.timeZone);
+    const history = this.decisionsByRequest.get(requestId) ?? [];
+    const rows: ActivityItem[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = await this.activity(viewer, { issueId: assessment.issueId, cursor });
+      rows.push(...page.items.filter(row => row.requestId === requestId));
+      cursor = page.nextCursor;
+    } while (cursor !== null && rows.length < PAGE_SIZE);
+    const involved = request.requesterId === viewer || request.responderIds.includes(viewer);
+    const draft = await this.draftable(viewer, requestId);
+    return {
+      ok: true,
+      request: { ...request, issueKey: assessment.issueKey, bucket, assumedUtc,
+        risks: bucket === "overdue" ? [...request.risks, "overdue"] : [...request.risks] },
+      jiraStatus: { ...assessment.jiraStatus },
+      reply: { linked: request.replyLinked, acknowledgedOnly: request.replyLinked && request.state !== "fulfilled" },
+      fulfilment: { state: request.state, fulfilledBy: request.state === "fulfilled" ? request.fulfilledBy : null },
+      viewer: {
+        hidden: this.hidden.get(viewer)?.has(requestId) ?? false,
+        canHide: involved, canCorrect: this.reviewers.has(viewer), canFollowUp: draft.ok
+      },
+      decisionVersion: history.length,
+      decisions: history.map(d => ({ version: d.version, action: d.action, reason: d.reason, reviewerId: d.reviewerId, at: d.at })),
+      activity: rows.slice(0, PAGE_SIZE),
+      policyVersion: assessment.policyVersion,
+      resultVersion: await this.options.runtime.resultVersion(assessment.issueId),
+      basedOn: "Based on shared issue content"
+    };
   }
 
   async hide(viewer: AccountId, requestId: string): Promise<void> {

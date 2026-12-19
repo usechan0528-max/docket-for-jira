@@ -304,6 +304,8 @@ const payload = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("analysis.inventory"), cursor: z.string().regex(/^\d{1,6}$/).optional() }),
   z.object({ action: z.literal("analysis.analyzeNow"), issueId }),
   z.object({ action: z.literal("waitingOn"), tab: z.enum(["others", "me", "team"]), timeZone: z.string().min(1).max(64).optional() }),
+  z.strictObject({ action: z.literal("waitingOn.detail"), requestId, timeZone: z.string().min(1).max(64).optional() }),
+  z.strictObject({ action: z.literal("activity.detail"), rowId: z.string().trim().min(1).max(300) }),
   z.object({ action: z.literal("completionCheck"), issueId: issueId.optional() }),
   z.object({
     action: z.literal("activity"),
@@ -640,6 +642,16 @@ async function act(deps: ProjectHostDeps, caller: Caller, input: Parsed, runtime
     }
     case "waitingOn":
       return ok(await service.waitingOn(viewer, input.tab, input.timeZone ? { timeZone: input.timeZone } : {}));
+    case "waitingOn.detail": {
+      const detail = await service.requestDetail(viewer, input.requestId, input.timeZone ? { timeZone: input.timeZone } : {});
+      if (!detail.ok) return failed(detail.code);
+      const { ok: _ok, ...data } = detail;
+      return ok(data);
+    }
+    case "activity.detail": {
+      const detail = await service.activityDetail(viewer, input.rowId);
+      return detail.ok ? ok({ row: detail.row, current: detail.current }) : failed(detail.code);
+    }
     case "completionCheck": {
       const id = caller.issueId ?? input.issueId;
       if (!id) return fail("INVALID_INPUT");
