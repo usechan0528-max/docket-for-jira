@@ -174,6 +174,22 @@ test('A04: adding C5 fulfils only Q3, keeps Q4, and the diff names one change', 
   assert.deepEqual(diffAssessments(after, after), []);
 });
 
+test('a withdrawal or conflict that lands while the request is already in review is still recorded once', async () => {
+  const withdrawn = (await run(issue('PAY-142', 'done', [C1, C2, C3, C5, C6]))).assessment;
+  assert.ok(byId(withdrawn, Q3).reasons.includes('approval_withdrawn'));
+  // The approval and its withdrawal were analysed in one pass, so "fulfilled" was never stored in between.
+  const reviewing = reason => ({ ...withdrawn, requests: withdrawn.requests.map(r =>
+    r.id === Q3 ? { ...r, state: 'needs_review', reasons: [reason], risks: [] } : r) });
+  assert.deepEqual(diffAssessments(reviewing('third_party_claim'), withdrawn).map(c => [c.requestId, c.change, c.from, c.to]),
+    [[Q3, 'approval_withdrawn', 'needs_review', 'needs_review']]);
+  assert.deepEqual(diffAssessments(withdrawn, withdrawn), []);
+  assert.deepEqual(diffAssessments(reviewing('third_party_claim'), reviewing('conflicting_evidence')).map(c => [c.change, c.from, c.to]),
+    [['conflict', 'needs_review', 'needs_review']]);
+  // Other reason changes inside review stay silent.
+  assert.deepEqual(diffAssessments(reviewing('third_party_claim'), reviewing('rejected')), []);
+  assert.deepEqual(diffAssessments(withdrawn, reviewing('third_party_claim')), []);
+});
+
 test('A05: an unmentioned approval goes to review and two Jin accounts stay separate', async () => {
   const JIN2 = 'j2';
   const c10 = comment('C10', 'PAY-160', '09:00', MINA, '배포 승인 부탁드립니다.');
