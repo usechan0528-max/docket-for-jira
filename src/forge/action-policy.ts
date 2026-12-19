@@ -160,6 +160,8 @@ export function liveApprovals(revisions:RevisionStore, caller:Caller, reportSink
         if(version===null) return false;
         const sources=await currentSources(record,revisions,caller);
         // Only a withdrawal may proceed on a changed target or edited evidence; a decision may not.
+        if (record.status==="superseded") return version!==record.target.sourceVersion && sources!=="gone";
+        if (record.status==="expired") return sources!=="gone";
         return record.status==="cancelled" ? sources!=="gone"
           : version===record.target.sourceVersion && sources==="current";
       }

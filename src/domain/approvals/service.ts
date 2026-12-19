@@ -223,12 +223,13 @@ export function approvalHandlers(ports: ApprovalPorts) {
     if (!(await ports.permissions.isEligibleApprover(me, record))) return failure("APPROVER_NOT_ELIGIBLE");
 
     const at = now();
+    const current = await ports.targets.currentVersion(plainTarget(record.target));
+    if (current === null) return failure("NOT_AVAILABLE");
+    if (current !== record.target.sourceVersion) {
+      await lapse(record, caller, "superseded");
+      return failure("TARGET_CHANGED");
+    }
     if (decision === "approve") {
-      const current = await ports.targets.currentVersion(plainTarget(record.target));
-      if (current !== record.target.sourceVersion) {
-        await lapse(record, caller, "superseded");
-        return failure("TARGET_CHANGED");
-      }
       if (recordHash(record) !== record.changeHash) return failure("INTEGRITY_ERROR");
       const denied = await recheck(ports, record, at);
       if (denied) return denied;

@@ -640,10 +640,10 @@ function ApprovalDetails({item}:{item:Approval}) {
   </section>;
 }
 
-export function ApprovalList({items,onReview}:{items:Approval[];onReview?:(id:string)=>void}) {
+export function ApprovalList({items,onReview}:{items:Approval[];onReview?:(id:string,item:Approval)=>void}) {
   if(!items.length) return <StatusNote title="No approvals to show">Only requests you can access appear here.</StatusNote>;
   return <ul style={listStyle}>{items.map(item=>{
-    return <li key={item.id} style={rowStyle}>
+    return <li key={JSON.stringify([item.visibility,item.target.projectId,item.id])} style={rowStyle}>
       <div className="docket-fields">
         <strong>{item.target.issueKey ?? item.target.projectId} · {item.action.replaceAll("_"," ")}</strong>
         <span className="docket-scope">{item.status.replaceAll("_"," ")}</span>
@@ -660,7 +660,7 @@ export function ApprovalList({items,onReview}:{items:Approval[];onReview?:(id:st
         </li>)}
       </ul>}
       <p>Expires {new Date(item.expiresAt).toLocaleString("en")}</p>
-      {onReview ? <button type="button" onClick={()=>onReview(item.id)}>Review changes</button>
+      {onReview ? <button type="button" onClick={()=>onReview(item.id,item)}>Review changes</button>
         : <ApprovalDetails item={item}/>}
     </li>;
   })}</ul>;
@@ -788,8 +788,13 @@ function JiraChange(){
 
 export function ApprovalInbox({initialRequestId="",project="",personal=false}:{initialRequestId?:string;project?:string;personal?:boolean}) {
   const [filter,setFilter]=useState<ApprovalFilter>("all");
-  const [selected,select]=useState(initialRequestId);
-  return <>{personal && !selected && <JiraChange/>}<ApprovalResults project={project} key={selected+"-"+filter} filter={filter} setFilter={setFilter} selected={selected} select={select}/></>;
+  const [selected,setSelected]=useState(initialRequestId);
+  const [linked,setLinked]=useState(project);
+  const select=(id:string,item?:Approval)=>{
+    setLinked(personal && item && (item.visibility==="project" || item.visibility==="team") ? item.target.projectId : project);
+    setSelected(id);
+  };
+  return <>{personal && !selected && <JiraChange/>}<ApprovalResults project={linked} key={selected+"-"+filter} filter={filter} setFilter={setFilter} selected={selected} select={select}/></>;
 }
 
 const reviewLabels={
@@ -828,8 +833,9 @@ function ReviewControls({item,submit,project}:{project:string;item:Approval;subm
 }
 
 function ApprovalResults({selected,select,filter,setFilter,project}:{project:string;
-  selected:string;select:(id:string)=>void;filter:ApprovalFilter;setFilter:(filter:ApprovalFilter)=>void
+  selected:string;select:(id:string,item?:Approval)=>void;filter:ApprovalFilter;setFilter:(filter:ApprovalFilter)=>void
 }) {
+  const [page,setPage]=useState(0);
   const load=useCallback(()=>selected ? loadApproval(selected,project) : loadApprovals(filter),[selected,filter,project]);
   const {data,refresh,notice}=usePage(load, "approvals");
   useEffect(()=>{
@@ -847,7 +853,7 @@ function ApprovalResults({selected,select,filter,setFilter,project}:{project:str
   return <>
     <header><h2>Approval Inbox</h2><button type="button" onClick={()=>void refresh()}>Refresh approvals</button></header>
     <p>Jira changes are disabled. Review decisions are recorded in Docket.</p>
-    {selected ? !project && <button type="button" onClick={()=>select("")}>Back to requests</button> :
+    {selected ? <button type="button" onClick={()=>select("")}>Back to requests</button> :
       <label>Show requests<select value={filter} onChange={e=>setFilter(e.target.value as ApprovalFilter)}>
         <option value="all">All accessible requests</option>
         <option value="awaiting_me">Awaiting me</option>
@@ -856,7 +862,11 @@ function ApprovalResults({selected,select,filter,setFilter,project}:{project:str
     {notice}
     {data && <div className="docket-reveal" style={{overflowWrap:"anywhere"}}>
       {!selected && <p role="status">{data.length} {data.length===1?"request":"requests"}</p>}
-      <ApprovalList items={data} onReview={selected?undefined:select}/>
+      <ApprovalList items={selected?data:data.slice(page*20,page*20+20)} onReview={selected?undefined:select}/>
+      {!selected && (page>0 || data.length>20) && <nav aria-label="Approval pages">
+        <button type="button" disabled={page===0} onClick={()=>setPage(page-1)}>Previous</button>
+        <button type="button" disabled={(page+1)*20>=data.length} onClick={()=>setPage(page+1)}>Next</button>
+      </nav>}
       {selected && data[0] && <ReviewControls project={project} item={data[0]} submit={save=>void refresh(save)}/>}
     </div>}
   </>;

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ApprovalRecord, ApprovalStore as Port } from "../domain/approvals/index.js";
-import { participants, recordHash } from "../domain/approvals/model.js";
+import { isLapsed, participants, recordHash } from "../domain/approvals/model.js";
 import { RevisionStore, scopeKey, type Scope } from "./storage.js";
 
 type ApprovalScope = Exclude<Scope, {area:"execution"}>;
@@ -105,10 +105,12 @@ export class ApprovalStore implements Port {
 
   async write(input: ApprovalRecord, expectedVersion: number): Promise<boolean> {
     const record=structuredClone(input);
+    const last=record.history.at(-1);
+    const expiry=last?.actorId==="system" && last.kind==="expired" && record.status==="expired";
     if (!Number.isSafeInteger(expectedVersion) || expectedVersion<0 ||
         !Number.isSafeInteger(record.version) || record.version!==expectedVersion+1 ||
         !record.id.trim() || !record.createKey.startsWith(record.requesterId+"|") ||
-        !record.createSignature.trim() || record.history.at(-1)?.actorId!==this.access.accountId ||
+        !record.createSignature.trim() || (!expiry && last?.actorId!==this.access.accountId) ||
         (expectedVersion===0 && record.requesterId!==this.access.accountId) ||
         !this.allowed(record,"write") || !await this.guardCurrent()) return false;
 
@@ -126,6 +128,8 @@ export class ApprovalStore implements Port {
           {resource,version:(await this.revisions.read(this.scope,resource))?.version ?? 0});
         await this.revisions.transition<Inbox,boolean>(this.scope,resource,{records:[]},state=>{
           const old=state.records.find(row=>row.id===record.id);
+          if (expiry && (!old || !isLapsed(old,last.at) || last.at>Date.now() ||
+              !isDeepStrictEqual(record,{...old,status:"expired",version:old.version+1,history:[...old.history,last]}))) throw rejected;
           if ((old?.version??0)!==expectedVersion ||
               (old && !this.allowed(old,"write")) || !this.allowed(record,"write") ||
               !matchesPrevious(record,old) ||

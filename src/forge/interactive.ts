@@ -210,7 +210,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
         expectedVersion:z.number().int().positive(),idempotencyKey:z.string().min(8).max(128)
       };
       const approval=z.discriminatedUnion("action",[
-        z.strictObject({action:z.literal("list"),filter:z.enum(["all","awaiting_me","requested_by_me"]).optional()}),
+        z.strictObject({action:z.literal("list"),offset:z.number().int().nonnegative().optional(),limit:z.number().int().positive().max(100).optional(),filter:z.enum(["all","awaiting_me","requested_by_me"]).optional()}),
         z.strictObject({action:z.literal("get"),requestId:confirmation.requestId,detailProjectId}),
         z.strictObject({action:z.literal("decide"),...confirmation,
           decision:z.enum(["approve","reject","request_changes"]),comment:z.string().trim().min(1).max(2000).optional()}),
@@ -221,6 +221,15 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
         confirmed:undefined as boolean|undefined,detailProjectId:undefined as string|undefined,...approval.data
       };
       if(linked && (!global || !(await forgePermissions(accountId).project(accountId,linked))?.browse)) return fail();
+      if(global && command.action==="list"){
+        const ids=new Set(await ProjectRecords.indexed(store,installationId));
+        const scopes:({kind:"personal"}|{kind:"project";projectId:string})[]=[{kind:"personal"}];
+        for(const id of ids){
+          if(!detailProjectId.safeParse(id).success || !(await forgePermissions(accountId).project(accountId,id))?.browse) continue;
+          scopes.push({kind:"project",projectId:id});
+        }
+        return approvalsHost(liveApprovals(store,caller,reportSink),{...caller,projectId:undefined},{...command,scopes});
+      }
       const bound=global?{...caller,projectId:linked}:caller;
       const query=global && !linked && command.action!=="list" ? {...command,scope:{kind:"personal"}} : command;
       return approvalsHost(liveApprovals(store,bound,reportSink),bound,query);

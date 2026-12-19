@@ -187,6 +187,8 @@ describe("finish-local workflow consistency regression suite", () => {
       excludedProjectIds: [],
     });
 
+    expect(mergeWorkItems({viewerId:"user-mina", now:BASE_ISO, jiraItems:[], tasks:[personalTask],
+      requests:[], excludedProjectIds:[]}).items).toEqual([]);
     const rel101Items = merged.items.filter((i) => i.issueId === "20101");
     expect(rel101Items).toHaveLength(1);
     expect(rel101Items[0]?.issueKey).toBe("REL-101");

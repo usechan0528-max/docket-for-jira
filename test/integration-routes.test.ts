@@ -568,3 +568,15 @@ test("overview waiting details fail closed for forged scopes and revoked access"
   fake.read=false;
   expect(await call("global","workspace.call",request)).toMatchObject({ok:false,code:"NOT_AVAILABLE"});
 });
+
+test("global approval pages include authorized indexed projects only while accessible",async()=>{
+  try {
+    const {store,review}=await reviewFixture("post_comment",{},false,true);
+    const projects={rev:1,data:["22","22"]};
+    await store.transition({area:"execution",installationId:"site"},"project-automation-index-v1",projects,()=>({state:projects,result:null}));
+    const query={action:"list",offset:0,limit:1};
+    expect(await review(query)).toMatchObject({ok:true,data:{total:1,items:[{id:"review1",target:{projectId:"22"}}]}});
+    fake.read=false;
+    expect(await review(query)).toMatchObject({ok:true,data:{total:0,items:[]}});
+  }finally{vi.restoreAllMocks();}
+});

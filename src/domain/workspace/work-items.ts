@@ -225,8 +225,9 @@ export function mergeWorkItems(input: MergeInput): MergeResult {
         // Converted task: the Jira item is the single entry and Jira fields win.
         if (!linked.taskId) linked.taskId = task.id;
         if (!items.includes(linked)) items.push(linked);
-        continue;
       }
+      // A converted task never falls back to a stale personal copy after Jira access changes.
+      continue;
     }
     items.push(personalItem(task));
   }
