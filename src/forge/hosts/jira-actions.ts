@@ -1,3 +1,4 @@
+import {stopCheck} from "../../domain/safety-center/controls.js";
 import { createHash } from "node:crypto";
 import {trackPending,type PendingAction} from "../pending-actions.js";
 import { z } from "zod";
@@ -43,6 +44,7 @@ export interface CurrentFieldReader {
 }
 
 export interface JiraActionsHostDeps {
+  commentPilot?:Omit<import("../../domain/actions/types.js").CommentPilot,"currentProject">;
   gates: Readonly<ReleaseGates>;
   revisions: RevisionStore;
   /** asUser-only Jira client (jira-write-forge.ts in production, a fake in tests). */
@@ -280,7 +282,24 @@ async function actionDeps(deps: JiraActionsHostDeps, caller: Caller, target: Tar
   if (!resolved) return null;
   const ports = approvalPortsFor(deps.approvals, caller, { kind: "project", projectId: resolved.projectId });
   const resolver = deps.resolver;
+  let pilotEpoch:number|undefined;
   return {
+    ...(deps.commentPilot===undefined ? {} : {commentPilot:{
+      ...deps.commentPilot,
+      async currentProject(issueId:string){
+        const live=await resolver.resolve(caller.installationId,{type:"issue",issueId});
+        if(!live || live.projectId!==resolved.projectId) return null;
+        const controls=await deps.controls.get(caller.installationId);
+        const {installationId,accountId}=caller;
+        if(!Number.isSafeInteger(controls.stopEpoch) || controls.installationId!==installationId ||
+          (pilotEpoch!==undefined && pilotEpoch!==controls.stopEpoch)) return null;
+        pilotEpoch=controls.stopEpoch;
+        const stopped=stopCheck(controls);
+        if(stopped({kind:"project",installationId,projectId:live.projectId}) ||
+          stopped({kind:"personal",installationId,ownerAccountId:accountId})) return null;
+        return live.projectId;
+      }
+    }}),
     jira: deps.jira,
     store: deps.dispatches?.(caller.installationId) ?? new RevisionDispatchStore(deps.revisions, caller.installationId),
     policy: createPolicyDecider({ ...ports, resolver }),

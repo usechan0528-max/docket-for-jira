@@ -111,9 +111,23 @@ export async function executeAction(
     if (decided) return decided;
   }
 
+  const pilot = deps.commentPilot;
+  const pilotCurrent = async () => {
+    if (!pilot || payload.kind !== "comment" || client.accountId !== caller.accountId ||
+        pilot.installationId !== caller.installationId || pilot.accountId !== caller.accountId ||
+        !pilot.projectId?.trim() || pilot.issueId !== payload.issueId || pilot.actionId !== draft.actionId ||
+        pilot.draftVersion !== draft.draftVersion || pilot.payloadHash !== payloadHash ||
+        !Number.isSafeInteger(pilot.expiresAt)) return false;
+    try {
+      return await pilot.currentProject(payload.issueId) === pilot.projectId &&
+        Date.parse(clock.now()) < pilot.expiresAt;
+    } catch { return false; }
+  };
+  if (pilot !== undefined && !await pilotCurrent()) return fail("NOT_PERMITTED");
   const mode = await deps.policy.decide({
     installationId: caller.installationId, accountId: caller.accountId, kind: payload.kind, target, actionId: draft.actionId
   });
+  if (pilot !== undefined && mode !== "require_approval") return fail("NOT_PERMITTED");
   if (mode === "disabled") return fail("NOT_PERMITTED");
   if (mode === "copy_only") return fail("COPY_ONLY");
   if (mode !== "automatic" && mode !== "require_approval") return fail("NOT_PERMITTED");
@@ -145,13 +159,13 @@ export async function executeAction(
     return fail(code);
   };
 
-  if (mode === "require_approval") {
-    const approval = await deps.approvals.verify({
-      installationId: caller.installationId, accountId: caller.accountId, actionId: draft.actionId, kind: payload.kind,
-      target, draftVersion: draft.draftVersion, payloadHash, at: clock.now()
-    });
-    if (!approval.valid) return block("APPROVAL_REQUIRED");
-  }
+  const verify = () => deps.approvals.verify({
+    installationId: caller.installationId, accountId: caller.accountId, actionId: draft.actionId, kind: payload.kind,
+    target, draftVersion: draft.draftVersion, payloadHash, at: clock.now()
+  });
+  const approval = mode === "require_approval" ? await verify() : undefined;
+  if (mode === "require_approval" && (approval?.valid !== true ||
+      (pilot !== undefined && !approval.approvalId?.trim()))) return block("APPROVAL_REQUIRED");
 
   const latest = await client.readTarget(target);
   if (!latest) return block("NOT_AVAILABLE");
@@ -169,6 +183,18 @@ export async function executeAction(
     target, at: clock.now(), dispatchId: claim.dispatchId
   });
   if (!admitted.ok) return block(admitted.code);
+
+  // Admission can wait on a shared volume reservation. Revalidate the same claim before sending.
+  if (pilot !== undefined) {
+    try {
+      const current = await verify();
+      if (!approval?.valid || current?.valid !== true || current.approvalId !== approval.approvalId)
+        return block("APPROVAL_REQUIRED");
+      if ((await client.readTarget(target))?.version !== draft.sourceVersion) return block("VERSION_CONFLICT");
+      if (await client.hasPermission(payload.kind,target) !== true || !await pilotCurrent())
+        return block("NOT_PERMITTED");
+    } catch { return block("NOT_AVAILABLE"); }
+  }
 
   let result: WriteResult;
   try {
