@@ -61,7 +61,7 @@ export interface PersonalTaskAnalytics {
   /** True once the task changed after creation; without dueHistory its first due date is then unknown. */
   edited: boolean;
   /** True when recording began after the task had already been edited: the first recorded value is not the original. */
-  dueHistoryPartial: boolean;
+  dueHistoryPartial?: boolean;
 }
 
 export interface PersonalTaskFeedCounts {
