@@ -140,9 +140,10 @@ try {
             : { scopeType: "personal", installationId: "install", ownerAccountId: "viewer" },
           { density: "Comfortable", widgetOrder: DEFAULT_PERSONAL_WIDGET_ORDER, hiddenWidgetIds: [] },
           {
-            myDayTasks: [{ id: "t1", title: LONG_BILINGUAL_QUOTE }],
+            myDayTasks: [{ id: "t1", title: LONG_BILINGUAL_QUOTE,route:"/tasks/t1" }],
+            approvals:[{approvalId:"apr-1",issueKey:"PAY-142",route:"/approvals/apr-1"}],
             aiTeams: [{ name: "Release Review Team", status: "Active" }],
-            waitingOn: [{ issueKey: "PAY-42" }, { issueKey: "HIDDEN-99" }],
+            waitingOn: [{ issueKey: "PAY-42",requestId:"45/C1#0",route:"/project/22/waiting/45%2FC1%230" }, { issueKey: "HIDDEN-99" }],
             risks: [{ issueKey: "PAY-42", severity: "High" }]
           }
         )
@@ -181,7 +182,7 @@ try {
       assert.equal(event.expectedVersion,delegationVersion++);
       delegationStatus={pause:"paused",resume:"running",stop:"cancelled"}[event.operation];
     }
-    return {ok:true,workflow:{taskId:"original-task",status:delegationStatus,version:delegationVersion,
+    return {ok:true,workflow:{taskId:"original-task",reportThreadId:"msg",status:delegationStatus,version:delegationVersion,
       delegation:{members:["qa"],deadline:Date.parse("2026-12-20T12:00:00Z"),recurrence:"once",
         completion:"Return findings",mode:"assist",strategy:"sequential"}}};
   });
@@ -210,7 +211,7 @@ try {
     return {ok:true,data:{items:[]}};
   });
   let readApproval=true;
-  let approvalDeadline=0;
+  let approvalDeadline=0, freshReview=false;
   const approvalCalls=[];
   await page.exposeFunction("readInbox",payload=>{
     approvalCalls.push(payload);
@@ -223,6 +224,7 @@ try {
       requirements:[{id:"default",mode:"single",awaiting:["Mina"],approvedBy:[],satisfied:false}],
       diff:[{field:"comment",before:null,after:"<script>untrusted</script>"}]};
     if(payload.action==="get") {
+      if(freshReview) return {ok:true,data:{...item,targetChanged:false,canDecide:true,canCancel:true}};
       approvalDeadline ||= Date.now()+1500;
       const status=Date.now()>=approvalDeadline?"expired":"pending";
       return {ok:true,data:{...item,expiresAt:approvalDeadline,status,targetChanged:true}};
@@ -246,7 +248,40 @@ try {
           }
           return { ok: true, data: [] };
         }
+        if(name==="invoke" && args.functionKey==="guardian.preferences"){
+          const updated=args.payload.action==="area";
+          if(updated && (args.payload.installationVersion!==1 || args.payload.expectedVersion!==0 ||
+            args.payload.mode!=="observe" || !args.payload.idempotencyKey)) return {ok:false};
+          return {ok:true,data:{effective:"off",configured:updated?"observe":"alert",gated:true,adjustable:true,
+            version:updated?1:0,installationVersion:1,ceiling:"alert",canManageSite:false}};
+        }
+        if(name==="invoke" && args.functionKey==="safety.scope"){
+          const period={calls:{total:1,guardian:1},tokens:{input:10,output:5,unmeasuredCalls:0},
+            durationMs:25,peakConcurrency:1,held:20,unresolved:1,guardian:{estimated:0,reserved:20},cost:{reserved:20,estimated:0,confirmed:0,unmeasuredCalls:1,unconfirmedCalls:1}};
+          return {ok:true,data:{paused:args.payload.action==="pause",version:1,siteStopped:false,
+            guardian:"off",currency:"USD",monthEnd:null,periods:{day:period,week:period,month:period}}};
+        }
+        if(name==="invoke" && args.functionKey==="jira.actions"){
+          const {action,taskId,projectId,issueTypeId,mapping}=args.payload;
+          const draft={actionId:"act-local",draftVersion:1,payloadHash:"hash",payload:{kind:"comment",issueId:"45",body:"Review build"}};
+          if(action==="draft" && JSON.stringify(args.payload.payload)===JSON.stringify(draft.payload)) return {ok:true,data:draft};
+          if(action==="preview") return {ok:true,data:{draft,before:{comment:null},after:{comment:"Review build"},
+            stale:false,permitted:true,canConfirm:true,writesEnabled:true,approvalRequired:false}};
+          if(action==="confirm"){
+            window.confirmedChange=args.payload;
+            return {ok:false,code:"RESULT_UNKNOWN"};
+          }
+          if(action==="reconcile") return {ok:true,data:{status:"succeeded"}};
+          if(action!=="convertPreview" || Object.keys(mapping).join()!=="summary") return {ok:false};
+          return {ok:true,data:{taskId,projectId,issueTypeId,taskVersion:1,writesEnabled:false,
+            diff:[{name:"Summary",publicValue:"Selected title"}],missingRequired:["assignee"],
+            visibility:{message:"Visible to project members."},notIncluded:{notes:1,attachments:2}}};
+        }
         if (name === "invoke" && args.functionKey === "workspace.call") {
+          if(args.payload.action==="waitingOn.detail"){
+            window.lastWaitingQuery=args.payload;
+            return {ok:false,code:"NOT_AVAILABLE"};
+          }
           return window.workspaceCall(args.payload);
         }
         if (name === "invoke" && args.functionKey === "approval.call") {
@@ -310,8 +345,35 @@ try {
   await checkViewports("jira:globalPage");
   await checkLightAndDark("jira:globalPage");
 
+  await button("Safety Center").click();
+  await page.getByText("Guardian · off").waitFor();
+  await button("Pause area").click();
+  await button("Confirm pause").click();
+  await button("Resume area").waitFor();
+  await page.getByText("Guardian preferences",{exact:true}).click();
+  const mode=page.getByLabel("Area review mode");
+  await mode.waitFor();
+  assert.equal(await mode.locator("option").count(),3);
+  await mode.selectOption("observe");
+  await button("Save area mode").click();
+  await page.getByText(/Configured: observe/).waitFor();
+  await page.getByText(/Applied: off/).waitFor();
+  assert.equal(await page.getByText(/20 held within reservations/).count(),3);
+  await page.getByText(/Estimated month-end cost · Unavailable/).waitFor();
+  await checkViewports("Safety Center");
+  await button("Back to workspace").click();
   await page.getByRole("button",{name:"My Tasks",exact:true}).click();
   const tasks=page.locator(".work-view");
+  const conversion=tasks.getByText("Convert to Jira",{exact:true});
+  await conversion.click();
+  await tasks.getByLabel("Project ID",{exact:true}).fill("22");
+  await tasks.getByLabel("Issue type ID").fill("101");
+  await button("Preview public fields").click();
+  await tasks.getByText(/Selected title/).waitFor();
+  await tasks.getByText(/Required fields: assignee/).waitFor();
+  await tasks.getByLabel("Project ID",{exact:true}).fill("23");
+  assert.doesNotMatch(await tasks.innerText(),/Selected title/);
+  await conversion.click();
   const planning=page.getByText("Planning preferences",{exact:true});
   await planning.click();
   await page.getByLabel("Include PAY").uncheck();
@@ -481,6 +543,7 @@ try {
   await selectTask.click();
   assert.equal(await panel.getByText(/Another user's work/).count(),0);
   await panel.getByText("Task original-task · running").waitFor();
+  await panel.getByText(/Report to thread msg/).waitFor();
   await panel.getByRole("button",{name:"Pause assignment"}).click();
   await panel.getByText("Task original-task · paused").waitFor();
   await panel.getByRole("button",{name:"Resume assignment"}).click();
@@ -498,6 +561,19 @@ try {
   await page.getByRole("heading", { name: "My Workspace" }).waitFor();
 
   await button("Approval Inbox").click();
+  await page.getByText("Prepare a Jira change",{exact:true}).click({timeout:2000});
+  await page.getByLabel("Jira issue ID",{exact:true}).fill("45");
+  await page.getByLabel("Comment text",{exact:true}).fill("Review build");
+  await button("Preview change").click();
+  await button("Review posting").click();
+  assert.equal(await page.evaluate(()=>window.confirmedChange),undefined);
+  await page.getByRole("dialog").getByRole("button",{name:"Confirm Jira change"}).click();
+  await button("Check posting result").click();
+  await page.getByText("Jira change verified.",{exact:true}).waitFor();
+  const sent=await page.evaluate(()=>window.confirmedChange);
+  assert.equal(sent.confirmed,true);
+  assert.equal(sent.payloadHash,"hash");
+  assert.equal(sent.draftVersion,1);
   await page.getByLabel("Show requests").selectOption("awaiting_me");
   await button("Review changes").click();
   await page.getByText(/Jira target has changed/).waitFor();
@@ -508,6 +584,16 @@ try {
   await page.getByText("<script>untrusted</script>",{exact:true}).waitFor();
   await checkViewports("Approval details");
   await page.getByText("expired",{exact:true}).waitFor();
+  assert.equal(await button("Reject").count(),0);
+  freshReview=true;
+  await button("Refresh approvals").click();
+  await button("Reject").click();
+  assert.equal(approvalCalls.at(-1).action,"get");
+  await button("Confirm rejection").click();
+  await page.getByText("Review release").waitFor();
+  const decision=approvalCalls.find(c=>c.action==="decide");
+  assert.deepEqual(decision,{action:"decide",decision:"reject",requestId:"apr-1",expectedVersion:3,
+    confirmed:true,idempotencyKey:decision.idempotencyKey});
   readApproval=false;
   await button("Refresh approvals").click();
   await page.getByRole("alert").waitFor();
@@ -537,6 +623,22 @@ try {
   const overviewText = await page.locator("body").innerText();
   assert.ok(overviewText.includes("결제 배포(PAY-42)"), "Long Korean quote missing in Overview");
   assert.doesNotMatch(overviewText, /HIDDEN-99/, "Inaccessible issue leaked in Overview");
+  await button("Open waiting request").click();
+  await page.getByRole("alert").waitFor();
+  const waitingQuery=await page.evaluate(()=>window.lastWaitingQuery);
+  assert.equal(waitingQuery.requestId,"45/C1#0");
+  assert.equal(waitingQuery.detailProjectId,"22");
+  assert.doesNotMatch(await page.locator("body").innerText(),/PAY-42/);
+  await button("Back to overview").click();
+  await button("Open approval").click();
+  await page.getByRole("alert").waitFor();
+  assert.deepEqual(approvalCalls.at(-1),{action:"get",requestId:"apr-1"});
+  assert.doesNotMatch(await page.locator("body").innerText(),/Review release|PAY-142/);
+  await button("Back to workspace").click();
+  await button("Overview").click();
+  await button("Open task").click();
+  await page.getByRole("alert").waitFor();
+  assert.doesNotMatch(await page.locator("body").innerText(),/PAY-42/);
   await button("Back to workspace").click();
 
   // Knowledge: search long bilingual quote verbatim across all viewports

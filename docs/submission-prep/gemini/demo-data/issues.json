@@ -1,0 +1,127 @@
+{
+  "schemaVersion": "1.0.0",
+  "syntheticOnly": true,
+  "issues": [
+    {
+      "key": "REL-101",
+      "projectId": "10420",
+      "summary": "Checkout webhook idempotency release gate",
+      "issueType": "Story",
+      "jiraStatus": "Done",
+      "assigneeId": "usr-sam",
+      "reporterId": "usr-mina",
+      "dueDate": "2026-12-22",
+      "securityLevel": "public",
+      "scenarioTag": "hero-done-but-unapproved"
+    },
+    {
+      "key": "REL-102",
+      "projectId": "10420",
+      "summary": "API latency benchmark verification",
+      "issueType": "Task",
+      "jiraStatus": "In Progress",
+      "assigneeId": "usr-sam",
+      "reporterId": "usr-mina",
+      "dueDate": "2026-12-22",
+      "securityLevel": "public",
+      "scenarioTag": "completed-request"
+    },
+    {
+      "key": "REL-103",
+      "projectId": "10420",
+      "summary": "Billing ledger schema migration plan",
+      "issueType": "Story",
+      "jiraStatus": "In Progress",
+      "assigneeId": "usr-sam",
+      "reporterId": "usr-mina",
+      "dueDate": "2026-12-22",
+      "securityLevel": "public",
+      "scenarioTag": "conditional-approval"
+    },
+    {
+      "key": "REL-104",
+      "projectId": "10420",
+      "summary": "Peak checkout load test sign-off",
+      "issueType": "Task",
+      "jiraStatus": "Done",
+      "assigneeId": "usr-sam",
+      "reporterId": "usr-mina",
+      "dueDate": "2026-12-21",
+      "securityLevel": "public",
+      "scenarioTag": "missing-evidence"
+    },
+    {
+      "key": "REL-105",
+      "projectId": "10420",
+      "summary": "Partner webhook schema freeze",
+      "issueType": "Story",
+      "jiraStatus": "In Progress",
+      "assigneeId": "usr-mina",
+      "reporterId": "usr-mina",
+      "dueDate": "2026-12-22",
+      "securityLevel": "public",
+      "blockedByIssueKey": "REL-106",
+      "scenarioTag": "blocked-dependency"
+    },
+    {
+      "key": "REL-106",
+      "projectId": "10420",
+      "summary": "Publish signed webhook contract specification",
+      "issueType": "Task",
+      "jiraStatus": "In Progress",
+      "assigneeId": "usr-sam",
+      "reporterId": "usr-mina",
+      "dueDate": "2026-12-19",
+      "securityLevel": "public",
+      "scenarioTag": "overdue-deliverable"
+    },
+    {
+      "key": "REL-107",
+      "projectId": "10420",
+      "summary": "Refund retry hotfix backport sign-off",
+      "issueType": "Bug",
+      "jiraStatus": "Done",
+      "assigneeId": "usr-sam",
+      "reporterId": "usr-mina",
+      "dueDate": "2026-12-21",
+      "securityLevel": "public",
+      "scenarioTag": "approval-withdrawal"
+    },
+    {
+      "key": "REL-108",
+      "projectId": "10420",
+      "summary": "Vendor payment processor contract audit",
+      "issueType": "Task",
+      "jiraStatus": "In Progress",
+      "assigneeId": "usr-mina",
+      "reporterId": "usr-mina",
+      "dueDate": "2026-12-23",
+      "securityLevel": "Administrators",
+      "scenarioTag": "permission-restricted-issue"
+    },
+    {
+      "key": "REL-109",
+      "projectId": "10420",
+      "summary": "Observability alert routing verification",
+      "issueType": "Task",
+      "jiraStatus": "In Progress",
+      "assigneeId": "usr-jin",
+      "reporterId": "usr-mina",
+      "dueDate": "2026-12-22",
+      "securityLevel": "public",
+      "scenarioTag": "duplicated-event-idempotency"
+    },
+    {
+      "key": "REL-110",
+      "projectId": "10420",
+      "summary": "Post-release documentation cleanup",
+      "issueType": "Task",
+      "jiraStatus": "To Do",
+      "assigneeId": "usr-mina",
+      "reporterId": "usr-mina",
+      "dueDate": "2026-12-24",
+      "securityLevel": "public",
+      "scenarioTag": "no-explicit-requests"
+    }
+  ]
+}

@@ -454,3 +454,13 @@ test('discovery needs verified, individually assigned open requests and binds ap
   assert.deepEqual((await list(ws)).candidates,[]);
   assert.equal(jira.calls.writes,0);
 });
+
+test('duplicate discoveries collapse across batches without hiding distinct work on the same issue',async()=>{
+  const {ws}=await scenario();
+  const evidence=[{issueId:'10142',quote:'rehearse demo'},{issueId:'10142',quote:'before Friday'}];
+  const item={id:'demo-one',title:'Rehearse demo',evidence};
+  assert.equal(await ws.ai.proposeCandidates(SCOPE,[item,{...item,id:'duplicate',evidence:[...evidence].reverse()}]),1);
+  assert.equal(await ws.ai.proposeCandidates(SCOPE,[{...item,id:'again',title:' Rehearse demo '}]),0);
+  assert.equal(await ws.ai.proposeCandidates(SCOPE,[{...item,id:'other',title:'Record demo'}]),1);
+  assert.deepEqual((await list(ws)).candidates.map(c=>c.id),['demo-one','other']);
+});

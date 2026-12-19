@@ -1,5 +1,7 @@
 # 최종 통합 검토와 잔여 업무
 
+> 이 문서는 통합 전 기록이다. 최신 판정은 [전체 통합 후 PRD 재검토](FINAL_INTEGRATION_REVIEW.md)를 참조한다.
+
 기준 커밋 `4cb9caf` · [PRD](PRD.md) · [인수 기준](DELIVERY.md) · [A01–A37](ACCEPTANCE.md) · [작업자별 지시문](FINAL_ASSIGNMENTS.md)
 
 ## 판정 기준

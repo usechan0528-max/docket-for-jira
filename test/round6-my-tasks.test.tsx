@@ -85,3 +85,14 @@ test("relationship counts include each visible work item once",()=>{
   expect(display("all")).toContain("Waiting on others 1 · Needs review 1");
   expect(display("done")).toContain("Waiting on others 0 · Needs review 0");
 });
+
+test("shows capacity, dependency dates and weighted priority without disclosing a hidden dependency",()=>{
+  const work=workSnapshot.parse({...base,view:"list",list:{rows:[{...row,priority:{score:30,
+    factors:[{factor:"urgency",value:1,weight:30,contribution:30}]}}]},conflicts:[
+    {type:"overload",date:base.today,itemIds:[row.itemId],minutes:130,capacityMinutes:90},
+    {type:"dependency_order",itemId:row.itemId,dependsOn:"SECRET-2",dueDate:base.today,dependencyDueDate:"2026-12-21"}]});
+  const html=renderToStaticMarkup(<WorkView work={work} filter="all" onView={()=>{}} onPlan={()=>{}} personal={()=>null}/>);
+  expect(html).toContain("40 min over capacity");
+  expect(html).toContain("30 of 30 points");
+  expect(html).not.toMatch(/SECRET-2|2026-12-21/);
+});

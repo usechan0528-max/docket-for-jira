@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { MESSENGER_COMMANDS, type MessengerCommand } from "../../src/domain/messenger";
+import { validCommandInput, MESSENGER_COMMANDS, type MessengerCommand } from "../../src/domain/messenger";
 import { AiBadge, Confirmation } from "../components/Workspace";
 import "./messenger.css";
 
@@ -85,7 +85,7 @@ export function composeMessage(room: RoomView, draft: Draft) {
   if (!room.canSend || !text || text.length > 12000) return null;
   const command = text.split(/\s+/)[0];
   if (text.startsWith("/") && !allowedCommands(room).some(c => c === command)) return null;
-  if (command==="/schedule" && (!draft.scheduledAt || !text.slice(9).trim() || text.slice(9).trim().startsWith("/"))) return null;
+  if (!validCommandInput(text,draft.parentId,!!draft.scheduledAt)) return null;
   const ref = room.references.find(r => r.id === draft.reference);
   if (draft.reference && !ref) return null;
   if (draft.parentId && !room.messages.some(m => m.id === draft.parentId && !m.parentId)) return null;

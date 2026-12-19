@@ -4,11 +4,13 @@ import {definitionJourney} from "./studio-definition-journeys";
 import {connectSource,readableDocuments,type ReadReference} from "./studio-references";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { COACHING_MODES } from "../domain/coach";
+import { COACHING_MODES, buildCoachBrief } from "../domain/coach";
 import type { LibraryScope } from "../domain/library";
 import type { MemoryAgent } from "../domain/memory/types";
 import type { StudioDeploymentActor } from "./studio-deployments";
 import type { TrackCPersistentHost } from "./track-c-host";
+import type { StudioReportingStore } from "./studio-reporting";
+import type { StudioReportRuntime } from "./studio-report-runtime";
 
 const id=z.string().trim().min(1).max(255);
 const project=z.string().regex(/^[1-9]\d{0,254}$/);
@@ -26,9 +28,19 @@ async function memoryAgents(host:TrackCPersistentHost,scope:LibraryScope):Promis
     ...(await host.listDefinitions(scope)).filter(d=>d.kind==="agent").map(d=>({agentId:d.definitionId,name:d.name}))];
 }
 
+export interface LivePorts {
+  /** Approvals still waiting on this team. A leader change marks them for revalidation; it never inherits them. */
+  readonly pendingApprovals?:(deploymentId:string)=>Promise<readonly string[]>;
+  /** The caller's saved reporting settings (P08). Without it the reports.* operations are unavailable. */
+  readonly reporting?:StudioReportingStore;
+  /** The caller's own delivered reports and acknowledgement (P08). Never another person's queue. */
+  readonly reportDelivery?:Pick<StudioReportRuntime,"inbox"|"acknowledge"|"settingsChanged">;
+}
+
 export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope,actor:StudioDeploymentActor,
-  name:string,fields:Record<string,unknown>,browse:(id:string)=>Promise<boolean>,readReference?:ReadReference) {
+  name:string,fields:Record<string,unknown>,browse:(id:string)=>Promise<boolean>,readReference?:ReadReference,ports:LivePorts={}) {
   const {deployments,skills,knowledgeMemory:km,workspaceData:work}=host;
+  const coachData=()=>host.getInsightsAndCoach(actor,scope);
   const definition=await definitionJourney(host,scope,actor,name,fields,browse);
   if(definition!==undefined) return definition;
   switch(name) {
@@ -87,7 +99,20 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
         // Only meaningful for an AI leader. The store checks it is a current AI member.
         leaderAgentId:id.optional()
       })}).parse(fields);
-      return (await deployments.updateLeadership(actor,scope,a.deploymentId,a.expectedVersion,a.patch)).deployment;
+      const pendingApprovalIds=[...await ports.pendingApprovals?.(a.deploymentId) ?? []];
+      return (await deployments.updateLeadership(actor,scope,a.deploymentId,a.expectedVersion,{...a.patch,pendingApprovalIds})).deployment;
+    }
+    case "studio.leadership.suspend": {
+      const a=z.strictObject({...target,suspended:z.boolean()}).parse(fields);
+      const pendingApprovalIds=[...await ports.pendingApprovals?.(a.deploymentId) ?? []];
+      return (await deployments.setLeaderSuspended(actor,scope,a.deploymentId,a.expectedVersion,a.suspended,pendingApprovalIds)).deployment;
+    }
+    case "studio.projects": {
+      if(scope.scopeType!=="personal") deny();
+      const a=z.strictObject({...target,projectIds:z.array(project).max(30)}).parse(fields);
+      // Every project is checked again, including the ones already linked.
+      for(const p of new Set(a.projectIds)) if(!await browse(p)) deny();
+      return (await deployments.updateProjects(actor,scope,a.deploymentId,a.expectedVersion,a.projectIds)).deployment;
     }
     case "studio.consent": {
       if(scope.scopeType!=="personal") deny();
@@ -189,13 +214,40 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
     }
     case "memory.decide": {
       const a=z.strictObject({proposalId:id,decision:z.enum(["approve","reject"]),
-        memoryScope:z.enum(["project_only","agent_common"]).optional(),projectId:project.optional()}).parse(fields);
+        memoryScope:z.enum(["project_only","agent_common"]).optional(),projectId:project.optional(),
+        // Optional lifetime. After it the memory stops applying and its text is removed.
+        expiresInDays:z.number().int().min(1).max(365).optional()}).parse(fields);
       if(a.decision==="reject") return km.decideMemory(scope,a.proposalId,{decision:"reject"});
       // An approval that does not name a scope is kept to one project. Agent-common is always an explicit choice.
       const memoryScope=a.memoryScope ?? "project_only";
       if(memoryScope==="project_only" && (!a.projectId || !await browse(a.projectId))) deny();
       return km.decideMemory(scope,a.proposalId,{decision:"approve",memoryScope,
-        projectId:memoryScope==="project_only"?a.projectId:undefined});
+        projectId:memoryScope==="project_only"?a.projectId:undefined,
+        expiresAtMs:a.expiresInDays ? host.now()+a.expiresInDays*86_400_000 : null});
+    }
+    case "memory.search": {
+      const a=z.strictObject({query:z.string().trim().min(1).max(200),projectId:project.optional(),agentId:id.optional()}).parse(fields);
+      const agentId=a.agentId ?? DEFAULT_MEMORY_AGENT;
+      if(!(await memoryAgents(host,scope)).some(agent=>agent.agentId===agentId)) deny();
+      // Same rule as a run: project memory is searched only for a project the caller can open now.
+      if(a.projectId && !await browse(a.projectId)) deny();
+      return {agentId,memories:await km.searchLongTermMemory(scope,{agentId,projectId:a.projectId,query:a.query})};
+    }
+    case "memory.history": {
+      const a=z.strictObject({agentId:id.optional()}).parse(fields);
+      const agentId=a.agentId ?? DEFAULT_MEMORY_AGENT;
+      if(!(await memoryAgents(host,scope)).some(agent=>agent.agentId===agentId)) deny();
+      const entries=[];
+      const open=new Map<string,boolean>();
+      for(const entry of await km.listMemoryHistory(scope,agentId)) {
+        if(entry.projectId) {
+          if(!open.has(entry.projectId)) open.set(entry.projectId,await browse(entry.projectId));
+          // Memory of a project the caller can no longer open is not listed at all.
+          if(!open.get(entry.projectId)) continue;
+        }
+        entries.push(entry);
+      }
+      return {agentId,entries};
     }
     case "memory.enable": {
       const {memoryId}=z.strictObject({memoryId:id}).parse(fields);
@@ -216,21 +268,81 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
       else await km.disableMemory(scope,memoryId);
       return null;
     }
-    case "insights.get": empty.parse(fields); return host.getInsightsAndCoach(actor,scope);
+    case "reports.settings.get":
+    case "reports.settings.save":
+    case "reports.settings.preview":
+    case "reports.snooze": {
+      const reporting=ports.reporting ?? deny();
+      if(actor.accountId!==scope.ownerAccountId) deny();
+      if(name==="reports.settings.get") { empty.parse(fields); return reporting.get(scope); }
+      if(name==="reports.settings.preview") return reporting.preview(scope,fields);
+      const owner={installationId:scope.installationId,accountId:actor.accountId};
+      // Waiting reports are decided again under the new settings (a shorter snooze or quiet window applies).
+      const changed=async<T>(saved:T)=>{ await ports.reportDelivery?.settingsChanged(owner).catch(()=>undefined); return saved; };
+      if(name==="reports.snooze") {
+        const a=z.strictObject({expectedVersion:z.number().int().nonnegative(),minutes:z.number().int().min(0).max(10080),
+          incidentId:id.optional()}).parse(fields);
+        return changed(await reporting.snooze(scope,a.expectedVersion,a.minutes,a.incidentId));
+      }
+      const a=z.strictObject({expectedVersion:z.number().int().nonnegative(),settings:z.unknown()}).parse(fields);
+      return changed(await reporting.save(scope,a.expectedVersion,a.settings));
+    }
+    case "reports.inbox":
+    case "reports.acknowledge": {
+      const delivery=ports.reportDelivery ?? deny();
+      if(scope.scopeType!=="personal" || actor.accountId!==scope.ownerAccountId) deny();
+      const owner={installationId:scope.installationId,accountId:actor.accountId};
+      if(name==="reports.inbox") {
+        empty.parse(fields);
+        return (await delivery.inbox(owner)).slice(0,50).map(e=>({incidentId:e.incidentId,version:e.version,eventType:e.eventType,
+          severity:e.severity,destination:e.destination,reason:e.reason,fallback:e.fallback,summary:e.summary,at:e.at,
+          acknowledged:e.acknowledged,taskId:e.taskId,rootTaskId:e.rootTaskId}));
+      }
+      const {incidentId}=z.strictObject({incidentId:id}).parse(fields);
+      await delivery.acknowledge(owner,incidentId);
+      return {acknowledged:true};
+    }
+    case "insights.get": empty.parse(fields); return coachData();
     case "insights.consent": {
       const record=await work.setConsent(scope,z.strictObject({active:z.boolean()}).parse(fields).active);
+      if(!record.active) {
+        // Withdrawal removes what the coach kept and what it was still waiting to propose.
+        await work.clearCoachData(scope);
+        await km.withdrawPendingProposals(scope,"coach:");
+      }
       return {active:record.active,version:record.consentVersion};
+    }
+    case "coach.settings": {
+      if(!(await work.getConsent(scope)).active) deny();
+      const hour=z.number().int().min(0).max(23);
+      const a=z.strictObject({mode:z.enum(COACHING_MODES).optional(),customWeeklyCap:z.number().int().min(0).max(14).nullable().optional(),
+        quietHoursUtc:z.strictObject({startHour:hour,endHour:hour}).nullable().optional(),
+        goals:z.array(z.strictObject({goalId:id,title:z.string().trim().min(1).max(200),baselineValue:z.number().finite(),
+          targetValue:z.number().finite(),checkInDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/)})).max(10).optional()
+      }).refine(v=>Object.values(v).some(x=>x!==undefined)).parse(fields);
+      const saved=await work.configureCoach(scope,a);
+      return {mode:saved.mode,customWeeklyCap:saved.customWeeklyCap,quietHoursUtc:saved.quietHoursUtc,goals:saved.goals};
+    }
+    case "coach.brief": {
+      empty.parse(fields);
+      // Without consent nothing is read or computed.
+      if(!(await work.getConsent(scope)).active) return {status:"consent_required"};
+      const data=await coachData();
+      if(!data.consentActive || !data.insights.metrics) return {status:"consent_required"};
+      const kept=await work.getCoachState(scope);
+      return {status:"ok",...buildCoachBrief(data.insights.metrics,{periodDays:30}),
+        settings:{mode:kept.mode,customWeeklyCap:kept.customWeeklyCap,quietHoursUtc:kept.quietHoursUtc}};
     }
     case "coach.mode":
       // Coach settings are only stored while Work Insights consent is active.
       if(!(await work.getConsent(scope)).active) deny();
       await work.configureCoach(scope,z.strictObject({mode:z.enum(COACHING_MODES)}).parse(fields));
-      return (await host.getInsightsAndCoach(actor,scope)).coachingPlan;
+      return (await coachData()).coachingPlan;
     case "coach.feedback": {
       const a=z.strictObject({suggestionId:id,decision:z.enum(["accept","edit","later","reject"])}).parse(fields);
       // Read the suggestion from the current plan. Client text never reaches memory.
       const accepted=a.decision==="accept"
-        ? (await host.getInsightsAndCoach(actor,scope).catch(()=>null))?.coachingPlan.suggestions
+        ? (await coachData().catch(()=>null))?.coachingPlan.suggestions
             .find(s=>s.suggestionId===a.suggestionId)
         : undefined;
       await work.recordCoachFeedback(scope,a.suggestionId,a.decision);

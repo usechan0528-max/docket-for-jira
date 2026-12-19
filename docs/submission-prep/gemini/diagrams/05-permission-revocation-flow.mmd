@@ -1,0 +1,7 @@
+flowchart TD
+  Revoke["Jira Access Revoked / Restricted Comment Added"] --> Trigger["Next User Read OR Reconcile / Channel Commit"]
+  Trigger --> Check["Revalidate via api.asUser()"]
+  Check -->|"Access Denied / Visibility Restricted"| Purge["Purge Pinned Knowledge Chunks & Invalidate Derived Rows"]
+  Purge --> Retry{"Interrupted Revocation?"}
+  Retry -->|"Yes"| Hold["Block Channel Restore until Revocation Retried (channel-commit.ts)"]
+  Retry -->|"No"| UI["Clear Stale UI Detail -> Show AccessError / Updated Count / Unavailable"]

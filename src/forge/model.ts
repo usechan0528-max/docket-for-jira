@@ -4,7 +4,10 @@ import { summaryInstructions } from "../domain/summary-instructions.js";
 import { z } from "zod";
 import { quoteCost, type Meter } from "../domain/budget.js";
 
+export const priceDate=z.union([z.iso.date(),z.iso.datetime({offset:true})])
+  .refine(value=>Date.parse(value)<=Date.now());
 const policy = z.object({
+  asOf: priceDate.optional(),
   model: z.string().trim().min(1),
   mode: z.enum(["Fast", "Standard", "Reasoning", "Summary"]),
   inputRate: z.number().int().nonnegative().nullable(),
@@ -71,17 +74,18 @@ interface ModelResult {
 
 /** Invoke only after the caller has reserved maxCost and revalidated access to all facts. */
 export async function callModel(selection: ModelSelection, facts: readonly {sourceId: string; text: string}[],
-  record?:(meter:Meter)=>void, role?:string, send?:import("./sol-transport.js").Send): Promise<ModelResult> {
+  record?:(meter:Meter)=>void, role?:string, send?:import("./sol-transport.js").Send,
+  agentPrompt?:ModelGrant["agentPrompt"]): Promise<ModelResult> {
   const skip = { output: null, actualCost: 0 };
   const selected = selectModel(selection.mode, [selection], [selection.model], selection.maxCost);
   const parsed = factsSchema.safeParse(facts);
   if (!selected || selected.maxCost !== selection.maxCost || !parsed.success) return skip;
   const allowed = new Set(parsed.data.map(f => f.sourceId));
   if (allowed.size !== parsed.data.length) return skip;
-  const spec=role?(await import("../domain/library/catalog.js")).ALL_ROLES.find(r=>r.id===role):undefined;
+  const spec=!agentPrompt && role?(await import("../domain/library/catalog.js")).ALL_ROLES.find(r=>r.id===role):undefined;
   const messages = [
-    { role: "system" as const, content: spec ? summaryInstructions+" Role: "+spec.id+". "+spec.defaultInstructions : summaryInstructions },
-    { role: "user" as const, content: JSON.stringify(parsed.data) }
+    { role: "system" as const, content: agentPrompt ? summaryInstructions+"\n"+agentPrompt.system : spec ? summaryInstructions+" Role: "+spec.id+". "+spec.defaultInstructions : summaryInstructions },
+    { role: "user" as const, content: JSON.stringify(agentPrompt ? {facts:parsed.data,reference:agentPrompt.reference} : parsed.data) }
   ];
   // Budget the full input ceiling; reject oversized serialized prompts before dispatch.
   if (Buffer.byteLength(JSON.stringify(messages), "utf8") > selected.maxInputTokens) return skip;
@@ -112,6 +116,7 @@ export async function callModel(selection: ModelSelection, facts: readonly {sour
 }
 
 export type ModelGrant = Omit<import("./worker").Authorization,"execute"|"maxCost"> & {
+  agentPrompt?:{system:string;reference:string};
   facts: readonly {sourceId:string; text:string}[];
   mode:ModelMode;
   policies:readonly ModelPolicy[];
@@ -127,14 +132,14 @@ export function modelAuthority(
     const grant=await load(job);
     if (!grant || job.kind!=="model" || grant.inputVersion!==job.inputVersion ||
         !grant.authorized || !grant.current() || !grant.approvalValid) return null;
-    const {facts,mode,policies,available,costLimit,...gate}=grant;
+    const {facts,mode,policies,available,costLimit,agentPrompt,...gate}=grant;
     const selected=selectModel(mode,policies,available,costLimit);
     if (!selected || facts.length!==job.sourceRefs.length ||
         !facts.every(f=>job.sourceRefs.includes(f.sourceId))) return null;
     const authorized=structuredClone(facts);
-    return {...gate,maxCost:selected.maxCost,execute:async(signal,record)=>{
+    return {...gate,pricing:selected,quotedModel:selected.model,maxCost:selected.maxCost,execute:async(signal,record)=>{
       if (signal?.aborted || !grant.current()) return {cost:0,result:null};
-      const result=await callModel(selected,authorized,record,job.target);
+      const result=await callModel(selected,authorized,record,job.target,undefined,agentPrompt);
       return {cost:result.actualCost,result:result.output};
     }};
   };

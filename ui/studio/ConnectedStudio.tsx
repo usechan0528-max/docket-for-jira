@@ -18,7 +18,8 @@ import {
   type Density
 } from "../components/Workspace";
 import { LeadershipControls } from "./LeadershipControls";
-import { DefinitionJourneys } from "./DefinitionJourneys";
+import { DefinitionImport, DefinitionJourneys } from "./DefinitionJourneys";
+import { DeploymentControls } from "./DeploymentControls";
 import { StudioView } from "./StudioView";
 import type { TrackCBridgeClient } from "./trackCClient";
 
@@ -213,6 +214,13 @@ export function ConnectedStudio({
         />
       )}
 
+      <DefinitionImport scope={scope} client={client} onImported={(saved, message) => {
+        setPreview(null);
+        setDefinitions(prev => [saved, ...prev]);
+        setSelectedId(saved.definitionId);
+        setNotice(message);
+      }} />
+
       <section className="studio-panel" aria-label="Active team deployments and leadership">
         <h3>Deployed Teams &amp; Leadership ({deployments.length})</h3>
         {client.getChannelRecoveryStatus && (
@@ -266,6 +274,16 @@ export function ConnectedStudio({
                       </Confirmation>
                     );
                   })()}
+                  <DeploymentControls
+                    key={`controls:${dep.deploymentId}:${dep.deploymentVersion}`}
+                    scope={scope}
+                    client={client}
+                    dep={dep}
+                    onChanged={(updated, message) => {
+                      setDeployments((prev) => prev.map((d) => (d.deploymentId === updated.deploymentId ? updated : d)));
+                      setNotice(message);
+                    }}
+                  />
                   <LeadershipControls
                     key={`${dep.deploymentId}:${dep.deploymentVersion}`}
                     dep={dep}

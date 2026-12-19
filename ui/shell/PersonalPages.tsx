@@ -8,7 +8,7 @@ import { Confirmation, StatusNote } from "../components/Workspace";
 import {TaskActivity,activityFields} from "./TaskActivity";
 
 const task = z.object({
-  ...activityFields,
+  ...activityFields,jiraIssueId:z.string().nullish(),jiraIssueKey:z.string().optional(),
   id:z.string(), version:z.number().int().positive(), title:z.string(), dueDate:z.string().nullable(),
   status:z.enum(["open","done"]), trackedMinutes:z.number().nonnegative(),
   timer:z.object({startedAt:z.string()}).nullable(),
@@ -24,6 +24,7 @@ const approval = z.object({
   requesterId:z.string().optional(),visibility:z.enum(["private","team","project"]).optional(),
   executor:z.object({kind:z.enum(["user","ai"]),userId:z.string(),agentId:z.string().optional()}).optional(),
   costEstimate:z.number().nonnegative().nullish(),createdAt:z.number().optional(),
+  canDecide:z.boolean().optional(),canCancel:z.boolean().optional(),
   targetChanged:z.boolean().optional(),claimed:z.boolean().optional(),
   evidence:z.array(z.object({sourceId:z.string(),revision:z.string()})).default([]),
   history:z.array(z.object({actorId:z.string(),kind:z.string(),revision:z.number().int(),at:z.number(),
@@ -56,7 +57,7 @@ type Mutation=
   | {action:"command";taskId:string;expectedVersion:number;command:Record<string,unknown>}
   | {action:"setAccess";expectedVersion:number;input:{taskId:string;mode:"none"|"teams";teamIds?:string[]}};
 
-async function request(route:"workspace.call"|"approval.call",payload:Record<string,unknown>) {
+async function request(route:"workspace.call"|"approval.call"|"jira.actions",payload:Record<string,unknown>) {
   const bridge=await import("@forge/bridge");
   let timeZone:string|undefined;
   if(route==="workspace.call" && ["myTasks","quickAdd","previewMyDay","applyMyDay"].includes(String(payload.action))) {
@@ -85,8 +86,8 @@ export async function loadApprovals(filter:ApprovalFilter="all") {
   const payload=filter==="all"?{action:"list"}:{action:"list",filter};
   return z.object({items:z.array(approval)}).parse(await request("approval.call",payload)).items;
 }
-async function loadApproval(requestId:string) {
-  const item=approval.extend({targetChanged:z.boolean()}).parse(await request("approval.call",{action:"get",requestId}));
+async function loadApproval(requestId:string,project:string) {
+  const item=approval.extend({targetChanged:z.boolean()}).parse(await request("approval.call",{action:"get",requestId,...(project?{detailProjectId:project}:{})}));
   if(item.id!==requestId) throw Error("NOT_AVAILABLE");
   return [item];
 }
@@ -112,7 +113,7 @@ function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
   const [error,setError]=useState("");
   const serial=useRef(0);
   const writing=useRef(false);
-  const refresh=useCallback(async (mutation?:Mutation,afterSave?:()=>void)=>{
+  const refresh=useCallback(async (mutation?:Mutation|(()=>Promise<void>),afterSave?:()=>void)=>{
     if(writing.current) return;
     const id=++serial.current;
     setData(undefined);
@@ -120,7 +121,8 @@ function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
     try {
       if(mutation) {
         writing.current=true;
-        await submitTask(mutation);
+        if(typeof mutation==="function") await mutation();
+        else await submitTask(mutation);
         if(afterSave && id===serial.current) {
           afterSave();
           return;
@@ -132,6 +134,7 @@ function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
       if(id!==serial.current) return;
       const code=e instanceof Error?e.message:"";
       setError(!mutation ? "Access could not be verified. Refresh to try again."
+        : label==="approvals" ? "Decision unavailable. Refresh to verify the latest request before trying again."
         : code==="VERSION_CONFLICT" ? "Your tasks or plan changed. Refresh to review the latest version."
         : code==="INVALID_INPUT" ? "Check the task details and try again after refreshing."
         : "The change could not be confirmed. Refresh before trying again.");
@@ -195,6 +198,101 @@ function AgentAccess({item,teams,onSave}:{item:Task;teams:Team[];onSave:(input:M
   </fieldset>;
 }
 
+const conversionPreview=z.object({
+  taskId:z.string(),taskVersion:z.number().int(),projectId:z.string(),issueTypeId:z.string(),
+  diff:z.array(z.object({name:z.string(),publicValue:z.string()})),missingRequired:z.array(z.string()),
+  visibility:z.object({message:z.string()}),notIncluded:z.object({notes:z.number(),attachments:z.number()}),
+  writesEnabled:z.boolean(),previewHash:z.string().optional(),ready:z.boolean().optional()
+});
+
+function Conversion({item}:{item:Task}){
+  const [preview,setPreview]=useState<z.infer<typeof conversionPreview> & {mapping:object;key:string}>();
+  const [pending,setPending]=useState<number>();
+  const busy=useRef(false);
+  async function submit(version:number,review?:typeof preview){
+    if(busy.current || (review && (review.taskId!==item.id || item.version!==version))) return;
+    busy.current=true;
+    const id=++serial.current;
+    setPreview(undefined);
+    setNotice(review?"Creating Jira issue…":"Checking Jira…");
+    try{
+      const result=z.object({taskId:z.literal(item.id),linked:z.boolean(),issueKey:z.string()}).parse(
+        await request("jira.actions",review?{
+          action:"convertConfirm",confirmed:true,taskId:item.id,expectedVersion:version,
+          projectId:review.projectId,issueTypeId:review.issueTypeId,mapping:review.mapping,
+          previewHash:review.previewHash,idempotencyKey:review.key
+        }:{action:"convertReconcile",taskId:item.id,draftVersion:version}));
+      if(id!==serial.current) return;
+      setPending(result.linked?undefined:version);
+      setNotice(result.linked?"Linked "+result.issueKey+". Refresh tasks to see the issue.":"Issue created. Check again to finish linking.");
+    }catch{
+      if(id===serial.current){
+        setPending(version);
+        setNotice("Unable to verify the result. Check Jira before starting another conversion.");
+      }
+    }finally{busy.current=false;}
+  }
+  const [notice,setNotice]=useState("");
+  const serial=useRef(0);
+  const reset=()=>{serial.current++;setPreview(undefined);setNotice("");};
+  if(item.jiraIssueId) return <p>Linked Jira issue · {item.jiraIssueKey ?? item.jiraIssueId}</p>;
+  return <details onToggle={e=>{if(!e.currentTarget.open) reset();}}>
+    <summary>Convert to Jira</summary>
+    <p>Preview the public summary from your task title. Notes, attachments, chats and memory stay private.</p>
+    <form onChange={reset} onSubmit={async event=>{
+      event.preventDefault();
+      reset();
+      const id=serial.current;
+      const values=new FormData(event.currentTarget);
+      const projectId=String(values.get("project")),issueTypeId=String(values.get("type"));
+      const mapping={summary:{from:"title"},
+        ...(values.has("body")?{description:{from:"description"}}:{}),
+        ...(values.has("due")?{duedate:{from:"dueDate"}}:{}),
+        ...(values.get("assignee")?{assignee:{value:String(values.get("assignee")).trim()}}:{})};
+      setNotice("Checking project fields…");
+      try{
+        const result=conversionPreview.parse(await request("jira.actions",{
+          action:"convertPreview",taskId:item.id,projectId,issueTypeId,mapping
+        }));
+        if(id!==serial.current) return;
+        if(result.taskId!==item.id || result.taskVersion!==item.version ||
+          result.projectId!==projectId || result.issueTypeId!==issueTypeId) throw Error("STALE_DRAFT");
+        setPreview({...result,mapping,key:crypto.randomUUID()});
+        setNotice("");
+      }catch{
+        if(id===serial.current) setNotice("Preview unavailable. Refresh tasks and check the project, issue type and selected fields.");
+      }
+    }}>
+      <div className="docket-fields">
+        <label>Project ID<input required name="project" inputMode="numeric" pattern="[1-9][0-9]{0,17}"/></label>
+        <label>Issue type ID<input required name="type" inputMode="numeric" pattern="[1-9][0-9]{0,17}"/></label>
+        <label>Assignee account ID (optional)<input name="assignee" maxLength={255}/></label>
+      </div>
+      <div className="docket-fields">
+        <label><input type="checkbox" name="body"/> Include description</label>
+        {item.dueDate && <label><input type="checkbox" name="due"/> Include due date</label>}
+        <button type="submit">Preview public fields</button>
+      </div>
+    </form>
+    {notice && <p role="status">{notice}</p>}
+    <button type="button" onClick={()=>void submit(pending ?? item.version)}>Check Jira result</button>
+    {preview && preview.taskId===item.id && preview.taskVersion===item.version && <section aria-label="Jira preview" style={{overflowWrap:"anywhere"}}>
+      <strong>Project {preview.projectId} · Issue type {preview.issueTypeId}</strong>
+      <p>{preview.visibility.message}</p>
+      <dl>{preview.diff.map((field,index)=><React.Fragment key={index}>
+        <dt>{field.name}</dt><dd style={{whiteSpace:"pre-wrap"}}>{field.publicValue}</dd>
+      </React.Fragment>)}</dl>
+      <p>Excluded · {preview.notIncluded.notes} notes · {preview.notIncluded.attachments} attachments</p>
+      {!!preview.missingRequired.length && <p>Required fields: {preview.missingRequired.join(", ")}</p>}
+      {preview.writesEnabled && preview.ready && preview.previewHash ?
+        <Confirmation title="Create and link this issue?" trigger="Review creation" confirm="Create Jira issue"
+          onConfirm={()=>void submit(preview.taskVersion,preview)}>
+          <p>Publish the displayed fields to project {preview.projectId} and link this task.</p>
+        </Confirmation> : <p role="status">Preview only. No Jira issue was created.</p>}
+    </section>}
+  </details>;
+}
+
 export function TaskList({tasks,teams,onSave,date}:{
   date?:string|undefined;
   tasks:Task[];teams:Team[];onSave:(input:Mutation)=>void
@@ -225,6 +323,7 @@ export function TaskList({tasks,teams,onSave,date}:{
         {item.access.mode!=="none" && <button type="button" onClick={()=>
           onSave({action:"setAccess",expectedVersion,input:{taskId,mode:"none"}})}>Revoke AI access</button>}
       </div>
+      <Conversion key={item.version} item={item}/>
       <TaskActivity item={item} command={command} date={date}/>
       <details>
         <summary>Edit task and access</summary>
@@ -379,6 +478,23 @@ function Suggestion({candidate,tasks,team,settingsVersion,onDecide}:{
   </article>;
 }
 
+export function TaskDetail({taskId}:{taskId:string}){
+  const load=useCallback(async()=>{
+    const item=task.parse(await request("workspace.call",{action:"get",taskId}));
+    if(item.id!==taskId) throw Error("NOT_AVAILABLE");
+    return item;
+  },[taskId]);
+  const {data,notice,refresh}=usePage(load,"tasks");
+  const heading=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>heading.current?.focus(),[]);
+  return <section>
+    <header><h2 tabIndex={-1} ref={heading}>Task details</h2>
+      <button type="button" onClick={()=>void refresh()}>Refresh task</button></header>
+    {notice}
+    {data && <TaskList tasks={[data]} teams={[]} onSave={refresh}/>}
+  </section>;
+}
+
 export function MyTasks() {
   const [smart,setSmart]=useState("");
   const load=useCallback(()=>loadPersonal(smart),[smart]);
@@ -505,16 +621,166 @@ export function ApprovalList({items,onReview}:{items:Approval[];onReview?:(id:st
     </li>;
   })}</ul>;
 }
-export function ApprovalInbox() {
-  const [filter,setFilter]=useState<ApprovalFilter>("all");
-  const [selected,select]=useState("");
-  return <ApprovalResults key={selected+"-"+filter} filter={filter} setFilter={setFilter} selected={selected} select={select}/>;
+const jiraDraft=z.object({actionId:z.string(),draftVersion:z.number().int().positive(),payloadHash:z.string(),
+  payload:z.object({issueId:z.string(),kind:z.string()})});
+const jiraPreview=z.object({draft:jiraDraft,before:z.record(z.string(),z.unknown()),after:z.record(z.string(),z.unknown()),
+  stale:z.boolean(),permitted:z.boolean(),canConfirm:z.boolean(),writesEnabled:z.boolean(),approvalRequired:z.boolean()});
+const changes={comment:["Comment text","body"],assignee:["Assignee account ID","accountId"],
+  priority:["Priority ID","priorityId"],due_date:["Due date","dueDate"],transition:["Transition ID","transitionId"]} as const;
+
+const pendingChanges=z.array(z.object({actionId:z.string(),draftVersion:z.number().int().positive(),
+  kind:z.string(),updatedAt:z.string()}));
+
+function JiraChange(){
+  const [pending,setPending]=useState<z.infer<typeof pendingChanges>>([]);
+  async function recover(item?:typeof pending[number]){
+    if(lock.current) return;
+    lock.current=true;
+    setBusy(true);
+    setPending([]);
+    try{
+      if(item){
+        const {actionId,draftVersion}=item;
+        z.object({status:z.literal("succeeded")}).parse(await request("jira.actions",{action:"reconcile",actionId,draftVersion}));
+        setNotice("Jira change verified.");
+        if(review?.draft.actionId===actionId){setReview(undefined);setUnknown(false);}
+      }
+      setPending(pendingChanges.parse(await request("jira.actions",{action:"pending"})));
+    }catch{
+      setNotice("Unable to verify pending changes. Check again before posting.");
+    }finally{lock.current=false;setBusy(false);}
+  }
+  const [kind,setKind]=useState<keyof typeof changes>("comment");
+  const [review,setReview]=useState<z.infer<typeof jiraPreview>>();
+  const [notice,setNotice]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [unknown,setUnknown]=useState(false);
+  const [label,field]=changes[kind];
+  const lock=useRef(false);
+  async function perform(action:"confirm"|"reconcile"|"requestApproval"){
+    if(!review || lock.current || !review.canConfirm || !review.writesEnabled || unknown!==(action==="reconcile")) return;
+    lock.current=true;
+    setBusy(true);
+    const {actionId,draftVersion,payloadHash}=review.draft;
+    try{
+      const result=await request("jira.actions",{action,actionId,draftVersion,...(action==="reconcile"?{}:
+        {payloadHash,idempotencyKey:crypto.randomUUID(),...(action==="confirm"?{confirmed:true}:{reason:"Review this Jira change."})})});
+      if(action==="requestApproval"){
+        setNotice("Approval checked. Confirm only after all required decisions.");
+      }else{
+        z.object({status:z.literal("succeeded")}).parse(result);
+        setReview(undefined);
+        setUnknown(false);
+        setNotice("Jira change verified.");
+      }
+    }catch(error){
+      if(action==="requestApproval" || (error instanceof Error && error.message==="APPROVAL_REQUIRED")){
+        setNotice("Approval is required. Check the inbox before confirming.");
+      }else if(action==="confirm" && error instanceof Error && ["STALE_DRAFT","STOPPED","DISABLED","BUDGET_HELD"].includes(error.message)){
+        setReview(undefined);
+        setNotice("Change blocked. Check access and preview the latest issue.");
+      }else{
+        setUnknown(true);
+        setNotice("Result unverified. Check the original request before posting again.");
+      }
+    }finally{lock.current=false;setBusy(false);}
+  }
+  return <details>
+    <summary>Prepare a Jira change</summary>
+    <button type="button" disabled={busy} onClick={()=>void recover()}>Find pending changes</button>
+    {pending.map(item=><p key={item.actionId}>{item.kind} · {item.updatedAt} · Version {item.draftVersion}{" "}
+      <button type="button" disabled={busy} onClick={()=>void recover(item)}>Check posting result</button>
+    </p>)}
+    <form onChange={()=>{setNotice("");setReview(undefined);}} onSubmit={async e=>{
+      e.preventDefault();
+      if(lock.current || unknown) return;
+      const values=new FormData(e.currentTarget);
+      const issueId=String(values.get("issueId"));
+      const payload={kind,issueId,[field]:String(values.get("value")).trim()};
+      lock.current=true;
+      setBusy(true);
+      setReview(undefined);
+      setNotice("");
+      try{
+        const draft=jiraDraft.parse(await request("jira.actions",{action:"draft",payload,idempotencyKey:crypto.randomUUID()}));
+        const next=jiraPreview.parse(await request("jira.actions",{action:"preview",actionId:draft.actionId}));
+        if(next.draft.actionId!==draft.actionId || next.draft.payloadHash!==draft.payloadHash ||
+          next.draft.draftVersion!==draft.draftVersion || next.draft.payload.issueId!==issueId ||
+          next.draft.payload.kind!==kind || next.stale || !next.permitted) throw Error("NOT_AVAILABLE");
+        setReview(next);
+      }catch{setNotice("Preview unavailable. Check the issue, values and access.");}
+      finally{lock.current=false;setBusy(false);}
+    }}>
+      <fieldset disabled={busy || unknown} className="docket-fields">
+        <label>Jira issue ID<input required name="issueId" pattern="[1-9][0-9]*" inputMode="numeric"/></label>
+        <label>Change<select value={kind} onChange={e=>setKind(e.target.value as keyof typeof changes)}>
+          {Object.entries(changes).map(([id,[name]])=><option key={id} value={id}>{name}</option>)}
+        </select></label>
+        <label key={kind}>{label}{kind==="comment"?<textarea name="value" required/>:
+          <input name="value" required type={kind==="due_date"?"date":"text"}/>}</label>
+        <button type="submit">Preview change</button>
+      </fieldset>
+    </form>
+    {review && <section style={{overflowWrap:"anywhere"}}>
+      <strong>Issue {review.draft.payload.issueId} · Version {review.draft.draftVersion}</strong>
+      {Object.entries(review.after).map(([key,value])=><p key={key} style={{whiteSpace:"pre-wrap"}}>
+        {key} · {String(review.before[key]??"—")} → {String(value)}</p>)}
+      {!busy && (unknown?<button type="button" onClick={()=>void perform("reconcile")}>Check posting result</button>:
+        review.writesEnabled && review.canConfirm?<div className="docket-fields">
+          {review.approvalRequired && <button type="button" onClick={()=>void perform("requestApproval")}>Request approval</button>}
+          <Confirmation title="Apply this Jira change?" trigger="Review posting" confirm="Confirm Jira change"
+            onConfirm={()=>void perform("confirm")}><p>Apply the displayed change to issue {review.draft.payload.issueId} as your account.</p></Confirmation>
+        </div>:<p>Posting is disabled for this change.</p>)}
+    </section>}
+    {notice && <p role="status">{notice}</p>}
+  </details>;
 }
 
-function ApprovalResults({selected,select,filter,setFilter}:{
+export function ApprovalInbox({initialRequestId="",project="",personal=false}:{initialRequestId?:string;project?:string;personal?:boolean}) {
+  const [filter,setFilter]=useState<ApprovalFilter>("all");
+  const [selected,select]=useState(initialRequestId);
+  return <>{personal && !selected && <JiraChange/>}<ApprovalResults project={project} key={selected+"-"+filter} filter={filter} setFilter={setFilter} selected={selected} select={select}/></>;
+}
+
+const reviewLabels={
+  approve:["Approve","Confirm approval"],reject:["Reject","Confirm rejection"],
+  request_changes:["Request changes","Confirm change request"],cancel:["Cancel request","Confirm cancellation"]
+} as const;
+type ReviewAction=keyof typeof reviewLabels;
+
+function ReviewControls({item,submit,project}:{project:string;item:Approval;submit:(save:()=>Promise<void>)=>void}) {
+  const [choice,choose]=useState<ReviewAction>();
+  const [note,setNote]=useState("");
+  if(!item.version || item.claimed || item.expiresAt<=Date.now()) return null;
+  const options:ReviewAction[]=[];
+  if(item.status==="pending" && item.canDecide && !item.targetChanged){
+    if(item.action==="save_memory" && (item.visibility==="private" || item.visibility==="team") && item.executor?.kind==="user") options.push("approve");
+    options.push("reject","request_changes");
+  }
+  if(item.canCancel) options.push("cancel");
+  if(!options.length) return null;
+  if(!choice) return <div className="docket-fields">{options.map(action=>
+    <button key={action} type="button" onClick={()=>choose(action)}>{reviewLabels[action][0]}</button>)}</div>;
+  return <form onSubmit={event=>{
+    event.preventDefault();
+    const payload={...(project?{detailProjectId:project}:{}),requestId:item.id,expectedVersion:item.version,confirmed:true,idempotencyKey:crypto.randomUUID(),
+      ...(choice==="cancel"?{action:"cancel"}:{action:"decide",decision:choice,...(note.trim()?{comment:note.trim()}:{})})};
+    submit(async()=>{await request("approval.call",payload);});
+  }}>
+    <p>{reviewLabels[choice][0]} for {item.target.issueKey ?? item.target.projectId}, version {item.version}?</p>
+    {choice!=="cancel" && <label>Note for participants<textarea maxLength={2000} value={note}
+      onChange={event=>setNote(event.target.value)}/></label>}
+    <div className="docket-fields">
+      <button type="submit">{reviewLabels[choice][1]}</button>
+      <button type="button" onClick={()=>{choose(undefined);setNote("");}}>Go back</button>
+    </div>
+  </form>;
+}
+
+function ApprovalResults({selected,select,filter,setFilter,project}:{project:string;
   selected:string;select:(id:string)=>void;filter:ApprovalFilter;setFilter:(filter:ApprovalFilter)=>void
 }) {
-  const load=useCallback(()=>selected ? loadApproval(selected) : loadApprovals(filter),[selected,filter]);
+  const load=useCallback(()=>selected ? loadApproval(selected,project) : loadApprovals(filter),[selected,filter,project]);
   const {data,refresh,notice}=usePage(load, "approvals");
   useEffect(()=>{
     if(!data) return;
@@ -530,8 +796,8 @@ function ApprovalResults({selected,select,filter,setFilter}:{
   },[data,refresh]);
   return <>
     <header><h2>Approval Inbox</h2><button type="button" onClick={()=>void refresh()}>Refresh approvals</button></header>
-    <p>Read only. Decisions and Jira changes are disabled.</p>
-    {selected ? <button type="button" onClick={()=>select("")}>Back to requests</button> :
+    <p>Jira changes are disabled. Review decisions are recorded in Docket.</p>
+    {selected ? !project && <button type="button" onClick={()=>select("")}>Back to requests</button> :
       <label>Show requests<select value={filter} onChange={e=>setFilter(e.target.value as ApprovalFilter)}>
         <option value="all">All accessible requests</option>
         <option value="awaiting_me">Awaiting me</option>
@@ -541,6 +807,7 @@ function ApprovalResults({selected,select,filter,setFilter}:{
     {data && <div className="docket-reveal" style={{overflowWrap:"anywhere"}}>
       {!selected && <p role="status">{data.length} {data.length===1?"request":"requests"}</p>}
       <ApprovalList items={data} onReview={selected?undefined:select}/>
+      {selected && data[0] && <ReviewControls project={project} item={data[0]} submit={save=>void refresh(save)}/>}
     </div>}
   </>;
 }

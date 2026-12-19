@@ -150,8 +150,9 @@ function client(accountId: string): JiraUserClient {
             body: JSON.stringify({ jql, fields: ["key"], maxResults: 2 })
           });
           if (!response.ok) return null;
-          const issues = obj(await response.json())?.issues;
-          if (!Array.isArray(issues)) return null;
+          const page = obj(await response.json());
+          const issues = page?.issues;
+          if (!Array.isArray(issues) || issues.length > 1 || page?.nextPageToken || page?.isLast === false) return null;
           const hit = obj(issues[0]);
           const id = str(hit?.id);
           const key = str(hit?.key);
@@ -233,9 +234,11 @@ const FIELD_TYPES: Readonly<Record<string, CreateField["type"]>> = { date: "date
 
 export const forgeCreateMeta: CreateMetaReader = {
   async fields(_caller, projectId, issueTypeId) {
+    if (!NUMERIC.test(projectId) || !NUMERIC.test(issueTypeId)) return null;
     const meta = await getJson(route`/rest/api/3/issue/createmeta/${projectId}/issuetypes/${issueTypeId}?maxResults=200`);
     const list = meta?.fields ?? meta?.values;
-    if (!Array.isArray(list)) return null;
+    if (!Array.isArray(list) || !list.length || meta?.isLast===false ||
+        (typeof meta?.total==="number" && meta.total!==list.length)) return null;
     return list.flatMap(raw => {
       const f = obj(raw);
       const id = str(f?.fieldId) ?? str(f?.key);

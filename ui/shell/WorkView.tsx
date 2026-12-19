@@ -10,7 +10,7 @@ const row=z.object({
   issueKey:id.nullable(),jiraStatus:z.object({name:z.string()}).nullable(),status,
   dueDate:date.nullable(),due:z.string(),relations:z.array(z.object({type:id})),
   priority:z.object({score:z.number(),factors:z.array(z.object({
-    factor:id,value:z.number().nullable(),contribution:z.number()
+    factor:id,value:z.number().nullable(),contribution:z.number(),weight:z.number().optional()
   }))})
 });
 const shared={
@@ -34,7 +34,9 @@ const shared={
     suggestions:z.array(z.object({itemId:id,estimateMinutes:z.number().nullable()})),
     conflicts:z.array(z.object({type:id}))
   }),
-  conflicts:z.array(z.object({type:id,date:date.optional(),itemId:id.optional(),itemIds:z.array(id).optional()}))
+  conflicts:z.array(z.object({type:id,date:date.optional(),itemId:id.optional(),itemIds:z.array(id).optional(),
+    start:z.string().optional(),minutes:z.number().optional(),capacityMinutes:z.number().optional(),
+    dependsOn:id.optional(),dueDate:date.optional(),dependencyDueDate:date.optional()}))
 };
 export const workSnapshot=z.discriminatedUnion("view",[
   z.object({...shared,view:z.literal("list")}),
@@ -161,9 +163,17 @@ export function WorkView({work,filter,onView,onPlan,onSort,personal,filtered=fal
         {[...new Set(item.relations.map(r=>r.type))].map(type=>
           <span key={type} className="docket-scope">{words(type)}</span>)}
       </div>
-      {conflicts.map((c,i)=><div key={i}>Schedule conflict · {words(c.type)} {c.date}</div>)}
+      {conflicts.map((c,i)=>{
+        const dependency=c.dependsOn && byId.get(c.dependsOn);
+        if(c.type==="dependency_order" && !dependency) return null;
+        return <div key={i}>Schedule conflict · {words(c.type)} {c.date} {c.start}
+          {c.type==="overload" && c.minutes!==undefined && c.capacityMinutes!==undefined &&
+            <span> · {c.minutes-c.capacityMinutes} min over capacity ({c.minutes} of {c.capacityMinutes} min)</span>}
+          {dependency && <span> · Due {c.dueDate}, before {dependency.issueKey??dependency.title} on {c.dependencyDueDate}</span>}
+        </div>;
+      })}
       <details><summary>Priority · {item.priority.score} / 100</summary>
-        <ul>{item.priority.factors.map(f=><li key={f.factor}>{words(f.factor)} · {f.value===null?"Missing data":f.contribution}</li>)}</ul>
+        <ul>{item.priority.factors.map(f=><li key={f.factor}>{words(f.factor)} · {f.value===null?"Missing data":f.weight===undefined?f.contribution:f.contribution+" of "+f.weight+" points"}</li>)}</ul>
       </details>
     </article>;
   };

@@ -10,7 +10,7 @@ type Snapshot = { scopeKey: string; rooms: RoomView[] };
 type Destination = "Skills" | "Knowledge" | "Approval Inbox";
 type Proposal = {conclusion:string;uncertainty:string;nextAction:string};
 type Result = { ok:boolean; intent?:string; page?:Destination; refreshRequired?:boolean; unconfirmed?:boolean;
-  workflow?:{taskId:string;status:string;pending:string[];assignment?:Assignment;proposals?:Proposal[]} };
+  workflow?:{taskId:string;status:string;pending:string[];reportThreadId?:string;assignment?:Assignment;proposals?:Proposal[]} };
 
 // Forge can return a direct response or a resolver envelope.
 function body<T>(value: T | { body: T }): T {
@@ -82,7 +82,7 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
       }
       const flow=result.workflow;
       const feedback = flow ? "Task "+flow.taskId+" · "+flow.status+" · "+flow.pending.length+" pending steps"
-          +(flow.assignment?" · "+assignmentText(flow.assignment):"")
+          +(flow.assignment?" · "+assignmentText(flow.assignment):flow.reportThreadId?" · Report to thread "+flow.reportThreadId:"")
         : result.refreshRequired ? "Message stored. Refresh this room after the delivery time to check delivery."
         : result.intent==="/schedule" ? "Message scheduled. Access will be checked again at delivery."
         : result.unconfirmed ? "Message saved. Workflow not confirmed. Check its status before trying again." : "";

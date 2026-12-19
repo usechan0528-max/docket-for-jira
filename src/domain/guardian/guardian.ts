@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { modeRank } from "./policy.js";
 import { InMemoryGuardianStore } from "./store.js";
 import { triage } from "./triage.js";
@@ -8,6 +9,12 @@ import {
   type IncidentEvent, type IncidentSignal, type Recommendation, type ReviewerInput, type SafetyAction,
   type SafetyEnginePort
 } from "./types.js";
+
+/** Server-only guard bound to the original controls and policy of one incident. */
+interface ReviewGuard {
+  controlVersion:string;
+  check():Promise<HoldReason|null>;
+}
 
 export interface GuardianDeps {
   reviewer: GuardianReviewer;
@@ -101,7 +108,7 @@ export class Guardian {
   }
 
   /** Reviews one incident version under the effective policy of its area. */
-  reviewIncident(event: IncidentEvent, policy: EffectiveGuardianPolicy): Promise<GuardianResult> {
+  reviewIncident(event: IncidentEvent, policy: EffectiveGuardianPolicy, guard?:ReviewGuard): Promise<GuardianResult> {
     const ruleOutcome = event.ruleOutcome;
     const done = (outcome: GuardianOutcome): GuardianResult => ({ ruleOutcome, outcome });
     if (!event || !event.area || areaKey(event.area) !== areaKey(policy.area)) {
@@ -125,10 +132,11 @@ export class Guardian {
     if (evidence.length === 0) return this.hold(event, "no_shareable_evidence");
 
     const key = JSON.stringify([areaKey(area), event.incidentId, event.version, event.evidenceVersion,
-      policy.version, permissionVersion]);
+      policy.version, permissionVersion, ...(guard?.controlVersion ? [guard.controlVersion] : []), event.rootTaskId, event.taskId, event.teamId, event.agentId,
+      createHash("sha256").update(JSON.stringify([event.ruleId,event.ruleOutcome,route.signals,evidence,policy.mode,policy.sensitivity,policy.extraRules])).digest("hex")]);
     const pending = this.inFlight.get(key);
     if (pending) return pending;
-    const work = this.run(event, policy, route.trigger, route.signals, evidence, permissionVersion, key)
+    const work = this.run(event, policy, route.trigger, route.signals, evidence, permissionVersion, key, guard)
       .finally(() => this.inFlight.delete(key));
     this.inFlight.set(key, work);
     return work;
@@ -136,10 +144,12 @@ export class Guardian {
 
   private async run(event: IncidentEvent, policy: EffectiveGuardianPolicy, trigger: "auto" | "explicit",
                     signals: IncidentSignal[], evidence: ReviewerInput["evidence"], permissionVersion: string,
-                    key: string): Promise<GuardianResult> {
+                    key: string, guard?:ReviewGuard): Promise<GuardianResult> {
     const area = event.area;
     const startEpoch = this.stopEpoch(area);
     const cached = await this.store.getDecision(area, key);
+    const denied=await guard?.check();
+    if(denied) return this.hold(event,denied);
     if (this.isStoppedSince(area, startEpoch)) return this.hold(event, "emergency_stop");
     if (this.readPermissionVersion(area, event) !== permissionVersion) return this.hold(event, "access_unavailable");
     if (cached) {
@@ -162,9 +172,23 @@ export class Guardian {
     // The slot is taken synchronously so concurrent incidents cannot both pass the check.
     this.activeCalls.add(callId);
     this.running += 1;
+    let release:(()=>Promise<void>)|null=null;
     try {
-      return await this.dispatch(event, policy, trigger, signals, evidence, permissionVersion, key, callId, startEpoch);
+      if(this.store.acquireSlot){
+        release=await this.store.acquireSlot(callId,policy.limits.maxConcurrent);
+        if(!release) return this.hold(event,"concurrency_limit");
+        if(await this.store.attempts(area,event.incidentId,event.version,trigger)>=1)
+          return this.hold(event,"review_limit");
+        if((await this.loadHealth()).isolated) return this.hold(event,"guardian_isolated");
+      }
+      return await this.dispatch(event, policy, trigger, signals, evidence, permissionVersion, key, callId, startEpoch, guard,
+        call=>{
+          const held=release;
+          release=null;
+          if(held) void call.then(held,held).catch(()=>undefined);
+        });
     } finally {
+      if(release) await release().catch(()=>undefined);
       this.activeCalls.delete(callId);
       this.running -= 1;
     }
@@ -172,7 +196,7 @@ export class Guardian {
 
   private async dispatch(event: IncidentEvent, policy: EffectiveGuardianPolicy, trigger: "auto" | "explicit",
                          signals: IncidentSignal[], evidence: ReviewerInput["evidence"], permissionVersion: string,
-                         key: string, callId: string, startEpoch: number): Promise<GuardianResult> {
+                         key: string, callId: string, startEpoch: number, guard:ReviewGuard|undefined, holdUntil:(call:Promise<unknown>)=>void): Promise<GuardianResult> {
     const { reviewer, budget, clock } = this.deps;
     const area = event.area;
     const input: ReviewerInput = deepFreeze({
@@ -192,6 +216,8 @@ export class Guardian {
     if (!isCost(quote)) return this.hold(event, "unpriced");
     if (quote > policy.limits.maxCostPerReview) return this.hold(event, "over_review_cap");
 
+    const beforeReserve=await guard?.check();
+    if(beforeReserve) return this.hold(event,beforeReserve);
     if (this.isStoppedSince(area, startEpoch)) return this.hold(event, "emergency_stop");
     if (this.readPermissionVersion(area, event) !== permissionVersion) return this.hold(event, "access_unavailable");
     const reservation = budget.reserve({
@@ -203,6 +229,11 @@ export class Guardian {
     } catch {
       this.releaseBudget(callId);
       return this.hold(event, this.isStoppedSince(area, startEpoch) ? "emergency_stop" : "model_error");
+    }
+    const beforeCall=await guard?.check();
+    if(beforeCall){
+      this.releaseBudget(callId);
+      return this.hold(event,beforeCall);
     }
     if (this.isStoppedSince(area, startEpoch)) {
       this.releaseBudget(callId);
@@ -225,6 +256,7 @@ export class Guardian {
     } catch (error) {
       budget.settle(callId, null);
       if (error instanceof Timeout) {
+        holdUntil(call);
         // A late response is never used, but its metered cost is still reconciled.
         call.then(late => { if (isCost(late?.actualCost)) budget.settle(callId, late.actualCost); }, () => undefined);
         return this.fail(event, policy, "timeout");
@@ -236,6 +268,8 @@ export class Guardian {
 
     const cost = isCost(response?.actualCost) ? response.actualCost : null;
     budget.settle(callId, cost);
+    const afterCall=await guard?.check();
+    if(afterCall) return this.hold(event,afterCall);
     // Responses that arrive after an Emergency Stop or permission/evidence revocation are discarded.
     if (this.isStoppedSince(area, startEpoch)) return this.hold(event, "emergency_stop");
     if (this.readPermissionVersion(area, event) !== permissionVersion) return this.hold(event, "access_unavailable");
@@ -251,7 +285,7 @@ export class Guardian {
       decidedAt: clock.now(), cost
     };
     await this.store.putDecision(area, key, decision);
-    await this.setHealth({ ...(await this.loadHealth()), consecutiveFailures: 0 });
+    await this.updateHealth(current=>({...current,consecutiveFailures:0}));
     await this.store.appendRecord({
       area: structuredClone(area), incidentId: event.incidentId, incidentVersion: event.version,
       rootTaskId: event.rootTaskId, at: clock.now(), kind: "reviewed", reason: null, recommendation, cost
@@ -259,6 +293,8 @@ export class Guardian {
     await this.checkWarningStorm(area, policy);
 
     let enforcement = { submitted: false, accepted: false } as { submitted: boolean; accepted: boolean; reason?: string };
+    const beforeEffect=await guard?.check();
+    if(beforeEffect) return this.hold(event,beforeEffect);
     if (recommendation !== "none") {
       if (this.isStoppedSince(area, startEpoch)) return this.hold(event, "emergency_stop");
       if (this.readPermissionVersion(area, event) !== permissionVersion) return this.hold(event, "access_unavailable");
@@ -330,13 +366,12 @@ export class Guardian {
 
   private async fail(event: IncidentEvent, policy: EffectiveGuardianPolicy,
                      reason: "timeout" | "model_error" | "invalid_output"): Promise<GuardianResult> {
-    const health = await this.loadHealth();
-    const failures = health.consecutiveFailures + 1;
-    const isolate = failures >= policy.limits.isolateAfterFailures;
-    await this.setHealth({
-      consecutiveFailures: failures,
-      isolated: health.isolated || isolate,
-      isolatedAt: health.isolatedAt ?? (isolate ? this.deps.clock.now() : null)
+    const now=this.deps.clock.now();
+    await this.updateHealth(health=>{
+      const failures = health.consecutiveFailures + 1;
+      const isolate = failures >= policy.limits.isolateAfterFailures;
+      return {consecutiveFailures:failures, isolated:health.isolated || isolate,
+        isolatedAt:health.isolatedAt ?? (isolate ? now : null)};
     });
     return this.hold(event, reason);
   }
@@ -346,19 +381,23 @@ export class Guardian {
     const warnings = (await this.store.listRecords(area)).filter(r =>
       r.kind === "reviewed" && r.at > since && r.recommendation !== null && WARNINGS.has(r.recommendation)).length;
     if (warnings >= policy.limits.isolateAfterAlerts) {
-      const health = await this.loadHealth();
-      if (!health.isolated) await this.setHealth({ ...health, isolated: true, isolatedAt: this.deps.clock.now() });
+      const now=this.deps.clock.now();
+      await this.updateHealth(health=>({...health,isolated:true,isolatedAt:health.isolatedAt??now}));
     }
   }
 
   private async loadHealth(): Promise<GuardianHealth> {
-    if (!this.health) this.health = await this.store.health();
+    if (!this.health || this.store.updateHealth) this.health = await this.store.health();
     return { ...this.health };
   }
 
-  private async setHealth(health: GuardianHealth) {
-    this.health = { ...health };
-    await this.store.setHealth(health);
+  private async updateHealth(reduce:(current:GuardianHealth)=>GuardianHealth) {
+    if(this.store.updateHealth){
+      this.health=await this.store.updateHealth(reduce);
+      return;
+    }
+    this.health=reduce(await this.loadHealth());
+    await this.store.setHealth(this.health);
   }
 }
 

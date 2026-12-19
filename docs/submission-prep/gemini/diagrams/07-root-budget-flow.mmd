@@ -1,0 +1,11 @@
+flowchart TD
+  Root["Root Task Issued (rootTaskId + limits)"] --> Child["Sub-tasks, Delegations, Retries, Skills, Guardian"]
+  Child --> CheckLimits["Safety Engine (P16): Depth, Branching, Cycles, Stop Flag"]
+  CheckLimits -->|"Clear Violation"| Block["Reject Immediately (0 Guardian calls)"]
+  CheckLimits -->|"Normal Deterministic"| RunFree["Execute Rule Engine (0 Model / 0 Guardian calls)"]
+  CheckLimits -->|"Model Call Needed"| Reserve["Atomic Budget Reservation (P17): Install/Project/Personal/Team/Agent/Root"]
+  Reserve -->|"Insufficient / Unknown Cost"| HoldBudget["Hold Execution (No Overrun)"]
+  Reserve -->|"Reserved"| CallModel["Execute Authorized Model"]
+  CallModel --> Settle["Settle Once per Run ID & Refund Delta (Hold if Billing Unknown)"]
+  CheckLimits -->|"Ambiguous Risk & Guardian Enabled"| Guardian["Optional Event-Driven Guardian (P18, Separate Sub-Limit)"]
+  Guardian -->|"Advise / Request Stop"| Enforce["Safety Engine Enforces Allowed Intervention Only"]

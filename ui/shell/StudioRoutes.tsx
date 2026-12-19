@@ -17,6 +17,9 @@ export async function callStudio(name: Operation, input: Record<string, unknown>
   const requestId = crypto.randomUUID();
   const raw = await invoke<unknown>("studio.call", { name, payload: { ...input, requestId } });
   const value = raw && typeof raw === "object" && "body" in raw ? raw.body : raw;
+  // A refusal keeps only its code so a view can explain a known one. No server text is shown.
+  const refused = z.object({ ok: z.literal(false), code: z.string().max(40) }).safeParse(value);
+  if (refused.success) throw Object.assign(new Error("Studio request refused"), { code: refused.data.code });
   return z.object({ ok: z.literal(true), requestId: z.literal(requestId), data: z.unknown() }).parse(value).data;
 }
 
@@ -51,6 +54,15 @@ export const studioClient:TrackCBridgeClient={
   restoreDefinition:(_,definitionId,expectedVersion,version)=>send("studio.restore",{definitionId,expectedVersion,version}),
   setTeamMembers:(_,definitionId,expectedVersion,change)=>send("studio.members",{definitionId,expectedVersion,...change}),
   removeDefinition:(_,definitionId,expectedVersion)=>send("studio.remove",{definitionId,expectedVersion}),
+  getReportingSettings:()=>send("reports.settings.get"),
+  saveReportingSettings:(expectedVersion,settings)=>send("reports.settings.save",{expectedVersion,settings}),
+  snoozeReports:(expectedVersion,minutes,incidentId)=>send("reports.snooze",incidentId ? {expectedVersion,minutes,incidentId} : {expectedVersion,minutes}),
+  previewReport:sample=>send("reports.settings.preview",sample),
+  setTeamGroups:(_,definitionId,expectedVersion,groups)=>send("studio.groups",{definitionId,expectedVersion,groups}),
+  exportDefinition:(_,definitionId)=>send("studio.export",{definitionId}),
+  importDefinition:(_,content,name)=>send("studio.import",name ? {content,name} : {content}),
+  setDeploymentProjects:(_,deploymentId,expectedVersion,projectIds)=>send("studio.projects",{deploymentId,expectedVersion,projectIds}),
+  setLeaderSuspended:(_,deploymentId,expectedVersion,suspended)=>send("studio.leadership.suspend",{deploymentId,expectedVersion,suspended}),
   redeployTeam:(_,deploymentId,expectedVersion)=>send("studio.redeploy",{deploymentId,expectedVersion}),
   listParticipants:(_,deploymentId,expectedVersion)=>send("studio.participants.list",{deploymentId,expectedVersion}),
   updateParticipants:(_,deploymentId,expectedVersion,humans)=>send("studio.participants",{deploymentId,expectedVersion,humans}),
@@ -95,12 +107,16 @@ export const studioClient:TrackCBridgeClient={
     listMemoryAgents:()=>send("memory.agents",{}),
     enableMemory:memoryId=>send("memory.enable",{memoryId}),
   proposeMemory:(agentId,text)=>send("memory.propose",{agentId,text}),
-  decideMemory:(proposalId,decision,memoryScope,projectId)=>send("memory.decide",{proposalId,decision,memoryScope,projectId}),
+  decideMemory:(proposalId,decision,memoryScope,projectId,expiresInDays)=>send("memory.decide",{proposalId,decision,memoryScope,projectId,expiresInDays}),
+  searchMemory:(query,projectId,agentId)=>send("memory.search",{query,projectId,agentId}),
+  listMemoryHistory:agentId=>send("memory.history",{agentId}),
   disableMemory:memoryId=>send("memory.disable",{memoryId}),
   deleteMemory:memoryId=>send("memory.delete",{memoryId}),
   getInsightsAndCoach:()=>send("insights.get"),
   setInsightsConsent:active=>send("insights.consent",{active}),
   setCoachingMode:mode=>send("coach.mode",{mode}),
+  getCoachBrief:()=>send("coach.brief",{}),
+  saveCoachSettings:settings=>send("coach.settings",{...settings}),
   recordCoachFeedback:(suggestionId,decision)=>send("coach.feedback",{suggestionId,decision}),
   exportCoachReport:format=>send("coach.export",{format}),
   getOverview:()=>send("overview.get"),

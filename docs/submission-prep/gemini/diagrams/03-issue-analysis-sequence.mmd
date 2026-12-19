@@ -1,0 +1,24 @@
+sequenceDiagram
+  participant Jira as Jira Cloud
+  participant Intake as analysis.intake
+  participant Queue as docket-projects Queue
+  participant Worker as analysis.consume
+  participant Safety as Safety & Budget (P16/P17)
+  participant Model as Authorized Model Adapter
+  participant Store as Forge SQL (RevisionStore)
+
+  Jira->>Intake: Issue/Comment Event (revalidation signal only)
+  Intake->>Queue: Enqueue project analysis job (dedup key)
+  Queue->>Worker: Deliver job
+  Worker->>Jira: Fetch issue & comments (exclude visibility != public)
+  Worker->>Worker: Compute shared input fingerprint & deterministic rules (P19)
+  alt Deterministic result sufficient
+    Worker->>Store: Commit Request Result + Agent Activity (same version)
+  else Ambiguous request requires AI analysis
+    Worker->>Safety: Validate stop state, limits & reserve atomic budget
+    Safety-->>Worker: Reservation granted
+    Worker->>Model: Send bounded shared content + policy version
+    Model-->>Worker: Candidate extraction + evidence references
+    Worker->>Worker: Revalidate source IDs, policy version & stop state
+    Worker->>Store: Commit Result + Activity atomically & settle budget
+  end

@@ -25,6 +25,7 @@ interface Ports<F,V> {
   infer(facts:F,role:RoleVersion,snapshot:Snapshot):Promise<V>;
 }
 interface Entry<F,V> {
+  readers:number;
   revision:string;
   facts:Promise<F>;
   decisions:Map<string,Promise<V>>;
@@ -37,10 +38,14 @@ function partition(s:Snapshot) {
 /** Bounded, process-local coalescing cache. Persist only verified decisions outside it. */
 export class SharedAnalysis<F,V> {
   private readonly entries = new Map<string, Entry<F,V>>();
+  // Only completed entries count toward retention. Eviction must never revoke a pending read.
+  private readonly idle = new Set<string>();
   constructor(private readonly ports:Ports<F,V>) {}
 
   invalidate(snapshot:Snapshot) {
-    this.entries.delete(partition(snapshot));
+    const key = partition(snapshot);
+    this.entries.delete(key);
+    this.idle.delete(key);
   }
 
   async evaluate(s:Snapshot, roles:readonly RoleVersion[], now:number) {
@@ -48,7 +53,7 @@ export class SharedAnalysis<F,V> {
     if (!s.complete || ![s.installationId,s.scopeId,s.projectId,s.visibilityKey,s.issueId,s.revision].every(Boolean)
       || (s.area==="project" && s.scopeId!==s.projectId) || !Number.isFinite(now)
       || (s.dueAt!==undefined && !Number.isFinite(s.dueAt))) {
-      this.entries.delete(key);
+      this.invalidate(s);
       return null;
     }
     let entry:Entry<F,V>|undefined;
@@ -56,10 +61,11 @@ export class SharedAnalysis<F,V> {
       if (!await this.ports.allow(s)) { this.invalidate(s); return null; }
       entry = this.entries.get(key);
       if (entry?.revision !== s.revision) {
-        entry = {revision:s.revision, facts:Promise.resolve().then(()=>this.ports.preprocess(s)), decisions:new Map()};
+        entry = {readers:0,revision:s.revision, facts:Promise.resolve().then(()=>this.ports.preprocess(s)), decisions:new Map()};
         this.entries.set(key,entry);
-        if (this.entries.size > 2048) this.entries.delete(this.entries.keys().next().value!);
       }
+      this.idle.delete(key);
+      entry.readers++;
       const current = entry;
       const valid = async () => await this.ports.allow(s) && this.entries.get(key)===current;
       const facts = await current.facts;
@@ -83,8 +89,17 @@ export class SharedAnalysis<F,V> {
       if (!await valid()) throw Error("STALE");
       return results;
     } catch {
-      if (!entry || this.entries.get(key)===entry) this.entries.delete(key);
+      if (!entry || this.entries.get(key)===entry) this.invalidate(s);
       return null;
+    } finally {
+      if (entry && --entry.readers===0 && this.entries.get(key)===entry) {
+        this.idle.add(key);
+        if (this.idle.size>2048) {
+          const oldest = this.idle.values().next().value!;
+          this.idle.delete(oldest);
+          this.entries.delete(oldest);
+        }
+      }
     }
   }
 }

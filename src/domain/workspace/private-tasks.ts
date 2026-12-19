@@ -133,9 +133,13 @@ export function createPrivateTasks(deps: PrivateTaskDeps) {
   }
 
   /** Invalidate derived results and, when access narrowed or the task was deleted, stop work. */
-  async function enforce(scope: PersonalScope, taskId: string, stop: "access_revoked" | "task_deleted" | null) {
-    await ledger.invalidateTask(scope, taskId);
-    if (stop) await runs.stopTask(scope, taskId, stop);
+  async function enforce(scope: PersonalScope, taskId: string, stop: "access_revoked" | "task_deleted" | null,
+    beforeVersion?:number) {
+    try {
+      await ledger.invalidateTask(scope, taskId, beforeVersion===undefined ? undefined : {beforeVersion});
+    } finally {
+      if (stop) await runs.stopTask(scope, taskId, stop);
+    }
   }
 
   async function createTaskWith(
@@ -338,7 +342,7 @@ export function createPrivateTasks(deps: PrivateTaskDeps) {
       if (!result.ok) return result.failure;
       // Every access change makes earlier derived results stale. A replay re-applies only the
       // idempotent invalidation; read-time version checks already refuse late results.
-      await enforce(scope, rev.value.id, narrowed && !result.replay ? "access_revoked" : null);
+      await enforce(scope, rev.value.id, narrowed && !result.replay ? "access_revoked" : null, result.rev.value.accessVersion);
       return success(env.requestId, ownerView(result.rev.value, result.rev.version));
     },
 
@@ -399,9 +403,19 @@ export function createPrivateTasks(deps: PrivateTaskDeps) {
     },
     /** Stores a derived result only if its inputs are still allowed; late results after revocation are refused. */
     async recordDerived(scope: PersonalScope, record: DerivedRecord): Promise<boolean> {
-      if (!await inputsValid(scope, record)) return false;
-      await ledger.put(scope, { ...record, invalidated: false });
-      return true;
+      const pending=structuredClone({...record,invalidated:false});
+      if (!await inputsValid(scope, pending)) return false;
+      let valid=false;
+      try {
+        await ledger.put(scope,pending);
+        valid=await inputsValid(scope,pending);
+        return valid;
+      } finally {
+        // Revocation may finish between validation and persistence. Match only this input version.
+        const input=pending.inputs[0];
+        if(!valid && input) await ledger.invalidateTask(scope,input.taskId,
+          {recordId:pending.id,inputs:pending.inputs});
+      }
     },
     /** Derived results re-checked against current access at read time. */
     async readDerived(scope: PersonalScope, consumer: DerivedRecord["consumer"], kind?: DerivedKind): Promise<DerivedRecord[]> {

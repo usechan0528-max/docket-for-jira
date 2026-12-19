@@ -154,6 +154,7 @@ test("approvals awaiting the caller appear with routes; others' and decided ones
   const jin = data(await w.feed(JIN));
   expect(jin.approvals.map(a => a.approvalId)).toHaveLength(1);
   expect(jin.overview.approvals).toHaveLength(1);
+  expect(jin.overview.approvals[0]).toMatchObject({route:"/project/"+PROJECT+"/approvals/"+jin.approvals[0]!.approvalId});
   expect(jin.counts.approvals).toBe(1);
   const mina = data(await w.feed(MINA));
   expect(mina.approvals).toHaveLength(0);

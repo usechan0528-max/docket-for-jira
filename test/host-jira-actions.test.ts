@@ -540,3 +540,36 @@ test("the dispatch ledger is a CAS over Track A storage and indexes dispatch IDs
   expect(await store.byDispatchId("dsp-1")).toMatchObject({ key: "k" });
   expect(await new RevisionDispatchStore(env.revisions, "inst-2").read("k")).toBeNull();
 });
+
+test("a linked draft captures the current project message revision on the server",async()=>{
+  const env=setup({layers:NEEDS_LEAD});
+  const d=await draft(env);
+  const input={action:"requestApproval",actionId:d.actionId,draftVersion:d.draftVersion,payloadHash:d.payloadHash,
+    reason:"Review the draft",idempotencyKey:key(),conversation:{roomId:"room",messageId:"msg"}};
+  expect(await env.act(input)).toMatchObject({ok:false});
+  env.deps.approvals.captureConversation=async(project,room,message)=>
+    project===PROJECT && room==="room" && message==="msg"?{sourceId:"message:msg",revision:"verified"}:null;
+  expect(await env.act({...input,conversation:{...input.conversation,revision:"forged"}})).toMatchObject({ok:false});
+  expect(await env.act(input)).toMatchObject({ok:true,data:{approval:{links:{conversationId:"room"},
+    evidence:[{sourceId:"message:msg",revision:"verified"}]}}});
+});
+
+test("a changed Jira source cannot be rebound to an old draft by requesting approval", async () => {
+  const env = setup({ layers: NEEDS_LEAD });
+  const d = await draft(env);
+  env.jira.touch(ISSUE);
+  expect(await env.act({action:"requestApproval",actionId:d.actionId,draftVersion:d.draftVersion,
+    payloadHash:d.payloadHash,reason:"Check draft",idempotencyKey:key()})).toMatchObject({ok:false,code:"STALE_DRAFT"});
+  expect(env.jira.writes).toHaveLength(0);
+});
+
+test("a personal pause prevents a confirmed project change", async () => {
+  const env=setup();
+  const d=await draft(env);
+  const target={kind:"area" as const,area:{kind:"personal" as const,installationId:INSTALL,ownerAccountId:USER}};
+  env.deps.controls.get=async()=>({installationId:INSTALL,revision:1,stopEpoch:1,scopes:{
+    [scopeKey(target)]:{target,state:"paused",version:1,changedAt:T0,stoppedAt:T0,changedBy:USER}
+  }});
+  expect(await confirm(env,d)).toMatchObject({ok:false,code:"STOPPED"});
+  expect(env.jira.writes).toHaveLength(0);
+});

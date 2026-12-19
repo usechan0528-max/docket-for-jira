@@ -10,6 +10,9 @@ import type {
 export const SENDING_TIMEOUT_MS = 120_000;
 
 export function dispatchKey(installationId: string, actionId: string, draftVersion: number): string {
+  // A task can become only one Jira issue. Keep the reviewed version on
+  // the claim, but serialize all conversion versions on the same CAS row.
+  if (actionId.startsWith("convert:")) return `dispatch|${installationId}|${actionId}|conversion`;
   return `dispatch|${installationId}|${actionId}|v${draftVersion}`;
 }
 
@@ -102,13 +105,29 @@ export async function executeAction(
   const current = await store.read(key);
   const existing = current && isDispatch(current.record) ? current.record : null;
   if (existing) {
+    if (existing.accountId !== caller.accountId || existing.actionId !== draft.actionId ||
+        existing.installationId !== caller.installationId) return fail("NOT_AVAILABLE");
     const decided = await replay(existing, confirmation.idempotencyKey, client, clock.now());
     if (decided) return decided;
   }
 
+  const pilot = deps.commentPilot;
+  const pilotCurrent = async () => {
+    if (!pilot || payload.kind !== "comment" || client.accountId !== caller.accountId ||
+        pilot.installationId !== caller.installationId || pilot.accountId !== caller.accountId ||
+        !pilot.projectId?.trim() || pilot.issueId !== payload.issueId || pilot.actionId !== draft.actionId ||
+        pilot.draftVersion !== draft.draftVersion || pilot.payloadHash !== payloadHash ||
+        !Number.isSafeInteger(pilot.expiresAt)) return false;
+    try {
+      return await pilot.currentProject(payload.issueId) === pilot.projectId &&
+        Date.parse(clock.now()) < pilot.expiresAt;
+    } catch { return false; }
+  };
+  if (pilot !== undefined && !await pilotCurrent()) return fail("NOT_PERMITTED");
   const mode = await deps.policy.decide({
     installationId: caller.installationId, accountId: caller.accountId, kind: payload.kind, target, actionId: draft.actionId
   });
+  if (pilot !== undefined && mode !== "require_approval") return fail("NOT_PERMITTED");
   if (mode === "disabled") return fail("NOT_PERMITTED");
   if (mode === "copy_only") return fail("COPY_ONLY");
   if (mode !== "automatic" && mode !== "require_approval") return fail("NOT_PERMITTED");
@@ -126,6 +145,8 @@ export async function executeAction(
     const raced = await store.read(key);
     const other = raced && isDispatch(raced.record) ? raced.record : null;
     if (other) {
+      if (other.accountId !== caller.accountId || other.actionId !== draft.actionId ||
+        other.installationId !== caller.installationId) return fail("NOT_AVAILABLE");
       const decided = await replay(other, confirmation.idempotencyKey, client, clock.now());
       if (decided) return decided;
     }
@@ -138,13 +159,13 @@ export async function executeAction(
     return fail(code);
   };
 
-  if (mode === "require_approval") {
-    const approval = await deps.approvals.verify({
-      installationId: caller.installationId, accountId: caller.accountId, actionId: draft.actionId, kind: payload.kind,
-      target, draftVersion: draft.draftVersion, payloadHash, at: clock.now()
-    });
-    if (!approval.valid) return block("APPROVAL_REQUIRED");
-  }
+  const verify = () => deps.approvals.verify({
+    installationId: caller.installationId, accountId: caller.accountId, actionId: draft.actionId, kind: payload.kind,
+    target, draftVersion: draft.draftVersion, payloadHash, at: clock.now()
+  });
+  const approval = mode === "require_approval" ? await verify() : undefined;
+  if (mode === "require_approval" && (approval?.valid !== true ||
+      (pilot !== undefined && !approval.approvalId?.trim()))) return block("APPROVAL_REQUIRED");
 
   const latest = await client.readTarget(target);
   if (!latest) return block("NOT_AVAILABLE");
@@ -162,6 +183,18 @@ export async function executeAction(
     target, at: clock.now(), dispatchId: claim.dispatchId
   });
   if (!admitted.ok) return block(admitted.code);
+
+  // Admission can wait on a shared volume reservation. Revalidate the same claim before sending.
+  if (pilot !== undefined) {
+    try {
+      const current = await verify();
+      if (!approval?.valid || current?.valid !== true || current.approvalId !== approval.approvalId)
+        return block("APPROVAL_REQUIRED");
+      if ((await client.readTarget(target))?.version !== draft.sourceVersion) return block("VERSION_CONFLICT");
+      if (await client.hasPermission(payload.kind,target) !== true || !await pilotCurrent())
+        return block("NOT_PERMITTED");
+    } catch { return block("NOT_AVAILABLE"); }
+  }
 
   let result: WriteResult;
   try {
@@ -236,6 +269,8 @@ export async function reconcileAction(
   if (status === "blocked") return fail("NOT_AVAILABLE", "Nothing was sent for this change.");
   if (status === "sending") return fail("IN_PROGRESS");
 
+  if (record.actionId !== input.actionId || !await client.readTarget(record.target) ||
+      await client.hasPermission(record.kind, record.target) !== true) return fail("NOT_AVAILABLE");
   const found = await client.findDispatch(record.target, record.dispatchId);
   if (!found) return fail("NOT_AVAILABLE");
   if (!found.found) {

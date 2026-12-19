@@ -26,6 +26,7 @@ export interface SafetyInput {
 }
 type Failure = 'transient' | 'permanent' | 'unknown' | 'cancelled';
 interface Call {
+  limits?: SafetyInput["limits"];
   id: string;
   root: string;
   userId?: string;
@@ -73,10 +74,7 @@ export function checkExecution(state: SafetyState, input: SafetyInput):
   if (![rootTaskId, callId, action, target, inputVersion, ...path].every(s => typeof s === 'string' && s.trim()))
     return deny('INVALID_INPUT');
 
-  const cap = (key: keyof typeof defaults) => {
-    const limit = input.limits?.[key] ?? defaults[key];
-    return time(limit) ? Math.min(defaults[key], limit) : 0;
-  };
+
   const route = JSON.stringify([path, deadline]);
   const operation = JSON.stringify([action, target, inputVersion]);
   const root = state.calls.filter(c => c.root === rootTaskId);
@@ -85,6 +83,10 @@ export function checkExecution(state: SafetyState, input: SafetyInput):
       (userId !== undefined && (typeof userId !== 'string' || !userId || userId.trim() !== userId)) ||
       (root.length && root[0]!.userId !== userId)) return deny('INVALID_PRINCIPAL');
   const previous = state.calls.find(c => c.id === callId);
+  const cap = (key: keyof typeof defaults) => {
+    const limits = [input.limits, root[0]?.limits, previous?.limits].map(l=>l?.[key] ?? defaults[key]);
+    return limits.every(time) ? Math.min(defaults[key], ...limits) : 0;
+  };
   const save = (record: Call) => ({
     ok: true, state: {...state, calls: previous
       ? state.calls.map(c => c === previous ? record : c) : [...state.calls, record]}
@@ -106,7 +108,7 @@ export function checkExecution(state: SafetyState, input: SafetyInput):
     const recent = state.calls.filter(c => c.action === action && c.at > now - 60000 && !open(c));
     if (recent.length >= 3 && recent.slice(-3).every(c => c.status !== 'done' && c.status !== 'cancelled'))
       return deny('ISOLATED');
-    const call: Call = {id: callId, userId,
+    const call: Call = {id: callId, userId, ...(input.limits ? {limits:{...input.limits}} : {}),
       perUser: Math.min(cap('perUser'), root[0]?.perUser ?? defaults.perUser),
       concurrentModels: Math.min(cap('concurrentModels'), root[0]?.concurrentModels ?? defaults.concurrentModels), root: rootTaskId, action, operation, route, kind, at: now,
       epoch: state.stopEpoch, status: 'queued', attempt: attempts.length};

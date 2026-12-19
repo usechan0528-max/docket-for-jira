@@ -61,7 +61,17 @@ export class CollaborationDispatcher {
       // Legacy unscoped jobs retain their original identity. A scoped limit must
       // always use the current room actor, never a member supplied by the plan.
       const userId=permission.safetyLimits?.perUser===undefined ? permission.userId : grant.actor;
-      return {...permission,userId,current,execute:async(signal,record)=>{
+      const {installationId}=grant.scope;
+      const area=grant.scope.area==="personal"
+        ? {kind:"personal" as const,installationId,ownerAccountId:grant.scope.ownerId}
+        : {kind:"project" as const,installationId,projectId:grant.scope.projectId};
+      if(permission.area && !isDeepStrictEqual(permission.area,area)) return null;
+      const ledger=(await store.read<Ledger>({area:"execution",installationId},"ledger"))?.value;
+      const root=ledger?.jobs.find(j=>j.rootTaskId===job.rootTaskId);
+      const legacy=root && !ledger?.admissions?.find(a=>a.callId===root.callId)?.area;
+      // Never infer a new owner for legacy work. Scoped controls require a new root.
+      if(legacy && (permission.area || ledger?.controls || Object.keys(ledger?.localLimits??{}).length)) return null;
+      return {...permission,area:legacy?undefined:area,userId,current,execute:async(signal,record)=>{
         // The task may have been paused or reassigned while its budget was being reserved.
         await this.collaboration.claimedPlan(job.callId);
         if (!current()) throw Error("NOT_AVAILABLE");

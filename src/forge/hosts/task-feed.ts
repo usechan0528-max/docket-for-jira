@@ -46,7 +46,23 @@ export type PersonalTaskFeedItem = AiTaskView & {
   /** Overlap-merged minutes from manual and timer entries. */
   trackedMinutes: number;
   timeEntries: PersonalTimeEntry[];
+  /** Owner analytics only (`ownerAnalytics`, never with a principal). Facts for Work Insights. */
+  analytics?: PersonalTaskAnalytics;
 };
+
+/** One recorded due-date value. Backward-compatible contract: tasks written before it carry none. */
+export type DueChange = { at: string; dueDate: string | null; dueTime: string | null };
+
+export interface PersonalTaskAnalytics {
+  /** Requests this task was linked to from accepted evidence. Their facts are read with live access. */
+  requestIds: string[];
+  /** Recorded due values in time order, or null when the task store has not recorded them. */
+  dueHistory: DueChange[] | null;
+  /** True once the task changed after creation; without dueHistory its first due date is then unknown. */
+  edited: boolean;
+  /** True when recording began after the task had already been edited: the first recorded value is not the original. */
+  dueHistoryPartial?: boolean;
+}
 
 export interface PersonalTaskFeedCounts {
   tasks: number;
@@ -74,6 +90,23 @@ export interface PersonalTaskFeedQuery {
   principal?: AiPrincipal;
   /** For owner analytics, require at least one currently authorized recipient. */
   requireActiveGrant?: boolean;
+  /** Add owner-only analytics facts. Refused together with a principal: agents never see them. */
+  ownerAnalytics?: boolean;
+}
+
+function dueHistoryOf(task: TaskView): DueChange[] | null {
+  const raw = (task as TaskView & { dueHistory?: unknown }).dueHistory;
+  if (!Array.isArray(raw)) return null;
+  const valid = raw.filter((e): e is DueChange => !!e && typeof e === "object" && typeof e.at === "string" &&
+    Number.isFinite(Date.parse(e.at)) && (e.dueDate === null || typeof e.dueDate === "string") &&
+    (e.dueTime === null || e.dueTime === undefined || typeof e.dueTime === "string"))
+    .map(e => ({ at: e.at, dueDate: e.dueDate, dueTime: e.dueTime ?? null }));
+  return valid.length === raw.length ? valid.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)) : null;
+}
+
+function analyticsOf(task: TaskView): PersonalTaskAnalytics {
+  return { requestIds: [...new Set(task.links?.requestIds ?? [])], dueHistory: dueHistoryOf(task),
+    edited: task.version > 1 || task.updatedAt !== task.createdAt, dueHistoryPartial: task.dueHistoryPartial === true };
 }
 
 export interface PersonalTaskFeedDeps {
@@ -120,6 +153,7 @@ export async function personalTaskFeed(deps: PersonalTaskFeedDeps, caller: Calle
     const limit = query.limit ?? 50;
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) return fail("INVALID_INPUT");
     if (query.since !== undefined && !Number.isFinite(Date.parse(query.since))) return fail("INVALID_INPUT");
+    if (query.ownerAnalytics && query.principal) return fail("INVALID_INPUT");
     const after = query.cursor === undefined ? null : decode(query.cursor);
     if (query.cursor !== undefined && !after) return fail("INVALID_INPUT");
 
@@ -139,7 +173,7 @@ export async function personalTaskFeed(deps: PersonalTaskFeedDeps, caller: Calle
         query.requireActiveGrant ? teams.some(t=>t.members.some(m=>decideAiAccess(task,
           {teamId:t.teamId,agentId:m.agentId},t).allowed)) : task.access.mode !== "none"));
 
-    const all = shared.map(toItem).sort(order);
+    const all = shared.map(task => query.ownerAnalytics ? { ...toItem(task), analytics: analyticsOf(task) } : toItem(task)).sort(order);
     const counts: PersonalTaskFeedCounts = {
       tasks: all.length,
       open: all.filter(i => i.status === "open").length,

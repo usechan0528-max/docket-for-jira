@@ -92,3 +92,9 @@
     animation: none !important;
   }
 }
+
+/* Reporting: the severity table keeps to the panel width on narrow screens. */
+.report-severity { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.report-severity th, .report-severity td { padding: 4px 4px 4px 0; text-align: left; overflow-wrap: anywhere; }
+.report-severity th[scope="row"], .report-severity th:first-child { width: 28%; }
+.report-severity select { width: 100%; min-width: 0; max-width: 100%; }

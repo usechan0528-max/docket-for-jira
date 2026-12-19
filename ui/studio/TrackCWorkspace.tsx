@@ -2,6 +2,7 @@ import React from "react";
 import { StatusNote, type Density } from "../components/Workspace";
 import type { TrackCBridgeClient } from "./trackCClient";
 import { ConnectedStudio } from "./ConnectedStudio";
+import { ReportingSettingsPanel } from "./ReportingSettings";
 import { ConnectedSkills } from "../skills/ConnectedSkills";
 import { ConnectedKnowledgeMemory } from "../knowledge/ConnectedKnowledgeMemory";
 import { ConnectedCoach } from "../coach/ConnectedCoach";
@@ -27,7 +28,11 @@ export function TrackCWorkspace({
   onNavigate = () => {}
 }: TrackCWorkspaceProps) {
   if (page === "Studio") {
-    return <ConnectedStudio scope={scope} density={density} client={client} />;
+    return <>
+      <ConnectedStudio scope={scope} density={density} client={client} />
+      {/* Who is told about what is a personal choice, so it is not offered in a project library. */}
+      {scope === "personal" && <ReportingSettingsPanel client={client} />}
+    </>;
   }
   if (page === "Overview") {
     return <ConnectedOverview scope={scope} client={client} onNavigate={onNavigate} />;

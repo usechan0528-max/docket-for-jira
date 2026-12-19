@@ -1,4 +1,6 @@
+import {stopCheck} from "../../domain/safety-center/controls.js";
 import { createHash } from "node:crypto";
+import {trackPending,type PendingAction} from "../pending-actions.js";
 import { z } from "zod";
 import {
   checkPayload, contentHash, dispatchKey, executeAction, reconcileAction, targetOf,
@@ -42,6 +44,7 @@ export interface CurrentFieldReader {
 }
 
 export interface JiraActionsHostDeps {
+  commentPilot?:Omit<import("../../domain/actions/types.js").CommentPilot,"currentProject">;
   gates: Readonly<ReleaseGates>;
   revisions: RevisionStore;
   /** asUser-only Jira client (jira-write-forge.ts in production, a fake in tests). */
@@ -157,6 +160,19 @@ export class RevisionDispatchStore implements DispatchStore {
   }
 }
 
+const pendingKey="jira-actions:pending";
+function remember(deps:JiraActionsHostDeps,caller:Caller,d:StoredDraft,remove=false){
+  return deps.revisions.transition<PendingAction[],void>(personal(caller),pendingKey,[],items=>({
+    state:trackPending(items,d,remove),result:undefined
+  }));
+}
+
+async function canRecover(deps:JiraActionsHostDeps,caller:Caller,d:StoredDraft){
+  const client=deps.jira.asUser({installationId:caller.installationId,accountId:caller.accountId});
+  const target=targetOf(d.payload);
+  return client && await client.readTarget(target) && await client.hasPermission(d.payload.kind,target)===true;
+}
+
 // ---- owner-private draft store ----
 
 /** A reviewed Jira change waiting for its owner's confirmation. Owner-only, personal scope. */
@@ -266,7 +282,24 @@ async function actionDeps(deps: JiraActionsHostDeps, caller: Caller, target: Tar
   if (!resolved) return null;
   const ports = approvalPortsFor(deps.approvals, caller, { kind: "project", projectId: resolved.projectId });
   const resolver = deps.resolver;
+  let pilotEpoch:number|undefined;
   return {
+    ...(deps.commentPilot===undefined ? {} : {commentPilot:{
+      ...deps.commentPilot,
+      async currentProject(issueId:string){
+        const live=await resolver.resolve(caller.installationId,{type:"issue",issueId});
+        if(!live || live.projectId!==resolved.projectId) return null;
+        const controls=await deps.controls.get(caller.installationId);
+        const {installationId,accountId}=caller;
+        if(!Number.isSafeInteger(controls.stopEpoch) || controls.installationId!==installationId ||
+          (pilotEpoch!==undefined && pilotEpoch!==controls.stopEpoch)) return null;
+        pilotEpoch=controls.stopEpoch;
+        const stopped=stopCheck(controls);
+        if(stopped({kind:"project",installationId,projectId:live.projectId}) ||
+          stopped({kind:"personal",installationId,ownerAccountId:accountId})) return null;
+        return live.projectId;
+      }
+    }}),
     jira: deps.jira,
     store: deps.dispatches?.(caller.installationId) ?? new RevisionDispatchStore(deps.revisions, caller.installationId),
     policy: createPolicyDecider({ ...ports, resolver }),
@@ -325,6 +358,7 @@ const schema = z.discriminatedUnion("action", [
     action: z.literal("draft"), idempotencyKey: ids.key, actionId: ids.id.optional(), expectedVersion: positive.optional(),
     payload: z.record(z.string(), z.unknown())
   }),
+  z.strictObject({ action: z.literal("pending") }),
   z.strictObject({ action: z.literal("get"), actionId: ids.id }),
   z.strictObject({ action: z.literal("preview"), actionId: ids.id }),
   z.strictObject({
@@ -335,7 +369,7 @@ const schema = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("requestApproval"), actionId: ids.id, draftVersion: positive, payloadHash: z.string().min(1).max(128),
     reason: z.string().trim().min(1).max(2000), risk: z.enum(["low", "medium", "high"]).optional(), idempotencyKey: ids.key,
-    taskId: ids.id.optional()
+    taskId: ids.id.optional(),conversation:z.strictObject({roomId:ids.id,messageId:ids.id}).optional()
   }),
   z.strictObject({
     action: z.literal("convertPreview"), taskId: ids.id, projectId, issueTypeId: projectId, mapping
@@ -360,6 +394,19 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
 
     switch (c.action) {
       case "draft": return saveDraft(deps, caller, c);
+      case "pending": {
+        const items=(await deps.revisions.read<PendingAction[]>(personal(caller),pendingKey))?.value ?? [];
+        const result=[];
+        for(const item of items){
+          const d=await readDraft(deps.revisions,caller,item.actionId);
+          if(!d || d.draftVersion!==item.draftVersion || d.payloadHash!==item.payloadHash) continue;
+          const sent=await dispatchOf(deps,caller,d.actionId,d.draftVersion);
+          if(!sent || sent.accountId!==caller.accountId || !["unknown","sending","succeeded"].includes(sent.status)) continue;
+          if(await canRecover(deps,caller,d))
+            result.push({actionId:d.actionId,draftVersion:d.draftVersion,kind:d.payload.kind,updatedAt:d.updatedAt});
+        }
+        return ok(result);
+      }
       case "get": {
         const d = await readDraft(deps.revisions, caller, c.actionId);
         return d ? ok(await draftView(deps, caller, d)) : fail("NOT_AVAILABLE");
@@ -384,19 +431,30 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
         }
         const ports = await actionDeps(deps, caller, targetOf(d.payload));
         if (!ports) return fail("NOT_AVAILABLE");
+        try {
+          await remember(deps,caller,d);
+        } catch(error) {
+          await releaseLock(deps,caller,d);
+          throw error;
+        }
         const result = await executeAction({
           caller: ctx, draft: toActionDraft(d),
           confirmation: { confirmed: true, payloadHash: c.payloadHash, draftVersion: c.draftVersion, idempotencyKey: c.idempotencyKey }
         }, ports);
         if (!result.ok) await releaseLock(deps, caller, d);
+        const sent=await dispatchOf(deps,caller,d.actionId,d.draftVersion);
+        if(!sent || !["unknown","sending"].includes(sent.status)) await remember(deps,caller,d,true);
         return result.ok ? ok(result.data) : fail(actionCode(result.code));
       }
       case "reconcile": {
         const d = await readDraft(deps.revisions, caller, c.actionId);
         if (!d) return fail("NOT_AVAILABLE");
+        if (c.draftVersion !== d.draftVersion) return fail("STALE_DRAFT");
         const ports = await actionDeps(deps, caller, targetOf(d.payload));
         if (!ports) return fail("NOT_AVAILABLE");
+        if(!await canRecover(deps,caller,d)) return fail("NOT_AVAILABLE");
         const result = await reconcileAction({ caller: ctx, actionId: c.actionId, draftVersion: c.draftVersion }, ports);
+        if(result.ok) await remember(deps,caller,d,true);
         return result.ok ? ok(result.data) : fail(actionCode(result.code));
       }
       case "requestApproval": {
@@ -405,20 +463,39 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
         if (c.draftVersion !== d.draftVersion || c.payloadHash !== d.payloadHash) return fail("STALE_DRAFT");
         const resolved = await deps.resolver.resolve(caller.installationId, targetOf(d.payload));
         if (!resolved) return fail("NOT_AVAILABLE");
-        // Only the caller's own private task may be linked to a project-visible approval.
+        const evidence:{sourceId:string;revision:string}[]=[];
+        if(c.conversation){
+          const ref=await deps.approvals.captureConversation?.(resolved.projectId,c.conversation.roomId,c.conversation.messageId);
+          if(!ref) return fail("NOT_AVAILABLE");
+          evidence.push(ref);
+        }
         if (c.taskId) {
           const task = await deps.tasks(caller).getTask({ installationId: caller.installationId, accountId: caller.accountId },
             { requestId: "jira-action-approval-link", taskId: c.taskId });
           if (!task.ok || task.data.ownerId !== caller.accountId) return fail("NOT_AVAILABLE");
+          evidence.push({sourceId:"task:"+c.taskId,revision:String(task.data.version)});
         }
         const { before, after } = await changeOf(d.payload, caller, deps.fields);
-        const api = approvalHandlers(approvalPortsFor(deps.approvals, caller, { kind: "project", projectId: resolved.projectId }));
+        const ports = approvalPortsFor(deps.approvals, caller, { kind: "project", projectId: resolved.projectId });
+        // Never attach today's issue version to yesterday's reviewed text.
+        let stale = false;
+        const api = approvalHandlers({ ...ports, targets: {
+          async currentVersion(target) {
+            const version = await ports.targets.currentVersion(target);
+            stale = version !== null && d.sourceVersion !== null && version !== d.sourceVersion;
+            return stale ? null : version;
+          }
+        }});
         const created = await api.create({ installationId: caller.installationId, accountId: caller.accountId }, {
           action: policyActionKind(d.payload.kind, d.actionId),
           target: resolved.issueKey ? { projectId: resolved.projectId, issueKey: resolved.issueKey } : { projectId: resolved.projectId },
           before, after: actionApprovalAfter(d, after), reason: c.reason, visibility: "project", risk: c.risk ?? "medium",
-          idempotencyKey: c.idempotencyKey, ...(c.taskId ? { links: { taskId: c.taskId } } : {})
+          idempotencyKey: c.idempotencyKey, ...(evidence.length ? {
+            evidence,links:{...(c.taskId?{taskId:c.taskId}:{}),
+              ...(c.conversation?{conversationId:c.conversation.roomId}:{})}
+          } : {})
         });
+        if (stale) return fail("STALE_DRAFT");
         if (created.ok) return ok({ required: true, approval: displayView(created.value) });
         // The policy needs no one but the user: confirming the latest draft is enough.
         if (created.code === "APPROVAL_NOT_REQUIRED") return ok({ required: false, approval: null });

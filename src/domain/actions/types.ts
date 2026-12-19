@@ -163,7 +163,21 @@ export interface Clock {
   now(): string;
 }
 
+/** Server-owned restriction for a single reviewed pilot comment. Never a permission grant. */
+export interface CommentPilot {
+  installationId:string;
+  accountId:string;
+  projectId:string;
+  issueId:string;
+  actionId:string;
+  draftVersion:number;
+  payloadHash:string;
+  expiresAt:number;
+  currentProject(issueId:string):Promise<string|null>;
+}
+
 export interface ActionDeps {
+  commentPilot?:Readonly<CommentPilot>;
   jira: JiraUserGateway;
   store: DispatchStore;
   approvals: ApprovalVerifier;

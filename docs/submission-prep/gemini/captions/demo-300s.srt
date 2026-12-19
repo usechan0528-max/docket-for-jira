@@ -1,0 +1,189 @@
+1
+00:00:00,500 --> 00:00:07,462
+Welcome to Docket for Jira. Before a critical
+release, REL-101 looks complete on the Jira
+
+2
+00:00:07,612 --> 00:00:15,513
+board—its status is Done. In reality, Jira status
+tracks workflow movement, not whether every request
+
+3
+00:00:15,663 --> 00:00:23,564
+in the comments was actually fulfilled. Docket's
+Completion Check panel inspects shared issue content
+
+4
+00:00:23,714 --> 00:00:31,771
+without altering Jira status. Alex's security scan
+and Jin's QA regression run are verified with linked
+
+5
+00:00:31,921 --> 00:00:39,431
+evidence. Priya Nair replied that she saw the
+updates and would review after her meeting. Docket
+
+6
+00:00:39,581 --> 00:00:47,482
+recognizes that as an acknowledgment, not explicit
+approval. Meanwhile, an administrator-only comment
+
+7
+00:00:47,632 --> 00:00:55,298
+on this issue is completely excluded from shared
+analysis. At the project level, Waiting On groups
+
+8
+00:00:55,448 --> 00:01:03,662
+open requests into Waiting on me, Waiting on others,
+and Team waiting. Alongside REL-101, Docket surfaces
+
+9
+00:01:03,812 --> 00:01:11,400
+conditional approvals on REL-103 and missing
+test-report links on REL-104. Every read revalidates
+
+10
+00:01:11,550 --> 00:01:19,295
+Jira permissions via asUser, so restricted issues
+like REL-108 never leak into counts or summaries.
+
+11
+00:01:19,445 --> 00:01:26,955
+When Priya posts an explicit approval for the
+release window, Docket marks REQ-101-APP fulfilled
+
+12
+00:01:27,105 --> 00:01:34,693
+and clears it from Waiting On. When a staging alert
+prompts Priya to withdraw her approval thirty
+
+13
+00:01:34,843 --> 00:01:42,900
+minutes later, Docket immediately flags the request
+for review. Agent Activity preserves the full audit
+
+14
+00:01:43,050 --> 00:01:50,482
+trail—linking the new withdrawal, the superseded
+approval, verbatim quotes, and the active rule
+
+15
+00:01:50,632 --> 00:01:57,907
+version. Project administrators control shared
+analysis in Agent Settings. Mina can configure
+
+16
+00:01:58,057 --> 00:02:05,880
+Automatic or Manual mode, set daily call limits,
+designate Reviewers, and write Project Instructions
+
+17
+00:02:06,030 --> 00:02:14,009
+in plain English. Clicking Preview compares the new
+rule against shared examples before publishing—and
+
+18
+00:02:14,159 --> 00:02:21,512
+Pausing analysis stops new runs while keeping
+verified evidence visible. Beyond shared project
+
+19
+00:02:21,662 --> 00:02:29,641
+tracking, Docket lets every user build configurable
+Personal AI Teams in AI Studio. Choose from eleven
+
+20
+00:02:29,791 --> 00:02:37,614
+specialized roles and nine templates, test routing
+and permissions in the zero-write Playground, and
+
+21
+00:02:37,764 --> 00:02:45,430
+collaborate in Messenger or a private PM-to-QA
+release review room. Personal teams and the Project
+
+22
+00:02:45,580 --> 00:02:52,933
+Shared AI Team remain strictly isolated—neither can
+auto-delegate to the other or read private
+
+23
+00:02:53,083 --> 00:03:00,906
+conversations. Teams can standardize repeatable
+procedures using built-in skills or the visual Skill
+
+24
+00:03:01,056 --> 00:03:08,722
+Builder, which enforces step and nesting limits and
+blocks arbitrary code. In Knowledge, connected
+
+25
+00:03:08,872 --> 00:03:16,225
+sources are treated as untrusted data—never
+executable instructions—with stale-citation checks
+
+26
+00:03:16,375 --> 00:03:24,432
+and instant purge when access is revoked. Long-term
+memory requires explicit user approval per item and
+
+27
+00:03:24,582 --> 00:03:32,483
+supports running without memory at any time. In My
+Tasks, users combine Jira obligations with private
+
+28
+00:03:32,633 --> 00:03:40,690
+personal tasks. Marking a task AI-blocked excludes
+it from search, summaries, memory, and reports. Work
+
+29
+00:03:40,840 --> 00:03:48,272
+Insights and Work Coach are strictly opt-in,
+displaying accessible thirty-day trend tables with
+
+30
+00:03:48,422 --> 00:03:55,854
+zero team rankings and zero automatic changes.
+Whenever a Jira feed is partial or exceeds fifty
+
+31
+00:03:56,004 --> 00:04:04,140
+projects, Docket shows an explicit Unavailable state
+rather than misleading zeros. Safety is enforced by
+
+32
+00:04:04,290 --> 00:04:11,800
+deterministic server code, not prompts. AI models
+hold zero direct Jira posting authority; every
+
+33
+00:04:11,950 --> 00:04:19,616
+proposed write goes through Approval Inbox with
+version and duplicate checks, and live write scope
+
+34
+00:04:19,766 --> 00:04:27,745
+remains release-gated until read-only verification
+completes. A root-task budget ledger reserves costs
+
+35
+00:04:27,895 --> 00:04:35,718
+atomically before model calls, Guardian preferences
+are stored with monitoring currently disabled by
+
+36
+00:04:35,868 --> 00:04:43,300
+release gate, and Emergency Stop halts queued and
+scheduled runs immediately. Built natively on
+
+37
+00:04:43,450 --> 00:04:51,195
+Atlassian Forge with Forge SQL, Async Events, and
+per-user permission checks, Docket for Jira turns
+
+38
+00:04:51,345 --> 00:04:59,500
+buried Jira comments into verifiable, human-governed
+execution. Thank you for reviewing Docket for Jira.

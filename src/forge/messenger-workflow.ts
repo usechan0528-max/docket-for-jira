@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { meetingTypes } from "../domain/meetings.js";
 import type { Ledger } from "../domain/runs.js";
-import type { ReportPolicy } from "../domain/reports.js";
+import { toReportPolicy, type ReportPolicy } from "../domain/reports.js";
+import { StudioReportingStore } from "./studio-reporting.js";
+import { commandReport, workflowReport, type WorkflowReportSource } from "./studio-report-runtime.js";
+import type { DeliveryOutcome, OutgoingReport } from "./studio-report-delivery.js";
 import { resource, type RoomProvider, type Stored } from "./chat.js";
 import { CollaborationService, type CollaborationGrant } from "./collaboration.js";
 import { CollaborationDispatcher } from "./dispatch.js";
@@ -77,6 +80,8 @@ export interface WorkflowRuntime {
   budgetAvailable:()=>boolean;
   reports?: Pick<ReportPolicy,"allowDraft"|"quiet"|"offsetMinutes"|"urgentOverride"|
     "escalateAfterMs"|"reminderMs"|"snoozeUntil">;
+  /** Proactive report delivery (P08). Each event is replay-safe; a failure never fails the command. */
+  reportEvents?: { emit:(owner:{installationId:string;accountId:string},report:OutgoingReport)=>Promise<DeliveryOutcome> };
 }
 
 export class MessengerWorkflow {
@@ -136,16 +141,29 @@ export class MessengerWorkflow {
       job.taskId===taskId && job.rootTaskId===taskId && job.teamId===room.teamId &&
       job.stopEpoch===stopEpoch && job.phase==="completed" && job.result && ref==="run:"+job.callId);
     const context={taskId,rootTaskId:taskId,teamId:room.teamId,deadline:origin.deadline};
+    // Who is told about what is the owner's saved choice (P08). Until it is saved, the trusted runtime
+    // schedule and the domain defaults apply. The fallback is only the one the owner configured.
+    const saved=await new StudioReportingStore(this.store,this.clock)
+      .get({scopeType:"personal",ownerAccountId:accountId,installationId});
+    const policy=saved.version>0 ? toReportPolicy(saved.settings,{owner:accountId} as Parameters<typeof toReportPolicy>[1]) : undefined;
+    const reportSettings=policy ? {routes:policy.routes,quiet:policy.quiet,urgentOverride:policy.urgentOverride,
+      snoozeUntil:policy.snoozeUntil,escalateAfterMs:policy.escalateAfterMs,reminderMs:policy.reminderMs,watched:policy.watched} : {};
+    // A team channel is this room, never a DM, and only while every person in it may read the evidence.
+    const channelId=room.kind!=="dm" ? roomId : undefined;
+    const channelReadable=()=>channel.current() && room.members.filter(m=>m.kind==="human")
+      .every(m=>message.dependencies.every(r=>channel.canRead(m.id,r)===true));
     const refresh=():CollaborationGrant=>({
-      ...this.runtime?.reports,...context,scope,guard,owner:accountId,actor:accountId,
+      ...this.runtime?.reports,...reportSettings,...context,scope,guard,owner:accountId,actor:accountId,
       confirmed:!!recurring,stopEpoch,approvalVersion:1,accessVersion:guard?.version ?? 1,now:this.clock(),
       approvalValid:readable(accountId),enabled:channel.current() && (this.runtime?.current() ?? true),
-      permitted:(target,refs)=>readable(target) && refs.length>0 && refs.every(validRef),
+      permitted:(target,refs)=>(readable(target) || (target===channelId && channelReadable())) &&
+        refs.length>0 && refs.every(validRef),
       shareable:ref=>room.kind!=="dm" && validRef(ref),
       allowDraft:this.runtime?.reports?.allowDraft===true,
       budgetAvailable:this.runtime?.budgetAvailable()===true,
       offsetMinutes:this.runtime?.reports?.offsetMinutes ?? 0,leader:room.leaderId,
-      channel:accountId,fallback:accountId
+      channel:channelId,
+      fallback:!policy || saved.settings.leaderFallback==="personal" ? accountId : undefined
     });
     const service=new CollaborationService(this.store,refresh);
     const finish=async ({version,status,pending,assignment}:Receipt)=>{
@@ -154,13 +172,22 @@ export class MessengerWorkflow {
       if (!latest?.current() || latest.scopeKey!==scopeKey || !latest.canSend ||
           !message.dependencies.every(r=>latest.canRead(accountId,r)) ||
           channelGeneration(current,latest,taskId)!==generation || !readable(accountId)) deny();
-      return {taskId,version,status,pending,...(assignment?{assignment}:{})};
+      return {taskId,version,status,pending,...(assignment?{assignment}:{}),
+        ...(["/task","/assign","/review"].includes(message.command!)?{reportThreadId:message.threadId??messageId}:{})};
     };
-    return {service,refresh,finish,recurring,room,agents,message,text,ledger,context:{...context,path:[],sourceRefs:[source]}};
+    const reportSource:WorkflowReportSource={taskId,rootTaskId:taskId,teamId:room.teamId,scope,roomId,roomKind:room.kind,scopeKey,
+      dependencies:message.dependencies,stopEpoch,...(message.targets[0]?{agentId:message.targets[0]}:{})};
+    return {service,refresh,finish,recurring,room,agents,message,text,ledger,reportSource,
+      context:{...context,path:[],sourceRefs:[source]}};
+  }
+
+  private async emit(actor:Actor,report:OutgoingReport|null) {
+    if(!report || !this.runtime?.reportEvents) return;
+    await this.runtime.reportEvents.emit({installationId:actor.installationId,accountId:actor.accountId},report).catch(()=>undefined);
   }
 
   async apply(actor:Actor,input:Location) {
-    const {service,finish,recurring,room,agents,message,text,context}=await this.open(actor,input,true);
+    const {service,finish,recurring,room,agents,message,text,context,reportSource}=await this.open(actor,input,true);
     const base={expectedVersion:0,idempotencyKey:"start:"+context.taskId};
     const reportTo=actor.accountId;
     const first=text.split(/\s/,1)[0];
@@ -174,8 +201,10 @@ export class MessengerWorkflow {
     }
     if (message.command==="/report") {
       const severity=(["Critical","High","Normal","Low","Info"] as const).find(s=>s===first) ?? "Normal";
-      return finish(await service.transition({...base,type:"report",event:{...context,
+      const receipt=await finish(await service.transition({...base,type:"report",event:{...context,
         severity,version:1,incidentId:context.taskId}}));
+      await this.emit(actor,commandReport(reportSource,severity,text));
+      return receipt;
     }
     const settings=delegateOptions.safeParse(options(text));
     if (!settings.success) deny();
@@ -196,8 +225,10 @@ export class MessengerWorkflow {
   }
 
   private async inspect(actor:Actor,input:Location,mode:"details"|"status") {
-    const {service,finish,context,ledger}=await this.open(actor,input);
+    const {service,finish,context,ledger,reportSource}=await this.open(actor,input);
     const snapshot=await service.snapshot() ?? deny();
+    if(snapshot.workflow.type==="delegate")
+      await this.emit(actor,workflowReport(reportSource,snapshot.workflow.value.status,snapshot.version));
     const task=mode==="details" && snapshot.workflow.type==="delegate" ? snapshot.workflow.value : null;
     const result={...await finish(snapshot),...(task ? {delegation:{
       members:task.members,deadline:task.deadline,recurrence:task.recurrence,completion:task.completion,

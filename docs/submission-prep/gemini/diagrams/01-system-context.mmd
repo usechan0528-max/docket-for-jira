@@ -1,0 +1,13 @@
+flowchart LR
+  User["Jira Cloud User (Admin / Member / Reviewer)"] -->|"Browser UI"| Jira["Jira Cloud (Global, Project, Settings, Issue)"]
+  Jira -->|"Forge Bridge"| UI["Docket Custom UI (ui/dist)"]
+  UI -->|"invoke()"| Resolvers["Forge Resolvers (src/index.ts)"]
+  Jira -->|"Product Events"| Triggers["Forge Triggers & Schedules"]
+  Resolvers -->|"api.asUser()"| JiraAPI["Jira REST API v3"]
+  Resolvers -->|"SQL / KVS"| Storage["Forge SQL (docket-sql MySQL)"]
+  Resolvers -->|"enqueue"| Queues["Forge Async Events Queues"]
+  Triggers -->|"enqueue"| Queues
+  Queues -->|"consume"| Workers["Async Queue Workers"]
+  Workers -->|"api.asUser() / Grants"| JiraAPI
+  Workers -->|"RevisionStore"| Storage
+  Workers -->|"Grant-Gated Egress"| LLM["External Model API (https://api.anthropic.com)"]

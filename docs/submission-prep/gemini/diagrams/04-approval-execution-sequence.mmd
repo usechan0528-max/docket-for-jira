@@ -1,0 +1,20 @@
+sequenceDiagram
+  participant Agent as AI Team / Workflow
+  participant Inbox as Approval Service (P05)
+  participant Human as Designated Human Approver
+  participant Exec as Action Executor (P16)
+  participant Jira as Jira REST v3 (asUser)
+
+  Agent->>Inbox: Propose action (target, draft text, diff, evidence, hash)
+  Inbox-->>Human: Display in Approval Inbox (Pending)
+  Human->>Inbox: Explicit Confirm / Approve
+  Inbox->>Exec: Dispatch approved action (expectedVersion, idempotencyKey)
+  Exec->>Exec: Re-check Emergency Stop, policy, expiry & draft hash
+  Exec->>Jira: Revalidate user permissions & latest issue state (asUser)
+  alt Valid & write scope authorized
+    Exec->>Jira: Execute action once (asUser only; never asApp)
+    Jira-->>Exec: Result ID (or Unknown on timeout -> hold, no blind retry)
+    Exec->>Inbox: Record outcome + Agent Activity
+  else Stale / Revoked / Read-Only Gate
+    Exec-->>Human: Block write & offer safe copy-only / re-review
+  end

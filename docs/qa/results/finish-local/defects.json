@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "1.0.0",
+  "baselineCommit": "42cab2ea9bc91ee1817a07fc3f934c8265715607",
+  "owner": "Gemini (Independent Local Verification)",
+  "defects": [
+    {
+      "id": "FIN-UI-001",
+      "severity": "low",
+      "category": "accessibility",
+      "surface": "docket-project (Waiting On)",
+      "summary": "Waiting On project sub-page renders with 0 semantic ARIA landmarks (<main>, <nav>, role='region') at all 5 audited viewports (320px–1200px), whereas docket-issue and docket-global expose at least 1 landmark.",
+      "reproduction": "node test/finish-local-browser-rehearsal.mjs -> inspect docs/qa/results/finish-local/browser-rehearsal-observations.json (Waiting On entries show ariaLandmarks: 0).",
+      "expected": "Wrap Waiting On project view content in a semantic <main> or named role='region' landmark consistent with docket-global and docket-issue.",
+      "observed": "ariaLandmarks: 0 (focusableCount: 10, overflowPx: 0).",
+      "status": "CONFIRMED_LOCAL_OBSERVATION"
+    }
+  ],
+  "trackedIntegrationGaps": [
+    {
+      "id": "GAP-RUNTIME-P08",
+      "area": "P08 Proactive Report Delivery",
+      "summary": "ReportDelivery service exists and passes local unit tests, but live event/schedule wiring remains pending per docs/CLOSURE_INTEGRATION_REVIEW.md.",
+      "status": "KNOWN_PARTIAL_INTEGRATION"
+    },
+    {
+      "id": "GAP-RUNTIME-P15",
+      "area": "P15 Work Insights Source Completeness",
+      "summary": "src/forge/studio-host.ts does not forward requestFacts and dueHistory persistence is pending; missing timestamps remain honestly marked unverified.",
+      "status": "KNOWN_PARTIAL_INTEGRATION"
+    },
+    {
+      "id": "GAP-RUNTIME-P10",
+      "area": "P10 Knowledge Excerpt Injection",
+      "summary": "Runtime prompts currently pass knowledge ID, title, and version metadata; remote source excerpt re-fetch remains pending.",
+      "status": "KNOWN_PARTIAL_INTEGRATION"
+    }
+  ]
+}

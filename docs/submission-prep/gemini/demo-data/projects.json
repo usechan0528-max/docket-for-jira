@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "1.0.0",
+  "syntheticOnly": true,
+  "projects": [
+    {
+      "id": "10420",
+      "key": "REL",
+      "name": "Atlas Payments Release",
+      "leadUserId": "usr-mina",
+      "releaseWindowUtc": "2026-12-22T15:00:00Z",
+      "snapshotTimestampUtc": "2026-12-21T14:00:00Z",
+      "docketSettings": {
+        "analysisMode": "Automatic",
+        "paused": false,
+        "dailyAnalysisLimit": 100,
+        "activePolicyVersion": "v1",
+        "designatedReviewerIds": ["usr-jin"],
+        "excludedLabels": ["no-docket"],
+        "projectInstructions": "Track release approvals, security reviews, and QA reports. Treat acknowledgments like 'looks promising' or 'I will check later' as unfulfilled. Require an explicit release approval from the named approver. Treat QA and load-test deliverables as fulfilled only when the reply includes a verifiable report link."
+      }
+    }
+  ]
+}

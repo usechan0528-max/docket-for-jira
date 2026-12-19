@@ -5,7 +5,7 @@ import type {
   TeamDeployment,
   UndeployHooks
 } from "../domain/deployments/types.js";
-import { DeploymentDomainError } from "../domain/deployments/types.js";
+import { DeploymentDomainError, effectiveLeader } from "../domain/deployments/types.js";
 import type {
   AutonomyLevel,
   LeaderMode,
@@ -626,6 +626,10 @@ export class StudioDeploymentStore {
       leaderMode: leadership.leaderMode,
       leaderAgentId: leadership.leaderAgentId,
       leaderPreset: leadership.leaderPreset,
+      leaderSuspended: false,
+      effectiveLeader: effectiveLeader(leadership),
+      // A redeploy may change who leads, so approvals requested before it are revalidated.
+      ...(previousDeploymentId ? { leaderChangedAt: now } : {}),
       members: teamVersion.members.map((m) => ({ ...m, groups: [...m.groups] })),
       groups: teamVersion.groups.map((g) => ({ ...g })),
       aiMemberCount,
@@ -837,6 +841,11 @@ export class StudioDeploymentStore {
       leaderMode: nextLeadership.leaderMode,
       leaderAgentId: nextLeadership.leaderAgentId,
       leaderPreset: nextLeadership.leaderPreset,
+      // Naming a different leader ends any suspension of the earlier one.
+      leaderSuspended: leaderChanged ? false : existing.deployment.leaderSuspended ?? false,
+      effectiveLeader: effectiveLeader({ ...nextLeadership,
+        leaderSuspended: leaderChanged ? false : existing.deployment.leaderSuspended }),
+      ...(leaderChanged ? { leaderChangedAt: this.clock() } : {}),
       aiMemberCount,
       updatedAt: this.clock()
     };
@@ -879,8 +888,97 @@ export class StudioDeploymentStore {
     };
   }
 
-  async setAgentConsent(
+  /** One versioned change to an active deployment, republished to its channels. */
+  private async changeActive(
     actor: StudioDeploymentActor,
+    scope: LibraryScope,
+    deploymentId: string,
+    expectedVersion: number,
+    change: (existing: PersistedDeploymentRecord, now: string) => PersistedDeploymentRecord
+  ): Promise<DeploymentMutationResult> {
+    const channelScope = assertScopeAccess(actor, scope, true);
+    const prevState = await this.readState(channelScope);
+    const index = prevState.deployments.findIndex((item) => item.deployment.deploymentId === deploymentId);
+    const existing = index >= 0 ? prevState.deployments[index] : undefined;
+    if (!existing || existing.deployment.status !== "Active") {
+      throw new DeploymentDomainError("NOT_AVAILABLE", "Deployment not found or no longer active.");
+    }
+    if (existing.deployment.deploymentVersion !== expectedVersion) {
+      throw new DeploymentDomainError("VERSION_CONFLICT", "Deployment changed. Refresh and retry.");
+    }
+    const now = this.clock();
+    const changed = change(existing, now);
+    const record: PersistedDeploymentRecord = {
+      ...changed,
+      deployment: { ...changed.deployment, deploymentVersion: expectedVersion + 1, updatedAt: now }
+    };
+    const nextDeployments = prevState.deployments.map((item, i) => (i === index ? record : item));
+    const channelDirectoryVersion = await publishTeamChannels(
+      this.revisions, channelScope, actor, prevState.channelDirectoryVersion, buildActiveAssignments(nextDeployments));
+    const nextState: StudioDeploymentState = {
+      ...prevState, stateVersion: prevState.stateVersion + 1, channelDirectoryVersion, deployments: nextDeployments
+    };
+    await this.persistState(channelScope, prevState.stateVersion, nextState);
+    return { record, deployment: record.deployment, assignmentId: record.assignmentId, channelDirectoryVersion,
+      stateVersion: nextState.stateVersion };
+  }
+
+  /**
+   * Replaces the projects a personal team reads. The caller has already checked that the owner can
+   * open every project. A shared team always stays on its own project.
+   */
+  async updateProjects(
+    actor: StudioDeploymentActor,
+    scope: LibraryScope,
+    deploymentId: string,
+    expectedVersion: number,
+    projectIds: readonly string[]
+  ): Promise<DeploymentMutationResult> {
+    if (scope.scopeType !== "personal") {
+      throw new DeploymentDomainError("NOT_AVAILABLE", "A shared team is bound to its project.");
+    }
+    const connectedProjectIds = [...new Set(projectIds)];
+    return this.changeActive(actor, scope, deploymentId, expectedVersion, (existing) => ({
+      ...existing,
+      deployment: { ...existing.deployment, connectedProjectIds }
+    }));
+  }
+
+  /**
+   * Pauses or resumes the named AI leader. While paused the person leads; no other AI is promoted
+   * and approvals that were pending are revalidated, never inherited or executed (P03).
+   */
+  async setLeaderSuspended(
+    actor: StudioDeploymentActor,
+    scope: LibraryScope,
+    deploymentId: string,
+    expectedVersion: number,
+    suspended: boolean,
+    pendingApprovalIds: readonly string[] = []
+  ): Promise<DeploymentMutationResult> {
+    return this.changeActive(actor, scope, deploymentId, expectedVersion, (existing, now) => {
+      const { leaderMode, leaderAgentId } = existing.leadership;
+      if (leaderMode !== "ai_leader" || !leaderAgentId || (existing.deployment.leaderSuspended ?? false) === suspended) {
+        throw new DeploymentDomainError("NOT_AVAILABLE", "Only a named AI leader can be suspended or resumed.");
+      }
+      return {
+        ...existing,
+        deployment: {
+          ...existing.deployment,
+          leaderSuspended: suspended,
+          effectiveLeader: effectiveLeader({ leaderMode, leaderAgentId, leaderSuspended: suspended }),
+          leaderChangedAt: now
+        },
+        lastLeaderReplacement: handleLeaderReplacement({
+          previousLeaderId: suspended ? leaderAgentId : null,
+          newLeaderId: suspended ? null : leaderAgentId,
+          pendingApprovalIds
+        })
+      };
+    });
+  }
+
+  async setAgentConsent(    actor: StudioDeploymentActor,
     scope: LibraryScope,
     deploymentId: string,
     agentId: string,
@@ -1104,7 +1202,7 @@ export class StudioDeploymentStore {
     }
 
     const allocation = allocateAssignmentId(scope, prevState.assignmentEpoch, prevState.usedAssignmentIds);
-    const record = this.buildNewRecord(
+    const built = this.buildNewRecord(
       actor,
       scope,
       teamVersion,
@@ -1113,6 +1211,11 @@ export class StudioDeploymentStore {
       options,
       previousDeploymentId
     );
+    // A paused AI leader stays paused through a redeploy. Only its owner resumes it.
+    const keepPaused = previous.deployment.leaderSuspended === true && built.deployment.leaderMode === "ai_leader" &&
+      built.deployment.leaderAgentId === previous.deployment.leaderAgentId;
+    const record: PersistedDeploymentRecord = !keepPaused ? built : { ...built, deployment: { ...built.deployment,
+      leaderSuspended: true, effectiveLeader: effectiveLeader({ ...built.deployment, leaderSuspended: true }) } };
 
     const nextDeployments = [...baseDeployments, record];
     const nextChannelDirectoryVersion = await publishTeamChannels(

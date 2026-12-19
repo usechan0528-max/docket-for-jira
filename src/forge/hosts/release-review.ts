@@ -65,6 +65,7 @@ export interface BudgetLedger {
   limits(installationId: string, rootTaskId: string): Promise<BudgetLimit[]>;
   /** Integer micro-units charged per estimated unit. */
   unitCost: number;
+  quote?: number;
 }
 
 export interface ReleaseReviewHostDeps {
@@ -185,7 +186,7 @@ export function queueRuns(queue: ReviewQueue, ownerAccountId: string): RunEngine
   return { enqueue: job => queue.push({ ...job, ownerAccountId }) };
 }
 
-type BudgetOp = { type: "reserve"; request: BudgetRequest } | { type: "settle"; callId: string; cost: number };
+type BudgetOp = { type: "reserve"; request: BudgetRequest } | { type: "settle"; callId: string; cost: number|null };
 
 export interface BudgetSession {
   port: BudgetPort;
@@ -201,7 +202,7 @@ export interface BudgetSession {
  */
 export async function budgetSession(ledger: BudgetLedger, installationId: string, rootTaskId: string,
   now: () => number, nextId: () => string): Promise<BudgetSession> {
-  const limits = await ledger.limits(installationId, rootTaskId);
+  const limits = structuredClone(await ledger.limits(installationId, rootTaskId));
   let view = (await ledger.read(installationId)).state;
   let pending: BudgetOp[] = [];
   const unit = Number.isSafeInteger(ledger.unitCost) && ledger.unitCost >= 0 ? ledger.unitCost : null;
@@ -231,7 +232,8 @@ export async function budgetSession(ledger: BudgetLedger, installationId: string
     return true;
   };
   const settle = (callId: string, units: number) => {
-    const cost = unit === null || !Number.isSafeInteger(units) || units < 0 ? 0 : units * unit;
+    const amount = unit === null ? NaN : units * unit;
+    const cost = Number.isSafeInteger(units) && units >= 0 && Number.isSafeInteger(amount) ? amount : null;
     record({ type: "settle", callId, cost });
   };
   const persist = async (strict: boolean) => {
@@ -254,7 +256,7 @@ export async function budgetSession(ledger: BudgetLedger, installationId: string
         if (root !== rootTaskId || unit === null || !Number.isSafeInteger(estimateUnits) || estimateUnits < 1) {
           return { ok: false, reason: "INVALID_REQUEST" };
         }
-        const request: BudgetRequest = { rootTaskId, callId: nextId(), now: now(), limits, maxCost: estimateUnits * unit };
+        const request: BudgetRequest = { rootTaskId, callId: nextId(), now: now(), limits, maxCost: ledger.quote ?? estimateUnits * unit };
         return record({ type: "reserve", request })
           ? { ok: true, reservationId: request.callId }
           : { ok: false, reason: "BUDGET_EXHAUSTED" };

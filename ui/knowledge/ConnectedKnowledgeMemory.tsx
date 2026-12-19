@@ -4,6 +4,7 @@ import type { KnowledgeConflict, RetrievedChunk, StoredKnowledgeSource } from ".
 import type { LongTermMemoryEntry, MemoryAgent, MemoryProposal } from "../../src/domain/memory/types";
 import { AccessError, ItemList, StatusNote, type Density } from "../components/Workspace";
 import { KnowledgeMemoryView } from "./KnowledgeMemoryView";
+import { MemoryFinder } from "./MemoryFinder";
 import { citationBatches, citationKey } from "./citations";
 import { INTAKE_ACCEPT, intakeAccept, readKnowledgeFile, type IntakeSourceType } from "./fileIntake";
 import { IntakeSession, canConnect, emptyDraft, type IntakeDraft } from "./intakeSession";
@@ -66,6 +67,7 @@ export function ConnectedKnowledgeMemory({
   const [queryText, setQueryText] = useState("");
   const [projectId,setProjectId]=useState("");
   const [memoryDraft, setMemoryDraft] = useState("");
+  const [lifetimeDays, setLifetimeDays] = useState(0);
   const [agents, setAgents] = useState<readonly MemoryAgent[]>([{ agentId: "agent-pm", name: "PM agent" }]);
   const [agentId, setAgentId] = useState("agent-pm");
   const [status, setStatus] = useState<"loading" | "ready" | "error">(initialSources ? "ready" : "loading");
@@ -311,9 +313,18 @@ export function ConnectedKnowledgeMemory({
             >
               Preview memory
             </button>
+            <label htmlFor="memory-lifetime">Keep an approved memory for</label>
+            <select id="memory-lifetime" value={lifetimeDays} onChange={e => setLifetimeDays(Number(e.currentTarget.value))}>
+              <option value={0}>Until I remove it</option>
+              <option value={7}>7 days</option>
+              <option value={30}>30 days</option>
+              <option value={90}>90 days</option>
+            </select>
+            <span className="studio-muted">After that it stops applying and its text is removed.</span>
           </div>
         </section>
       )}
+      {scope === "personal" && <MemoryFinder key={agentId} client={client} agentId={agentId} projectId={projectId} />}
 
       <KnowledgeMemoryView
         projectId={projectId}
@@ -328,7 +339,7 @@ export function ConnectedKnowledgeMemory({
         onApproveProposal={async (proposalId, memoryScope) => {
           if(memoryScope==="project_only" && !/^[1-9]\d*$/.test(projectId)) return setNotice("Enter a project ID first.");
           const saved = await client.decideMemory(proposalId, "approve", memoryScope,
-            memoryScope==="project_only"?projectId:undefined).catch(()=>null);
+            memoryScope==="project_only"?projectId:undefined, lifetimeDays || undefined).catch(()=>null);
           if(!saved) return setNotice(memoryScope==="agent_common"
             ? "Not saved. Agent-common memory cannot contain names, issue keys, links, IDs or quoted source text. Save it for one project instead."
             : "Memory unavailable. Check project access.");

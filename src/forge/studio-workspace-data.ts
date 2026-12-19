@@ -651,6 +651,20 @@ export class StudioWorkspaceDataStore {
     );
   }
 
+  /**
+   * Forgets everything the coach kept for this person: goals, mode, quiet hours, frequency and the
+   * feedback log. Used when Work Insights consent is withdrawn. The report counter is kept so report
+   * IDs are never reused.
+   */
+  async clearCoachData(scope: PersonalDataScope): Promise<void> {
+    const normalized = normalizePersonalScope(scope);
+    const weekKey = isoWeekKeyUtc(this.nowMs());
+    await this.transition<PersistedCoachState, null>(normalized.storageScope, RESOURCE_COACH_STATE, defaultCoachState(weekKey),
+      // The weekly count is kept too, so turning consent off and on does not reset the limit.
+      (current) => ({ state: { ...defaultCoachState(weekKey), reportSeq: current.reportSeq,
+        suggestionsThisWeek: current.weekKey === weekKey ? current.suggestionsThisWeek : 0 }, result: null }));
+  }
+
   async registerCoachSchedule(
     scope: PersonalDataScope,
     scheduleId: string

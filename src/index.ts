@@ -1,4 +1,5 @@
-import { workflowQueue } from "./workflow";
+import { reportEventSink } from "./forge/studio-report-contract";
+import { reportRuntime, workflowQueue } from "./workflow";
 import { channelSources } from "./forge/channel-sources";
 import api, { route } from "@forge/api";
 import { executionControl } from "./forge/execution";
@@ -12,6 +13,8 @@ import { channelSnapshot } from "./forge/channels";
 import { revisions } from "./forge/database";
 import { parseIdentity } from "./domain/access";
 import { resolveSurface, type SurfacePort } from "./surface";
+
+const approvalReports = reportEventSink(reportRuntime);
 
 const jira: SurfacePort = {
   async project(projectId) {
@@ -42,10 +45,10 @@ function entryPoint(moduleKey: string) {
     parseIdentity(context) ? resolveSurface({ ...context, moduleKey }, payload, jira)
       : { status: "unavailable" }
   );
-  const routes=moduleKey==="docket-global"?["workspace.call","approval.call","jira.actions"]:
-    moduleKey==="docket-project"?["project.call","approval.call","release.review"]:["project.call"];
+  const routes=moduleKey==="docket-global"?["workspace.call","approval.call","jira.actions","safety.scope","guardian.preferences"]:
+    moduleKey==="docket-project"?["project.call","approval.call","release.review","safety.scope","guardian.preferences"]:["project.call"];
   for (const name of routes) {
-    resolver.define(name,({context,payload})=>interactive(revisions,moduleKey,context,name,payload));
+    resolver.define(name,({context,payload})=>interactive(revisions,moduleKey,context,name,payload,approvalReports));
   }
   if (moduleKey === "docket-global") {
     resolver.define("execution.control", async ({context,payload}) => {

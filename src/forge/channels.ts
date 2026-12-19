@@ -2,7 +2,7 @@ import { directoryCommitted } from "./channel-commit";
 import { repairUpcoming } from "./schedule-index";
 import { channelGeneration } from "./channel-controls";
 import { createHash } from "node:crypto";
-import { createRoomProvider, type DeploymentRoom } from "./rooms";
+import { approvalAuthority, createRoomProvider, type DeploymentRoom } from "./rooms";
 import { MESSENGER_COMMANDS } from "../domain/messenger";
 import type { Ledger } from "../domain/runs";
 import { routeChat, type RuntimeProvider } from "./command-router";
@@ -11,7 +11,7 @@ import type { RevisionStore, Scope } from "./storage";
 
 type Actor = { installationId:string;accountId:string };
 type ChannelScope = Exclude<Scope,{area:"execution"}>;
-type PublishedRoom = Pick<DeploymentRoom,"id"|"kind"|"title"|"teamId"|"deployment"|"deploymentId"|
+type PublishedRoom = Pick<DeploymentRoom,"sourceDeploymentId"|"id"|"kind"|"title"|"teamId"|"deployment"|"deploymentId"|
   "humans"|"agents"|"canSend"|"canPin">;
 type Deployment = PublishedRoom["deployment"];
 type Directory =
@@ -38,7 +38,7 @@ export async function publishRooms(store:RevisionStore,scope:ChannelScope,actor:
   if (!actor || (scope.area==="personal" && actor!==scope.ownerId) ||
       new Set(rooms.map(r=>r.id)).size!==rooms.length) throw Error("INVALID_SCOPE");
   const deployments=new Map<string,Deployment>();
-  const value=rooms.map(({id,kind,title,teamId,deployment,deploymentId,humans,agents,canSend,canPin})=>{
+  const value=rooms.map(({sourceDeploymentId,id,kind,title,teamId,deployment,deploymentId,humans,agents,canSend,canPin})=>{
     const source=deployment.scope;
     if (source.installationId!==scope.installationId || (scope.area==="personal" ?
       source.scopeType!=="personal" || source.ownerAccountId!==scope.ownerId :
@@ -47,7 +47,7 @@ export async function publishRooms(store:RevisionStore,scope:ChannelScope,actor:
     if (deployment.deploymentId!==deploymentId || (existing && existing!==deployment &&
         JSON.stringify(existing)!==JSON.stringify(deployment))) throw Error("INVALID_DEPLOYMENT");
     deployments.set(deploymentId,deployment);
-    return {id,kind,title,teamId,deploymentId,humans,agents,canSend,canPin};
+    return {...(sourceDeploymentId ? {sourceDeploymentId} : {}),id,kind,title,teamId,deploymentId,humans,agents,canSend,canPin};
   });
   // No historical copies of the participant list are required for this projection.
   return store.transition<Directory,number>(scope,resource,{version:0,rooms:[]},old=>{
@@ -166,6 +166,12 @@ export async function channelSnapshot(store:RevisionStore,scope:ChannelScope,act
     if (view) rooms.push(view);
   }
   if (!await current() || [...grants.values()].some(g=>!g.current())) return null;
-  return {scopeKey,rooms,delivered,live,pendingDelivery,apply:async(input:unknown)=>await current()
+  // Internal only. Never accept leadership or deployment identity from the bridge.
+  const authority = (id:string) => {
+    const room=published.get(id);
+    return room && grants.has(id) && room.sourceDeploymentId ?
+      approvalAuthority(room.deployment,room.sourceDeploymentId,room.agents.map(a=>a.id)) : null;
+  };
+  return {authority,scopeKey,rooms,delivered,live,pendingDelivery,apply:async(input:unknown)=>await current()
     ? routeChat(store,live,actor,input,control,options?.runtime).catch(()=>denied) : denied};
 }

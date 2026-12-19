@@ -81,7 +81,7 @@ export type AnalyzeOutcome =
   | "committed" | "unchanged" | "rejected_stale" | "discarded" | "stopped" | "held" | "failed"
   | "excluded" | "removed" | "conflict";
 
-export type RuntimeState = "disabled" | "paused" | "limit_reached" | "initializing" | "manual" | "active";
+export type RuntimeState = "disabled" | "paused" | "limit_reached" | "check_failed" | "initializing" | "manual" | "active";
 
 export interface RuntimeStatus {
   state: RuntimeState;
@@ -94,4 +94,6 @@ export interface RuntimeStatus {
   /** True only after a full listing pass with nothing pending, stale, held or failed. */
   complete: boolean;
   lastCheckedAt: string | null;
+  /** When the latest full check could not list the project; null once a pass completes again. */
+  checkFailedAt: string | null;
 }

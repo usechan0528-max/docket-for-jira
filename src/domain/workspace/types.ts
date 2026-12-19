@@ -133,6 +133,20 @@ export interface PersonalTask {
   seq: number;
   createdAt: Instant;
   updatedAt: Instant;
+  /**
+   * Recorded due values in time order (P15). The first entry is the due state at creation; later entries
+   * are actual changes, including removal (null). Absent on tasks written before it was recorded.
+   */
+  dueHistory?: DueChange[];
+  /** True when recording began after creation on an already-edited task: its first due value is unknown. */
+  dueHistoryPartial?: boolean;
+}
+
+/** One recorded due-date value. */
+export interface DueChange {
+  at: Instant;
+  dueDate: IsoDate | null;
+  dueTime: ClockTime | null;
 }
 
 /** Owner view returned by handlers. */
