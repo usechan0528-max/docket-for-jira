@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "1.0.0",
+  "buildSha": "4132158cc69b0465f4b154488be0b79616b31145",
+  "owner": "Gemini",
+  "installations": [
+    {
+      "siteAlias": "LOCAL-SYNTH",
+      "environment": "local_synthetic",
+      "buildSha": "4132158cc69b0465f4b154488be0b79616b31145",
+      "notes": "Offline local Chromium and fake Jira/model adapters"
+    },
+    {
+      "siteAlias": "SITE-DEV-A",
+      "environment": "dev_site",
+      "buildSha": "4132158cc69b0465f4b154488be0b79616b31145",
+      "notes": "Primary development Jira Cloud site (operator-owned; unexecuted in this worktree)"
+    },
+    {
+      "siteAlias": "SITE-DEV-B",
+      "environment": "dev_site",
+      "buildSha": "4132158cc69b0465f4b154488be0b79616b31145",
+      "notes": "Independent second development Jira Cloud site (operator-owned; unexecuted in this worktree)"
+    }
+  ],
+  "cases": [
+    { "id": "M01", "status": "UNEXECUTED_SITE", "notes": "Pending live site read-only install & scope verification" },
+    { "id": "M02", "status": "UNEXECUTED_SITE", "notes": "Pending live 5-module UI rendering check" },
+    { "id": "M03", "status": "UNEXECUTED_SITE", "notes": "Pending live budget reservation & cost ledger check" },
+    { "id": "M04", "status": "UNEXECUTED_SITE", "notes": "Pending live Manual/Automatic & Pause/Resume check" },
+    { "id": "M05", "status": "UNEXECUTED_SITE", "notes": "Pending live status vs acknowledgment vs approval check" },
+    { "id": "M06", "status": "UNEXECUTED_SITE", "notes": "Pending live versioned Project Instructions Preview/Publish" },
+    { "id": "M07", "status": "UNEXECUTED_SITE", "notes": "Pending live restricted comment exclusion check" },
+    { "id": "M08", "status": "UNEXECUTED_SITE", "notes": "Pending live personal vs shared isolation check" },
+    { "id": "M09", "status": "UNEXECUTED_SITE", "notes": "Pending live Emergency Stop & partial-feed check" },
+    { "id": "M10", "status": "UNEXECUTED_SITE", "notes": "Pending second-site clean install walkthrough" },
+    { "id": "T01", "status": "UNEXECUTED_SITE", "notes": "Pending fresh install & migration verification" },
+    { "id": "T02", "status": "UNEXECUTED_SITE", "notes": "Pending multi-account Release Room isolation check" },
+    { "id": "T03", "status": "UNEXECUTED_SITE", "notes": "Pending shared root budget & duplicate command check" },
+    { "id": "T04", "status": "UNEXECUTED_SITE", "notes": "Pending live model new-phrasing evaluation" },
+    { "id": "T05", "status": "UNEXECUTED_SITE", "notes": "Pending live prompt-injection resistance check" },
+    { "id": "T06", "status": "UNEXECUTED_SITE", "notes": "Pending 25+ issues & hourly reconciliation check" },
+    { "id": "T07", "status": "UNEXECUTED_SITE", "notes": "Pending live permission revocation check" },
+    { "id": "T08", "status": "UNEXECUTED_SITE", "notes": "Pending read-only pilot 0 Jira writes & 0 Guardian calls check" },
+    { "id": "T09", "status": "UNEXECUTED_EXCLUDED", "reason": "Five-participant usability study excluded for Codegeist 2026" }
+  ]
+}

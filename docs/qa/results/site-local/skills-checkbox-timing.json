@@ -1,0 +1,81 @@
+{
+  "environment": "local_chromium_synthetic_isolated",
+  "liveJiraSiteVerified": false,
+  "targetReference": "test/round61-ui-verification.mjs lines 183-187; ui/skills/SkillJourneys.tsx line 158",
+  "delayedReproRuns": [
+    {
+      "delayMs": 0,
+      "waitForReady": false,
+      "elapsedMs": 303,
+      "checkboxCountAtAssertion": 2,
+      "equippedCount": 0,
+      "pageErrors": 0,
+      "passed": true
+    },
+    {
+      "delayMs": 150,
+      "waitForReady": false,
+      "elapsedMs": 386,
+      "checkboxCountAtAssertion": 0,
+      "equippedCount": 0,
+      "pageErrors": 0,
+      "passed": false
+    },
+    {
+      "delayMs": 300,
+      "waitForReady": false,
+      "elapsedMs": 406,
+      "checkboxCountAtAssertion": 0,
+      "equippedCount": 0,
+      "pageErrors": 0,
+      "passed": false
+    }
+  ],
+  "readinessRegressionRuns": [
+    {
+      "delayMs": 0,
+      "waitForReady": true,
+      "elapsedMs": 755,
+      "checkboxCountAtAssertion": 2,
+      "equippedCount": 2,
+      "pageErrors": 0,
+      "passed": true
+    },
+    {
+      "delayMs": 0,
+      "waitForReady": true,
+      "elapsedMs": 739,
+      "checkboxCountAtAssertion": 2,
+      "equippedCount": 2,
+      "pageErrors": 0,
+      "passed": true
+    },
+    {
+      "delayMs": 150,
+      "waitForReady": true,
+      "elapsedMs": 745,
+      "checkboxCountAtAssertion": 2,
+      "equippedCount": 2,
+      "pageErrors": 0,
+      "passed": true
+    },
+    {
+      "delayMs": 300,
+      "waitForReady": true,
+      "elapsedMs": 1162,
+      "checkboxCountAtAssertion": 2,
+      "equippedCount": 2,
+      "pageErrors": 0,
+      "passed": true
+    },
+    {
+      "delayMs": 300,
+      "waitForReady": true,
+      "elapsedMs": 935,
+      "checkboxCountAtAssertion": 2,
+      "equippedCount": 2,
+      "pageErrors": 0,
+      "passed": true
+    }
+  ]
+}
