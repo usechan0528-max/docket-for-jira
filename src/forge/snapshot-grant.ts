@@ -6,7 +6,7 @@ import type {RevisionStore} from "./storage";
 
 const hash=(s:string)=>createHash("sha256").update(s).digest("hex");
 export function snapshotGrant(active:Activation,actor:string,facts:IssueFacts,labels:readonly string[]){
-  if(!active.guardian || !facts.complete || !labels.includes(active.judging?"docket-review":"r5b") || facts.installationId!==active.installationId ||
+  if(!active.reviews || !facts.complete || !labels.includes(active.judging?"docket-review":"r5b") || facts.installationId!==active.installationId ||
       facts.projectId!==active.projectId || !facts.issueKey.startsWith(active.key+"-") ||
       !(active.judging?/^[A-Z][A-Z0-9_]*-[1-9]\d*$/:/^(DVD|DVQ)-(59|6[0-6])$/).test(facts.issueKey)) return null;
   const sources=modelSources(shareableSources(facts));
@@ -23,14 +23,14 @@ export type Snapshots=Record<string,{snapshot:Snapshot;generation:number;revisio
 export const revision=(facts:IssueFacts)=>hash(JSON.stringify(modelSources(shareableSources(facts))));
 export async function snapshots(store:RevisionStore,installationId:string,projectId:string,generation:number){
   const active=activation(installationId,projectId);
-  if(!active?.guardian) return;
+  if(!active?.reviews) return;
   const list=(await store.read<Snapshots>({installationId,projectId,area:"project"},consentResource))?.value;
   if(!list) return;
   return (facts:IssueFacts,actor:string)=>{
     const item=list[facts.issueKey];
     if(!item || item.generation!==generation || item.revision!==revision(facts) ||
         item.snapshot.accountHash!==hash(actor) || item.snapshot.expiresAt!==active.expires ||
-        !activation(installationId,projectId)?.guardian) return;
+        !activation(installationId,projectId)?.reviews) return;
     return JSON.stringify([item.snapshot]);
   };
 }

@@ -38,7 +38,7 @@ type Consent={revision:string;generation:number;expires:number};
 export async function authorizeRelease(store:RevisionStore,task:ReleaseTask){
   const {installationId,projectId,issueId,ownerAccountId}=task;
   const active=activation(installationId,projectId);
-  if(!active?.guardian || task.state!=="working") return false;
+  if(!active?.reviews || task.state!=="working") return false;
   const settings=(await new ProjectRecords(store,installationId,projectId).settings(()=>new Date().toISOString())).value;
   const issue=await projectEvidence({installationId,projectId}).getIssue(issueId);
   if(!settings.enabled || settings.paused || issue.kind!=="facts" || issue.facts.issueKey!==task.issueKey ||
@@ -53,7 +53,7 @@ export async function approvedReview(store:RevisionStore,task:ReleaseTask):Promi
   const raw=process.env.DOCKET_REVIEW_GRANT;
   const {ownerAccountId:accountId,installationId,projectId,issueId,teamId,rootTaskId}=task;
   const active=activation(installationId,projectId);
-  const consent=!raw && active?.guardian ?
+  const consent=!raw && active?.reviews ?
     (await store.read<Consent>(personal(task),releaseConsentKey(task)))?.value : null;
   if(!raw && (!consent || consent.expires!==active?.expires)) return null;
   let p:z.infer<typeof config>;

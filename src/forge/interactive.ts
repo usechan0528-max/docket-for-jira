@@ -245,7 +245,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       if(action==="room.open") return fail();
       if(action.startsWith("review.") && action!=="review.status" && await epoch(store,installationId,projectId)===null)
         return fail("STOPPED");
-      return releaseReviewHost({...(enabled?.guardian?{authorize:task=>authorizeRelease(store,task)}:{}),store:actor=>new ReleaseTeamStore(store,actor),queue:reviewQueue(store,caller),
+      return releaseReviewHost({...(enabled?.reviews?{authorize:task=>authorizeRelease(store,task)}:{}),store:actor=>new ReleaseTeamStore(store,actor),queue:reviewQueue(store,caller),
         clock:{now},ids:{next:prefix=>prefix+"-"+randomUUID()},
         reader:subject=>releaseJira({...subject,policy:async()=>runtimeSettings(
           (await new ProjectRecords(store,installationId,projectId).settings(now)).value).policy})},caller,input);
@@ -296,7 +296,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       if(dispatch && ["sending","succeeded","unknown"].includes(dispatch.status)) return fresh;
       return ok({text,resultVersion,posting:{actionId,payloadHash}});
     }
-    if(action==="analysis.consent" && enabled?.guardian && moduleKey==="docket-project"){
+    if(action==="analysis.consent" && enabled?.reviews && moduleKey==="docket-project"){
       const {issueKey}=z.strictObject({action:z.literal("analysis.consent"),confirmed:z.literal(true),
         issueKey:z.string().max(64).regex(enabled.judging?/^[A-Z][A-Z0-9_]*-[1-9]\d*$/:/^(DVD|DVQ)-(59|6[0-6])$/)}).parse(input);
       if(!issueKey.startsWith(enabled.key+"-") || !(await forgePermissions(accountId).project(accountId,projectId))?.admin) return fail();
@@ -377,7 +377,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
     if(action==="background.set" && moduleKey!=="docket-issue") {
       const change=z.strictObject({action:z.literal("background.set"),enabled:z.boolean()}).parse(input);
       if(!await authorizeBackground(store,context,change.enabled))return fail();
-      if(change.enabled && (enabled?.guardian || integrationEnabled(installationId) || process.env.DOCKET_SOL_PROJECT_GRANT)){
+      if(change.enabled && (enabled?.reviews || integrationEnabled(installationId) || process.env.DOCKET_SOL_PROJECT_GRANT)){
         // The first full check can take minutes: the queue consumer runs it, not this request.
         await pushProject({type:"reconcile",projectId,hop:0});
       }
@@ -401,7 +401,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
     const result=await projectHost({...rulesOnly,...scopedModel,useProjectModel:!scopedModel,
       revisions:store,permissions:forgePermissions(accountId),
       jira:()=>projectEvidence({installationId,projectId})},caller,command);
-    if(action==="settings.view" && result.ok && enabled?.guardian && moduleKey==="docket-project" && (result.data as {canEdit?:boolean}).canEdit)
+    if(action==="settings.view" && result.ok && enabled?.reviews && moduleKey==="docket-project" && (result.data as {canEdit?:boolean}).canEdit)
       return ok({...result.data as object,reviewProject:enabled.key,judging:enabled.judging,...(testing?{testControls:true}:{})});
     if(action==="settings.view" && result.ok && testing && (result.data as {canEdit?:boolean}).canEdit)
       return ok({...result.data as object,testControls:true});

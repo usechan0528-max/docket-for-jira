@@ -15,7 +15,7 @@ export function submission(raw:string,site:string,project:string|undefined,now:n
   try{
     const entry=judging.parse(JSON.parse(raw));
     if(entry.installationId!==site || entry.projectId!==project || now<entry.submittedAt || now>=entry.expires) return null;
-    return {...entry,judging:true as const,writes:0,guardian:true};
+    return {...entry,judging:true as const,writes:0,guardian:true,reviews:true};
   }catch{return null;}
 }
 
@@ -29,7 +29,10 @@ export function activation(installationId:string,projectId?:string,environment?:
     if(env!=="DEVELOPMENT" || !source) return null;
     const matches=grants.parse(JSON.parse(source)).filter(g=>g.installationId===installationId);
     const g=matches[0];
-    return matches.length===1 && g && g.expires>now && (!projectId || projectId===g.projectId) ? {...g,judging:false as const} : null;
+    if(matches.length!==1 || !g || g.expires<=now || (projectId && projectId!==g.projectId)) return null;
+    const readOnly=process.env.DOCKET_READ_ONLY_REVIEW==="true";
+    return {...g,judging:false as const,reviews:g.guardian,
+      guardian:!readOnly && g.guardian,writes:readOnly?0:g.writes};
   }catch{return null;}
 }
 export type Activation=NonNullable<ReturnType<typeof activation>>;

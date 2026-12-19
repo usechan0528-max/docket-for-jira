@@ -10,7 +10,7 @@ async function request(model:string,body?:string,guardianProject?:string):Promis
   const timer=setTimeout(()=>controller.abort(),20000);
   try {
     const enabled=guardianProject!==undefined
-      ? model==="claude-haiku-4-5-20251001" && !!activation(getAppContext().installationAri.installationId,guardianProject)?.guardian
+      ? model==="claude-haiku-4-5-20251001" && !!activation(getAppContext().installationAri.installationId,guardianProject)?.reviews
       : process.env.DOCKET_ANTHROPIC_ENABLED==="true";
     if(!enabled ||
        (guardianProject===undefined && getAppContext().environmentType!=="DEVELOPMENT") ||

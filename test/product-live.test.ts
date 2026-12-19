@@ -82,3 +82,17 @@ test("a single submitted judging installation shares USD 80 across roots, dates 
   expect(snapshotGrant(grant!,"owner",facts as never,["r5b"])).toBeNull();
   expect(snapshotGrant(grant!,"owner",facts as never,["docket-review"])).toMatchObject({issueKey:"REL-23"});
 });
+
+test("development read-only verification keeps analysis consent without Guardian or Jira writes",()=>{
+  const prior=process.env.DOCKET_READ_ONLY_REVIEW;
+  try{
+    process.env.DOCKET_READ_ONLY_REVIEW="true";
+    const active=activation("dev","22","development",1000,config);
+    expect(active).toMatchObject({reviews:true,guardian:false,writes:0});
+    expect(writeLayer(active).modes.post_comment).toBe("disabled");
+    expect(activation("dev","33","development",1000,config)).toBeNull();
+  }finally{
+    if(prior===undefined)delete process.env.DOCKET_READ_ONLY_REVIEW;
+    else process.env.DOCKET_READ_ONLY_REVIEW=prior;
+  }
+});
