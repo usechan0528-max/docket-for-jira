@@ -55,7 +55,7 @@ test("an interactive 401 on approval evidence is unknown, never a confirmed deni
 
 test("restricting evidence hides the approval; editing it keeps it readable but blocks decisions",async()=>{
   const sources=await evidence();
-  const base={links:{},target:{issueKey:"TEST-1",projectId:"22",sourceVersion:date},evidence:sources,
+  const base={links:{},requesterId:"owner",target:{issueKey:"TEST-1",projectId:"22",sourceVersion:date},evidence:sources,
     history:[{kind:"created"}],executor:{kind:"user",userId:"owner"},visibility:"project",status:"pending"};
   // Same author, same comment revision: only the visibility changes.
   jira(()=>ok(page([{...comment,visibility:{type:"role",value:"Administrators"}}])));
@@ -64,6 +64,8 @@ test("restricting evidence hides the approval; editing it keeps it readable but 
   jira(()=>ok(page([{...comment,updated:"2026-11-21T09:00:00Z",body:body("Not approved yet.")}])));
   expect(await check()(base as never,"read")).toBe(true);
   expect(await check()(base as never,"write")).toBe(false);
+  // An approver cannot decide it, so it leaves their view and their awaiting count.
+  expect(await check()({...base,requesterId:"mina"} as never,"read")).toBe(false);
   // The requester can still withdraw a request whose evidence was edited.
   expect(await check()({...base,status:"cancelled"} as never,"write")).toBe(true);
   // A deleted comment is gone, not edited.

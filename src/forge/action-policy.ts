@@ -37,7 +37,8 @@ function ceiling(installationId:string, projectId:string) {
  * Interactive reader that reports a 401 as SOURCE_INCOMPLETE. An expired or failed user
  * session proves nothing about access, so it must never read as a confirmed denial.
  */
-const strictEvidence=reader(()=>api.asUser(),true);
+export const approvalEvidence=reader(()=>api.asUser(),true);
+const strictEvidence=approvalEvidence;
 
 /**
  * Current state of an approval's evidence for the caller:
@@ -147,8 +148,12 @@ export function liveApprovals(revisions:RevisionStore, caller:Caller, reportSink
         return row?.version ?? 0;
       },
       async revalidate(record,op){
-        // Edited evidence stays readable so participants can see and withdraw the request.
-        if(op==="read") return await currentSources(record,revisions,caller)!=="gone";
+        // Edited evidence is a version conflict, not a restriction: the requester still sees the
+        // request and can withdraw it, while approvers no longer see or count something they cannot decide.
+        if(op==="read") {
+          const sources=await currentSources(record,revisions,caller);
+          return sources==="current" || (sources==="changed" && record.requesterId===accountId);
+        }
         if(["approved","claimed"].includes(record.history.at(-1)?.kind ?? "") &&
           ((record.visibility!=="private" && record.visibility!=="team") || record.executor.userId!==accountId || record.action!=="save_memory" || record.executor.kind!=="user")) return false;
         const version=await forgeTargetVersion(record.target);
