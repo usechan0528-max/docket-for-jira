@@ -88,7 +88,7 @@ export interface WaitingOptions {
 
 const BUCKET_ORDER: Record<DueBucket, number> = { overdue: 0, today: 1, future: 2, none: 3 };
 
-function compareEntries(a: WaitingEntry, b: WaitingEntry): number {
+export function compareEntries(a: WaitingEntry, b: WaitingEntry): number {
   const bucket = BUCKET_ORDER[a.bucket] - BUCKET_ORDER[b.bucket];
   if (bucket !== 0) return bucket;
   const due = (a.due?.date ?? "").localeCompare(b.due?.date ?? "");

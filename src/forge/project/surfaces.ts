@@ -1,6 +1,6 @@
 import { checkInstructionDraft, draftKey, normaliseDraft } from "../../domain/review/instructions.js";
 import type { InstructionDraft } from "../../domain/review/instructions.js";
-import { dueBucket, issueTally, waitingOn } from "../../domain/requests/views.js";
+import { compareEntries, dueBucket, issueTally, waitingOn } from "../../domain/requests/views.js";
 import type { IssueTally, WaitingEntry, WaitingGroup, WaitingTab } from "../../domain/requests/views.js";
 import type { AccountId, AssessedRequest, IssueAssessment, RequestPolicy, StateReason } from "../../domain/requests/types.js";
 import type { ProjectRuntime } from "./runtime.js";
@@ -248,9 +248,9 @@ export class ProjectReviewService {
           issueKey: a.issueKey,
           bucket,
           assumedUtc,
-          risks: bucket === "overdue" ? [...r.risks, "overdue"] : [...r.risks]
+          risks: bucket === "overdue" ? [...r.risks, "overdue" as const] : [...r.risks]
         };
-      })),
+      })).sort(compareEntries),
       reports: this.reports.filter(r => r.open && readable.has(r.issueId)).map(r => ({ ...r }))
     };
   }

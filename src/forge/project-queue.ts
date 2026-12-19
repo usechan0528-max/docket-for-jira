@@ -1,5 +1,5 @@
 import {z} from "zod";
-import {queuedProjectEvent,type ProjectEventDeps,type ProjectEventOutcome} from "./hosts/project-events";
+import {readQueuedEvent,queuedProjectEvent,type ProjectEventDeps,type ProjectEventOutcome} from "./hosts/project-events";
 import {eventControls,type QueuedEvent,type TestControls} from "./test-controls";
 import type {RevisionStore} from "./storage";
 
@@ -41,7 +41,7 @@ export interface ProjectQueueDeps {
  * and attempt count of each delivery are logged.
  */
 export async function consumeProject(deps:ProjectQueueDeps,body:unknown):Promise<ProjectEventOutcome[]|null> {
-  const event=queuedProjectEvent(body) as QueuedEvent|null;
+  const event=(readQueuedEvent(body)??queuedProjectEvent(body)) as QueuedEvent|null;
   const full=event ? null : check.safeParse(body);
   if(!event && !full?.success) return null;
   if(full?.success && !full.data.projectId) {

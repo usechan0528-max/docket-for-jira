@@ -33,6 +33,7 @@ export interface WaitingItem {
   requestId: string;
   projectId: string;
   issueId: string;
+  issueKey?: string;
   kind: WaitingEntry["kind"];
   bucket: WaitingEntry["bucket"];
   dueDate: string | null;
@@ -92,7 +93,9 @@ function waitingItems(projectId: string, groups: WaitingGroup[]): WaitingItem[] 
   const seen = new Map<string, WaitingItem>();
   for (const group of groups) for (const e of group.requests) {
     if (seen.has(e.id) || typeof e.issueId !== "string") continue;
+    const key="issueKey" in e && typeof e.issueKey==="string" && /^[A-Z][A-Z0-9_]*-[1-9]\d*$/.test(e.issueKey)?e.issueKey:null;
     seen.set(e.id, {
+      ...(key?{issueKey:key}:{}),
       requestId: e.id, projectId, issueId: e.issueId, kind: e.kind, bucket: e.bucket, dueDate: e.due?.date ?? null,
       risks: [...e.risks], route: `/project/${projectId}/waiting/${encodeURIComponent(e.id)}`
     });
@@ -184,7 +187,10 @@ export async function personalEvidenceFeed(deps: EvidenceFeedDeps, caller: Calle
         approvalId: a.approvalId, route: a.route,
         issueKey: a.issueKey ? `key:${a.issueKey}` : a.projectId ? `project:${a.projectId}` : `approval:${a.approvalId}`
       })),
-      risks: risks.map(r => ({ riskId: r.riskId, issueKey: `issue:${r.issueId}`, severity: r.severity }))
+      risks: risks.map(r => {
+        const key=byId.get(r.riskId)?.issueKey;
+        return {riskId:r.riskId,issueKey:key?"key:"+key:"issue:"+r.issueId,severity:r.severity};
+      })
     };
     const fingerprint = createHash("sha256").update(JSON.stringify([
       waitingOnMe.map(i => [i.requestId, i.bucket, i.risks]).sort(),

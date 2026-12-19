@@ -18,6 +18,7 @@ const config=z.strictObject({
   installationId:id,projectId:z.string().regex(/^[1-9]\d{0,17}$/),accountId:id,
   expiresAt:z.number().int().positive(),
   events:z.boolean().optional(),
+  excludeCanary:z.string().regex(/^PRIVATE-[A-Z0-9-]{8,48}$/).optional(),
   review:z.strictObject({
     stage:z.literal("qa"),mode:z.enum(["error","stall"]),
     attempts:z.array(z.number().int().min(1).max(3)).min(1).max(3)

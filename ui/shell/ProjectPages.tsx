@@ -35,7 +35,7 @@ export async function hostCall(route:string,payload:Record<string,unknown>) {
   return result.data;
 }
 
-function useProject<T>(schema:z.ZodType<T>,action:string,key?:string,tab?:string) {
+function useProject<T>(schema:z.ZodType<T>,action:string,key?:string,tab?:string,zone="local") {
   const [data,setData]=useState<T>();
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(true);
@@ -47,7 +47,7 @@ function useProject<T>(schema:z.ZodType<T>,action:string,key?:string,tab?:string
     try {
       if(mutation) await hostCall("project.call",mutation);
       const result=schema.parse(await hostCall("project.call",{action,...(key?{issueKey:key}:{}),
-        ...(tab?{tab}:{}),...(tab||action==="needsReview"?{timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}:{})}));
+        ...(tab?{tab}:{}),...((tab||action==="needsReview") && zone!=="utc"?{timeZone:zone==="local"?Intl.DateTimeFormat().resolvedOptions().timeZone:zone}:{})}));
       if(ticket.current===current) {
         setData(result);
         if(mutation?.action==="background.set") setNotice(mutation.enabled?"Background access granted.":"Background access withdrawn.");
@@ -56,7 +56,7 @@ function useProject<T>(schema:z.ZodType<T>,action:string,key?:string,tab?:string
       if(current===ticket.current) setError(e instanceof Error && Object.hasOwn(messages,e.message)?
         messages[e.message]!:"No current result is available. Check configuration and access.");
     } finally {if(current===ticket.current) setBusy(false);}
-  },[schema,action,key,tab]);
+  },[schema,action,key,tab,zone]);
   useEffect(()=>{void run();return ()=>{ticket.current++;};},[run]);
   return {data,busy,run,feedback:<>{busy && <p role="status">{key?"Checking issue access…":"Checking access…"}</p>}
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}</>};
@@ -326,12 +326,23 @@ export function ProjectSettings() {
     {!busy && <button onClick={()=>void run()}>Refresh settings</button>}</>;
 }
 
+function DeadlineZone({zone,change}:{zone:string;change:(next:string)=>void}){
+  const zones=Intl.supportedValuesOf?.("timeZone")??[];
+  return <label>Deadline time zone <select value={zone} style={{maxWidth:"100%"}} onChange={e=>change(e.target.value)}>
+    <option value="local">Local ({Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"})</option>
+    <option value="utc">UTC (default)</option>
+    {zones.map(z=><option key={z}>{z}</option>)}
+  </select></label>;
+}
+
 export function WaitingOn() {
+  const [zone,setZone]=useState("local");
   const [tab,select]=useState("others");
-  const {data,busy,run,feedback}=useProject(waiting,"waitingOn",undefined,tab);
+  const {data,busy,run,feedback}=useProject(waiting,"waitingOn",undefined,tab,zone);
   return <><h2>Waiting On</h2><div className="docket-tools">
     {["others","me","team"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>select(t)}>{t==="others"?"Waiting on others":t==="me"?"Needs my reply":"Team requests"}</button>)}
     <button disabled={busy} onClick={()=>void run()}>Refresh requests</button></div>
+    <DeadlineZone zone={zone} change={setZone}/>
     {feedback}{data && (data.length?data.map(group=><section key={tab+group.accountId}>
       {group.accountId && <h3>{tab==="me"?"Requested by":"Waiting on"} {group.accountId}</h3>}
       <Requests rows={group.requests} mine={tab==="others"}/>
@@ -351,8 +362,9 @@ export function Activity() {
 
 const review=z.object({requests:z.array(request),reports:z.array(z.object({id:z.string(),at:z.string()}))});
 export function ReviewItems({reports}:{reports:boolean}) {
-  const {data,busy,run,feedback}=useProject(review,"needsReview");
-  return <><h2>{reports?"Reports":"Risks"}</h2>{feedback}
+  const [zone,setZone]=useState("local");
+  const {data,busy,run,feedback}=useProject(review,"needsReview",undefined,undefined,zone);
+  return <><h2>{reports?"Reports":"Risks"}</h2>{!reports && <DeadlineZone zone={zone} change={setZone}/>}{feedback}
     {data && (reports ? <ul>{data.reports.map(r=><li key={r.id}>Open report · {r.at}</li>)}</ul> :
       <Requests rows={data.requests}/>)}
     {data && !(reports?data.reports:data.requests).length && <p>No visible items.</p>}

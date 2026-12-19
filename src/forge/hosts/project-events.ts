@@ -66,6 +66,13 @@ const productEvent = z.object({
   changelog: z.object({ id: z.union([jiraId, z.number()]).optional() }).passthrough().optional(),
   timestamp: stamp
 }).passthrough();
+// Only the internal queue accepts this envelope. Jira intake always computes its own digest.
+const envelope=z.strictObject({eventType:z.enum(EVENT_TYPES),issue:z.strictObject({id:jiraId,
+  fields:z.strictObject({project:z.strictObject({id:jiraId})}).optional()}),timestamp:z.string().regex(/^jira:[a-f0-9]{32}$/)});
+export function readQueuedEvent(input:unknown){
+  const parsed=envelope.safeParse(input);
+  return parsed.success?parsed.data:null;
+}
 const scheduled = z.object({ type: z.literal("reconcile"), projectId: jiraId.optional() }).strict();
 
 const kindOf = (type: (typeof EVENT_TYPES)[number]): RuntimeEvent["type"] =>
@@ -105,7 +112,7 @@ export async function projectEventHandler(deps: ProjectEventDeps, input: unknown
   const parsed = productEvent.safeParse(input);
   if (!parsed.success) return [{ projectId: null, outcome: "invalid" }];
   const event = parsed.data;
-  const intake: RuntimeEvent = { eventId: eventId(event), type: kindOf(event.eventType), issueId: event.issue.id };
+  const intake: RuntimeEvent = { eventId: readQueuedEvent(input)?.timestamp ?? eventId(event), type: kindOf(event.eventType), issueId: event.issue.id };
   const projectId = event.issue.fields?.project?.id;
   if (projectId) return [await runProject(deps, projectId, intake, false)];
   // Deletions may arrive without fields: route to enabled projects that track the issue.

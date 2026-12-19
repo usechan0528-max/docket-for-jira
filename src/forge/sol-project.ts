@@ -1,8 +1,9 @@
 import {isDeepStrictEqual} from "node:util";
 import {z} from "zod";
-import {modelSources,shareableSources,validateInterpretation,type BudgetPort,type InterpretationInput,
-  type Interpreter,type Interpretation} from "../domain/requests/index.js";
-import {reviewCompletion} from "./model.js";
+import {modelSources,shareableSources,type BudgetPort,type InterpretationInput,
+  type Interpreter} from "../domain/requests/index.js";
+import {activeTestControls} from "./test-controls.js";
+import {interpretShared,verifySharedInput} from "./shared-evidence.js";
 import {selection,transmit,type Send} from "./sol-transport.js";
 import type {RuntimeSettings} from "./project/runtime.js";
 import type {ProjectJiraPort} from "./project/types.js";
@@ -13,13 +14,8 @@ const unavailable=():never=>{throw Error("NOT_AVAILABLE");};
 export function sharedInterpreter(read:(input:InterpretationInput)=>Promise<InterpretationInput|null>,send:Send):Interpreter{
   return {role:"reviewer",modelVersion:selection.model,async interpret(input){
     const fresh=async()=>{if(!isDeepStrictEqual(input,await read(input)))unavailable();};
-    const sources=input.sources.map(({id,revision,text})=>({sourceId:id,revision,text}));
-    const result=await reviewCompletion(selection,"qa",{sources,instructions:input.instructions},()=>{},
-      async body=>{await fresh();return send(body);});
+    const parsed=await interpretShared(input,async body=>{await fresh();return send(body);});
     await fresh();
-    const parsed=z.strictObject({candidates:z.array(z.record(z.string(),z.unknown())).max(128),
-      claims:z.array(z.record(z.string(),z.unknown())).max(256)}).parse(result) as unknown as Interpretation;
-    if(validateInterpretation(input.sources,parsed).length)unavailable();
     return parsed;
   }};
 }
@@ -66,6 +62,16 @@ export function authorizedProject(store:RevisionStore,scope:{installationId:stri
         if(!current()||state.calls>=p.dailyCalls||state.cost+selection.maxCost>p.dailyMicroUsd)throw Error("BUDGET_HELD");
         return {state:{calls:state.calls+1,cost:state.cost+selection.maxCost},result:true};
       });
+    if(!current())return unavailable();
+    if(process.env.DOCKET_TEST_CONTROLS){
+      const {getAppContext}=await import("@forge/api");
+      const controls=activeTestControls(()=>getAppContext().environmentType);
+      if(controls?.excludeCanary && controls.installationId===scope.installationId &&
+        controls.projectId===scope.projectId && controls.accountId===scope.accountId){
+        const counts=verifySharedInput(body,controls.excludeCanary);
+        console.info("Docket shared input checked",counts.sources,counts.referencedSources);
+      }
+    }
     if(!current())return unavailable();
     return transmit(body);
   };

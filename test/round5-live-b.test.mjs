@@ -58,6 +58,8 @@ test("TC-C-M06: needsReview (Risks) includes issueKey, deadline bucket, UTC fall
   assert.ok(!laItem.risks.includes("overdue"));
 
   // Invalid or omitted timeZone falls back to UTC and signals assumedUtc: true
+  const implicit = await service.needsReview(MINA);
+  assert.equal(implicit.requests.find(r => r.id === Q3).assumedUtc, true);
   const fallback = await service.needsReview(MINA, { timeZone: "Invalid/Zone" });
   const fbItem = fallback.requests.find(r => r.id === Q3);
   assert.equal(fbItem.bucket, "today");

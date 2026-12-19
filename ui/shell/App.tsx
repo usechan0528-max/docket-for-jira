@@ -152,7 +152,7 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
       )}
       {supportsMessenger && <Destinations personal={surface === "global"} open={setPage}
         onMessenger={() => setShowMessenger(true)} onRelease={() => setShowRelease(true)} onTasks={() => setPage("My Tasks")}
-        onWaiting={() => setPage("Waiting On")} onActivity={() => setPage("Agent Activity")}
+        onWaiting={() => setPage("Waiting On")} onActivity={() => setPage("Agent Activity")} onRisks={() => setPage("Risks")}
         onApprovals={() => setPage("Approval Inbox")} />}
       <div className="docket-tools docket-preferences">
         <button type="button" aria-pressed={compact} onClick={() => setCompact(!compact)}>

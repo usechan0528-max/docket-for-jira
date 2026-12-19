@@ -264,6 +264,11 @@ test("T06: held deliveries replay duplicated and reversed, a discarded one is re
   const outcomes=[];
   for(const body of w.pushed) outcomes.push((await w.consume(body))?.[0]?.outcome);
   expect(outcomes).toEqual(["processed","duplicate","processed","duplicate"]);
+  for(const [id,stamp] of [[a,1],[b,2]] as const){
+    const rows=(await w.panel.view()).log.filter(row=>row.issueId===id);
+    expect(rows.map(row=>row.outcome)).toEqual(["held","released","released","processed","duplicate"]);
+    expect([...new Set(rows.map(row=>row.eventId))]).toEqual([w.delivery("created:issue",id,stamp)!.timestamp]);
+  }
   const analysed=()=>w.results().then(rows=>rows.map(row=>row.assessment.issueId).sort());
   expect(await analysed()).toEqual([a,b]);
   const calls=w.model.calls.length;
