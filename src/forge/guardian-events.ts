@@ -172,7 +172,7 @@ export function guardianEvents(deps: GuardianHostDeps): GuardianEventPort {
     async submit(incident, remainingMs) {
       try {
         const {result:{outcome}}=await guardianSubmit(deps, incident, remainingMs);
-        console.info("Docket guardian outcome",outcome.kind);
+        console.info("Docket guardian outcome",outcome.kind,"reason" in outcome && (outcome.kind==="human_review" || outcome.kind==="skipped") ? outcome.reason:"recorded");
       } catch { console.warn("Docket guardian unavailable"); }
     }
   };

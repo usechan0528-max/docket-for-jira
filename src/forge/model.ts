@@ -176,7 +176,14 @@ export async function reviewCompletion(selection:ModelSelection,role:"qa"|"pm",i
     "Optional dueDate YYYY-MM-DD must appear in quote. Reported approval by others: third_party_claim.",
     "Each claim has sourceId, revision, quote, request {sourceId,unit}, relation",
     "(fulfillment, acknowledgement, promise, rejection, conditional, withdrawal, third_party_claim or unrelated).",
-    "Use outcome (approved, rejected, pass, fail, provided or answered) only when explicitly supported."
+    "Use outcome (approved, rejected, pass, fail, provided or answered) only when explicitly supported.",
+    ...(projectId ? [
+      "A reply is a claim, not another candidate. Use its own reply revision and quote. Inside request put only sourceId and unit.",
+      "Schema example only, never copy example evidence or IDs:",
+      '{"candidates":[{"sourceId":"s8","revision":"r8","unit":0,"kind":"approval","assignment":"single","responderIds":["u2"],"quote":"please approve the build","deliverable":"Build approval"}],"claims":[{"sourceId":"s9","revision":"r9","quote":"I heard it was approved","request":{"sourceId":"s8","unit":0},"relation":"third_party_claim"}]}',
+      "For fixedRequests use candidates: [] for those sources. Do not repeat any fixed candidates.",
+      "Copy IDs from mentions exactly, never use a display name or the mention brackets. For quoted text copy punctuation exactly."
+    ]:[])
   ].join(" ") :
     "Return JSON {summary,questions}. Summarize supplied readiness in English. Questions is an array of {itemId,text} for open items only.";
   const messages=[

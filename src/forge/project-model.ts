@@ -216,7 +216,11 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
         .catch(()=>{console.warn("Docket project completion unavailable",mode,meter?"invalid":"unmetered");return reject();});
       let decoded:Interpretation;
       try { decoded=binding.decode(rawAnswer); }
-      catch { console.warn("Docket project rejected output",mode); return reject(); }
+      catch(error) {
+        const code=error instanceof z.ZodError?error.issues[0]?.code:"evidence";
+        console.warn("Docket project rejected output",mode,code,fixed.size);
+        return reject();
+      }
       console.info("Docket project fixed units",mode,[...fixed.values()].flat().length);
       console.info("Docket project extracted",mode,decoded.candidates.length,decoded.claims.length,
         decoded.claims.filter(c=>c.relation==="withdrawal").length);

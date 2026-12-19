@@ -7,7 +7,7 @@ import {authorizedProject} from "./sol-project";
 import {pushProject} from "./project-queue";
 import {activeTestControls,eventControls,testEventsHost} from "./test-controls";
 import {ALL_ROLES} from "../domain/library/catalog";
-import {projectEventHandler} from "./hosts/project-events";
+import {projectEventHandler,queuedProjectEvent} from "./hosts/project-events";
 import {trialSender,trialPhases,trialResource,trialState,runRole,projectModel,type TrialLedger} from "./sol";
 import {transmit} from "./sol-transport";
 import {reserveAttempt,verifyAnalysis} from "./openai-check";
@@ -309,8 +309,16 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       const records=new ProjectRecords(store,installationId,projectId);
       const settings=(await records.settings(now)).value;
       if(!snapshot || !settings.enabled || settings.paused || await epoch(store,installationId,projectId)===null) return fail();
-      await store.transition<Snapshots,void>(records.project,consentResource,{},state=>({
-        state:{...state,[issueKey]:{snapshot,revision:revision(live.facts),generation:settings.generation}},result:undefined}));
+      const revisionId=revision(live.facts);
+      const changed=await store.transition<Snapshots,boolean>(records.project,consentResource,{},state=>({
+        state:{...state,[issueKey]:{snapshot,revision:revisionId,generation:settings.generation}},
+        result:state[issueKey]?.revision!==revisionId || state[issueKey]?.generation!==settings.generation ||
+          state[issueKey]?.snapshot.accountHash!==snapshot.accountHash}));
+      if(changed && settings.mode==="automatic"){
+        const event=queuedProjectEvent({eventType:"avi:jira:updated:issue",issue:{id:issue.id,fields:{project:{id:projectId}}},
+          timestamp:contentHash([revisionId,settings.generation,snapshot.accountHash])});
+        if(event) await pushProject(event);
+      }
       return ok({issueKey});
     }
     if(["sol.sync","sol.role","sol.usage"].includes(action)){

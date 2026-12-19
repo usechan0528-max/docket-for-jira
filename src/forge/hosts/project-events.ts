@@ -195,7 +195,8 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
 
   await runtime.settle();
   const listing = reconcile ? await runtime.reconcile({ maxPages: deps.limits?.maxPages ?? 20 }) : null;
-  const max = deps.limits?.maxAnalyses ?? 50;
+  // Reserve time for a scoped incident review before processing unrelated backlog.
+  const max = deps.limits?.maxAnalyses ?? (intake && guardian && deps.guardianFor ? 1 : 50);
   const until = () => now() >= deadline;
   const attempts = await runtime.runPendingBatch({ max, until });
   // A commit that lost a storage race to a concurrent invocation is re-queued; retry it once here.

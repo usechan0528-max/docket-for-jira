@@ -267,3 +267,14 @@ test("locked units accept fresh claims and withdrawals but reject ambiguous renu
   respond([claim],[{...result.candidates[0]!,unit:1}]);
   expect((await run(f,third))?.assessment.status).toBe("held");
 });
+
+test("snapshot prompts distinguish response and request revisions and forbid invented dates",async()=>{
+  const {store,current,result}=fixture();
+  Object.assign(result.candidates[0]!,{dueDate:"2030-01-02"});
+  const ports=projectInterpreter(store,"private-user",facts,policy,current,false,undefined,JSON.stringify([base]))!;
+  const out=await analyzeIssue(facts,policy,{...ports,rootTaskId:"project:10:11"});
+  expect(out.assessment.status).toBe("held");
+  const prompt=sdk.chat.mock.calls[0]![0].messages[0].content;
+  expect(prompt).toContain("reply revision");
+  expect(prompt).toContain('"relation":"third_party_claim"');
+});

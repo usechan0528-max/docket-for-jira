@@ -74,6 +74,7 @@ export function projectGuardian(store:RevisionStore,installationId:string,projec
           const result=await chat({model,max_completion_tokens:512,messages:[
             {role:"system",content:system},{role:"user",content:prompt(input)}]},projectId);
           const actualCost=result.usage.input_tokens+5*result.usage.output_tokens;
+          console.info("Docket guardian settlement",actualCost);
           let output:unknown=null;
           try{output=parseReview(result.choices[0]?.message.content.map(x=>x.text).join("")??"");}catch{/* Charge malformed completions. */}
           return {output,actualCost};
