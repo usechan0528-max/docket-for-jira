@@ -4,7 +4,22 @@ import type { LongTermMemoryEntry, MemoryProposal } from "../../src/domain/memor
 import { AccessError, ItemList, StatusNote, type Density } from "../components/Workspace";
 import { KnowledgeMemoryView } from "./KnowledgeMemoryView";
 import { citationBatches, citationKey } from "./citations";
-import { INTAKE_ACCEPT, readKnowledgeFile, type IntakeSourceType } from "./fileIntake";
+import { INTAKE_ACCEPT, intakeAccept, readKnowledgeFile, type IntakeSourceType } from "./fileIntake";
+import { IntakeSession, canConnect, emptyDraft, type IntakeDraft } from "./intakeSession";
+import { registeredPdfParser } from "./pdfText";
+
+// A short, read-only look at what a sectioned file will connect. Text is rendered as plain text only.
+function sectionPreview(draft: IntakeDraft): { where: string; text: string }[] {
+  if (draft.sections === null) return [];
+  try {
+    return (JSON.parse(draft.content) as { text: string; locator: Record<string, string | number> }[]).slice(0, 3).map(section => ({
+      where: Object.entries(section.locator).map(([key, value]) => `${key} ${value}`).join(" · "),
+      text: section.text.length > 160 ? section.text.slice(0, 160) + "…" : section.text
+    }));
+  } catch {
+    return [];
+  }
+}
 import type { TrackCBridgeClient } from "../studio/trackCClient";
 
 export interface ConnectedKnowledgeMemoryProps {
@@ -29,16 +44,21 @@ export function ConnectedKnowledgeMemory({
   const [memories, setMemories] = useState<readonly LongTermMemoryEntry[]>(initialMemories ?? []);
   const [conflicts, setConflicts] = useState<readonly KnowledgeConflict[]>([]);
   const retrieval = React.useRef(0);
-  const intake = React.useRef(0);
   const [stale, setStale] = useState<readonly string[]>([]);
   const [searchResults, setSearchResults] = useState<readonly RetrievedChunk[]>([]);
   const [runWithoutMemory, setRunWithoutMemory] = useState(false);
-  const [title, setTitle] = useState("Release Gate Notes");
+  const [draft, setDraft] = useState<IntakeDraft>({ ...emptyDraft,
+    title: "Release Gate Notes", content: "# QA Gate\nRequire QA report link before release." });
+  const openPdf = registeredPdfParser();
+  const session = React.useRef<IntakeSession | null>(null);
+  session.current ??= new IntakeSession(draft, setDraft, (file, type) => readKnowledgeFile(file, type, { openPdf }));
+  const [connecting, setConnecting] = useState(false);
+  const { title, content } = draft;
+  const preview = sectionPreview(draft);
   const [sourceType, setSourceType] = useState("markdown");
   const [reference,setReference]=useState("");
   const remote=/^(jira_|approved_decision)/.test(sourceType);
   const [referenceMode, setReferenceMode] = useState<"Live" | "Pinned">("Live");
-  const [content, setContent] = useState("# QA Gate\nRequire QA report link before release.");
   const [queryText, setQueryText] = useState("");
   const [projectId,setProjectId]=useState("");
   const [memoryDraft, setMemoryDraft] = useState("");
@@ -78,20 +98,27 @@ export function ConnectedKnowledgeMemory({
           className="km-row"
           onSubmit={async (e) => {
             e.preventDefault();
+            // Only the draft currently shown is sent. A pending or failed import leaves nothing to connect.
+            const sent = session.current!.current();
+            if (connecting || (!remote && !canConnect(sent))) return;
+            setConnecting(true);
             const connected = await client.connectKnowledge(scope, {
-              sourceType,referenceMode,...(remote?{reference}:{title,content})
+              sourceType,referenceMode,...(remote?{reference}:{title:sent.title,content:sent.content})
             }).catch(()=>null);
+            setConnecting(false);
             if(!connected || connected.syncStatus==="parse_failed")
               return setNotice("Could not connect "+sourceType+". Check access, reference and source format.");
+            if (!remote && session.current!.current() === sent) session.current!.connected();
             setSources((prev) => [connected, ...prev.filter((s) => s.sourceId !== connected.sourceId)]);
             setNotice(`Connected "${connected.title}" (${connected.referenceMode}).`);
           }}
         >
           <div className="km-actions">
             {!remote && <><label htmlFor="km-title">Title</label>
-            <input id="km-title" type="text" required value={title} onChange={(e) => setTitle(e.currentTarget.value)} /></>}
+            <input id="km-title" type="text" required disabled={draft.busy} value={title}
+              onChange={(e) => session.current!.edit({ title: e.currentTarget.value })} /></>}
             <label htmlFor="km-type">Type</label>
-            <select id="km-type" value={sourceType} onChange={(e) => { ++intake.current; setSourceType(e.currentTarget.value); }}>
+            <select id="km-type" value={sourceType} onChange={(e) => { session.current!.changeType(); setSourceType(e.currentTarget.value); }}>
               <option value="jira_issue">Jira issue</option>
               <option value="jira_comment">Jira comment</option>
               <option value="jira_changelog">Jira history</option>
@@ -120,24 +147,16 @@ export function ConnectedKnowledgeMemory({
               placeholder={sourceType==="jira_issue"?"PAY-1":sourceType.startsWith("jira_")?"PAY-1:12345":"Decision ID"}/>
           </label>:<>
             <label htmlFor="km-file">Load from a local file</label>
-            <input id="km-file" key={sourceType} type="file" accept={INTAKE_ACCEPT[sourceType as IntakeSourceType]}
-              aria-describedby="km-file-help" onChange={async (e) => {
+            <input id="km-file" key={sourceType} type="file" accept={intakeAccept(sourceType as IntakeSourceType, { openPdf })}
+              aria-describedby="km-file-help km-file-status" onChange={async (e) => {
                 const input = e.currentTarget;
-                const file = input.files?.[0];
-                if (!file) return;
-                const token = ++intake.current;
-                const result = await readKnowledgeFile(file, sourceType as IntakeSourceType);
-                if (token !== intake.current) return;
-                if (!result.ok) {
-                  input.value = "";
-                  return setNotice(`Could not load "${file.name}". ${result.reason}`);
-                }
-                setTitle(result.title);
-                setContent(result.content);
-                setNotice(`Loaded "${file.name}"${result.sections === null ? "" : ` as ${result.sections} cited section(s)`}. Review the content, then connect.`);
+                const outcome = await session.current!.select(input.files?.[0], sourceType as IntakeSourceType);
+                // A failed file is deselected so the picker never shows a name that was not loaded.
+                if (outcome === "failed") input.value = "";
               }} />
             <small id="km-file-help" className="km-muted">
-              {sourceType==="pdf" ? "Accepts extracted sections as .json with page numbers. PDF files cannot be read here yet."
+              {sourceType==="pdf" ? (openPdf ? "Accepts .pdf with selectable text (one citation per page) or extracted sections as .json."
+                  : "Accepts extracted sections as .json with page numbers. PDF files cannot be read here yet.")
                 : sourceType==="docx" ? "Accepts .docx (split by heading) or extracted sections as .json."
                 : sourceType==="excel" ? "Accepts .xlsx (one citation per sheet row) or extracted sections as .json."
                 : `Accepts ${INTAKE_ACCEPT[sourceType as IntakeSourceType].replaceAll(",", ", ")}.`}
@@ -147,10 +166,19 @@ export function ConnectedKnowledgeMemory({
             {["pdf","docx","excel"].includes(sourceType) && <small className="km-muted">Extracted sections, for example {JSON.stringify([{
               text:"Finding",locator:sourceType==="excel"?{sheet:"Q",row:2}:sourceType==="docx"?{section:"QA"}:{page:1}
             }])}</small>}
-            <textarea id="km-content" rows={3} value={content} onChange={(e) => { ++intake.current; setContent(e.currentTarget.value); }} />
+            <textarea id="km-content" rows={3} required disabled={draft.busy} value={content}
+              onChange={(e) => session.current!.edit({ content: e.currentTarget.value })} />
+            <p id="km-file-status" className="km-muted" role="status">{draft.notice}</p>
+            {preview.length > 0 && <ItemList label="Loaded sections preview">
+              {preview.map((section, i) => <li key={i} className="km-row">
+                <span className="docket-scope">{section.where}</span> {section.text}
+              </li>)}
+              {draft.sections !== null && draft.sections > preview.length &&
+                <li className="km-muted">{draft.sections - preview.length} more section(s) will be connected.</li>}
+            </ItemList>}
           </>}
-          <button className="docket-primary" type="submit">
-            Connect source
+          <button className="docket-primary" type="submit" disabled={connecting || (!remote && !canConnect(draft))}>
+            {connecting ? "Connecting…" : "Connect source"}
           </button>
         </form>
 

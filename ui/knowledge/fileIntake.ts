@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PdfRejected, pdfPageSections, type OpenPdf } from "./pdfText";
 
 // Local file intake for Knowledge sources (P10). Files are read in the browser only.
 // Nothing is uploaded until the user reviews the extracted text and submits the form.
@@ -248,22 +249,43 @@ async function xlsxSections(bytes: Uint8Array): Promise<Section[]> {
   return sections;
 }
 
+export interface IntakeOptions {
+  /** PDF parser shipped by the bundle. Without it, .pdf files are refused and nothing is guessed. */
+  readonly openPdf?: OpenPdf;
+}
+
+/** File types the picker offers. PDF files are offered only when a parser is available. */
+export function intakeAccept(sourceType: IntakeSourceType, options: IntakeOptions = {}): string {
+  return sourceType === "pdf" && options.openPdf ? ".pdf," + INTAKE_ACCEPT.pdf : INTAKE_ACCEPT[sourceType];
+}
+
 export async function readKnowledgeFile(
   file: Pick<File, "name" | "size" | "arrayBuffer">,
-  sourceType: IntakeSourceType
+  sourceType: IntakeSourceType,
+  options: IntakeOptions = {}
 ): Promise<IntakeResult> {
   try {
     const dot = file.name.lastIndexOf(".");
     const extension = dot > 0 ? file.name.slice(dot).toLowerCase() : "";
     const title = (dot > 0 ? file.name.slice(0, dot) : file.name).trim().slice(0, 255) || "Untitled";
-    if (sourceType === "pdf" && extension === ".pdf")
+    const native = sourceType === "pdf" && extension === ".pdf";
+    if (native && !options.openPdf)
       reject("PDF text extraction is not available here. Upload the extracted sections as a .json file with page numbers.");
-    if (!INTAKE_ACCEPT[sourceType]?.split(",").includes(extension))
+    if (!native && !INTAKE_ACCEPT[sourceType]?.split(",").includes(extension))
       reject(`Unsupported file for this type. Use ${(INTAKE_ACCEPT[sourceType] ?? "a supported type").replaceAll(",", ", ")}.`);
-    const archive = extension === ".docx" || extension === ".xlsx";
+    const archive = native || extension === ".docx" || extension === ".xlsx";
     if (file.size === 0) reject("This file is empty.");
     if (file.size > (archive ? MAX_ARCHIVE_BYTES : MAX_TEXT_BYTES)) reject("This file is too large.");
     const bytes = new Uint8Array(await file.arrayBuffer());
+    if (native) {
+      let sections: Section[];
+      try {
+        sections = await pdfPageSections(bytes, options.openPdf!);
+      } catch (error) {
+        reject(error instanceof PdfRejected ? error.message : "Could not read this PDF.");
+      }
+      return { ok: true, title, content: located(sourceType, sections), sections: sections.length };
+    }
     if (archive) {
       const sections = extension === ".docx" ? await docxSections(bytes) : await xlsxSections(bytes);
       return { ok: true, title, content: located(sourceType, sections), sections: sections.length };
