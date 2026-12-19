@@ -227,7 +227,8 @@ export async function forgeTargetVersion(target: { projectId: string; issueKey?:
       if (projectId && version) return version;
     }
   } catch { /* Do not propagate Jira response details. */ }
-  throw Error("NOT_AVAILABLE");
+  // 401, rate limits, outages and malformed answers prove nothing about access.
+  throw Error("RESULT_UNKNOWN");
 }
 
 const FIELD_TYPES: Readonly<Record<string, CreateField["type"]>> = { date: "date", priority: "priority" };

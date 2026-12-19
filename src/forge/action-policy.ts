@@ -6,7 +6,8 @@ import { WorkspaceStore } from "./workspace-store";
 import { taskResource } from "../domain/workspace/private-tasks";
 import type { PersonalTask } from "../domain/workspace/types";
 import { collectEvidence } from "./evidence";
-import { jiraEvidence } from "./jira-evidence";
+import api from "@forge/api";
+import { reader } from "./jira-evidence";
 import type { ApprovalRecord } from "../domain/approvals";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -32,7 +33,49 @@ function ceiling(installationId:string, projectId:string) {
   return 0;
 }
 
-async function currentSources(record:Readonly<ApprovalRecord>,revisions:RevisionStore,caller:Caller) {
+/**
+ * Interactive reader that reports a 401 as SOURCE_INCOMPLETE. An expired or failed user
+ * session proves nothing about access, so it must never read as a confirmed denial.
+ */
+const strictEvidence=reader(()=>api.asUser(),true);
+
+/**
+ * Current state of an approval's evidence for the caller:
+ * - "current": every source is readable at the cited revision.
+ * - "changed": every source is still readable, but at least one was edited (a version conflict).
+ * - "gone": a source is restricted, deleted or no longer accessible (confirmed).
+ * Throws RESULT_UNKNOWN when Jira could not be read completely.
+ */
+type SourceState="current"|"changed"|"gone";
+async function currentSources(record:Readonly<ApprovalRecord>,revisions:RevisionStore,caller:Caller):Promise<SourceState> {
+  const gone="gone" as const;
+  if(!await localSourcesCurrent(record,revisions,caller)) return gone;
+  const refs=record.evidence.filter(ref=>!ref.sourceId.startsWith("task:") && !ref.sourceId.startsWith("message:"));
+  if(!refs.length) return "current";
+  const {issueKey,projectId}=record.target;
+  if(!issueKey) return gone;
+  let issue:unknown;
+  try { issue=await strictEvidence.issue(issueKey); } catch { throw Error("RESULT_UNKNOWN"); }
+  const parsed=z.object({id:z.string().regex(/^[1-9]\d*$/),key:z.literal(issueKey)}).safeParse(issue);
+  if(!parsed.success) return gone;
+  let initial=true;
+  const snapshot=await collectEvidence({projectId,issueId:parsed.data.id},
+    {issue:async()=>{
+      if(!initial) return strictEvidence.issue(issueKey);
+      initial=false;
+      return issue;
+    },comments:strictEvidence.comments});
+  if(!snapshot.ok) {
+    if(snapshot.code==="SOURCE_INCOMPLETE") throw Error("RESULT_UNKNOWN");
+    return gone;
+  }
+  // Restricted and deleted comments are absent from the snapshot. An edit keeps the id.
+  const byId=new Map(snapshot.sources.map(source=>[source.sourceId,source.revision]));
+  if(refs.some(ref=>!byId.has(ref.sourceId))) return gone;
+  return refs.every(ref=>byId.get(ref.sourceId)===ref.revision) ? "current" : "changed";
+}
+
+async function localSourcesCurrent(record:Readonly<ApprovalRecord>,revisions:RevisionStore,caller:Caller) {
   const {taskId,conversationId}=record.links;
   const messages=record.evidence.filter(ref=>ref.sourceId.startsWith("message:"));
   if(conversationId){
@@ -72,22 +115,7 @@ async function currentSources(record:Readonly<ApprovalRecord>,revisions:Revision
       row.value.installationId!==scope.installationId || row.value.status==="deleted" ||
       String(row.version)!==taskRefs[0].revision) return false;
   } else if(taskRefs.length) return false;
-  const refs=record.evidence.filter(ref=>!ref.sourceId.startsWith("task:") && !ref.sourceId.startsWith("message:"));
-  if(!refs.length) return true;
-  const {issueKey,projectId}=record.target;
-  if(!issueKey) return false;
-  const issue=await jiraEvidence.issue(issueKey);
-  const parsed=z.object({id:z.string().regex(/^[1-9]\d*$/),key:z.literal(issueKey)}).safeParse(issue);
-  if(!parsed.success) return false;
-  let initial=true;
-  const snapshot=await collectEvidence({projectId,issueId:parsed.data.id},
-    {issue:async()=>{
-      if(!initial) return jiraEvidence.issue(issueKey);
-      initial=false;
-      return issue;
-    },comments:jiraEvidence.comments});
-  return snapshot.ok && refs.every(ref=>snapshot.sources.some(source=>
-    source.sourceId===ref.sourceId && source.revision===ref.revision));
+  return true;
 }
 
 export function liveApprovals(revisions:RevisionStore, caller:Caller, reportSink?:ApprovalsHostDeps["reportSink"]):ApprovalsHostDeps {
@@ -119,12 +147,16 @@ export function liveApprovals(revisions:RevisionStore, caller:Caller, reportSink
         return row?.version ?? 0;
       },
       async revalidate(record,op){
-        if(op==="read") return currentSources(record,revisions,caller);
+        // Edited evidence stays readable so participants can see and withdraw the request.
+        if(op==="read") return await currentSources(record,revisions,caller)!=="gone";
         if(["approved","claimed"].includes(record.history.at(-1)?.kind ?? "") &&
           ((record.visibility!=="private" && record.visibility!=="team") || record.executor.userId!==accountId || record.action!=="save_memory" || record.executor.kind!=="user")) return false;
         const version=await forgeTargetVersion(record.target);
-        return version!==null && (record.status==="cancelled" || version===record.target.sourceVersion) &&
-          currentSources(record,revisions,caller);
+        if(version===null) return false;
+        const sources=await currentSources(record,revisions,caller);
+        // Only a withdrawal may proceed on a changed target or edited evidence; a decision may not.
+        return record.status==="cancelled" ? sources!=="gone"
+          : version===record.target.sourceVersion && sources==="current";
       }
     }),
     ports:{
