@@ -3,7 +3,7 @@ import {z} from "zod";
 import {StatusNote} from "../components/Workspace";
 
 const request=z.object({id:z.string(),kind:z.string(),deliverable:z.string(),responderIds:z.array(z.string()),
-  state:z.string(),replyLinked:z.boolean(),evidence:z.array(z.object({quote:z.string()})).optional()});
+  state:z.string(),reasons:z.array(z.string()).optional(),replyLinked:z.boolean(),evidence:z.array(z.object({quote:z.string()})).optional()});
 const check=z.object({label:z.string().optional(),phase:z.string().nullable().optional(),
   jiraStatus:z.object({name:z.string()}).optional(),sections:z.record(z.string(),z.array(request)).nullable().optional()});
 const settings=z.object({enabled:z.boolean(),paused:z.boolean(),version:z.number(),mode:z.string(),canEdit:z.boolean()});
@@ -50,13 +50,15 @@ function useProject<T>(schema:z.ZodType<T>,action:string,key?:string,tab?:string
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}</>};
 }
 
-function Requests({rows}:{rows:z.infer<typeof request>[]}) {
+export function Requests({rows}:{rows:z.infer<typeof request>[]}) {
   return <ul className="docket-list">{rows.map(r=><li key={r.id}>
     <strong>{r.deliverable}</strong>
     <div className="request-meta">
       <span className="docket-scope">{r.state.replaceAll("_"," ")}</span>
       <span>{r.kind}</span><span>{r.replyLinked?"Reply linked":"No linked reply"}</span>
     </div>
+    {r.kind==="approval" && r.state==="needs_review" && r.reasons?.includes("approval_withdrawn") &&
+      <p>Approval withdrawn. Request a new review before proceeding.</p>}
     <p>Responders · {r.responderIds.join(", ") || "Unconfirmed"}</p>
     {!!r.evidence?.length && <details><summary>Evidence ({r.evidence.length})</summary>
       {r.evidence.map((e,i)=><blockquote key={i}>{e.quote}</blockquote>)}

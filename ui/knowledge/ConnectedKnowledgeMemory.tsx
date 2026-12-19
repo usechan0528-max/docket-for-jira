@@ -241,6 +241,7 @@ export function ConnectedKnowledgeMemory({
       )}
 
       <KnowledgeMemoryView
+        projectId={projectId}
         scopeLabel={scope === "personal" ? "Personal · Knowledge & Memory" : "Project · Shared Knowledge"}
         density={density}
         sources={sources}

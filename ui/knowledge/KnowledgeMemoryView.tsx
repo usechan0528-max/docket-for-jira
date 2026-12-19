@@ -12,6 +12,7 @@ import type { LongTermMemoryEntry, MemoryProposal } from "../../src/domain/memor
 import "./knowledge-memory.css";
 
 export interface KnowledgeMemoryViewProps {
+  readonly projectId?: string;
   readonly scopeLabel: string;
   readonly density: Density;
   readonly sources: readonly StoredKnowledgeSource[];
@@ -29,6 +30,7 @@ export interface KnowledgeMemoryViewProps {
 }
 
 export function KnowledgeMemoryView({
+  projectId,
   scopeLabel,
   density,
   sources,
@@ -116,11 +118,15 @@ export function KnowledgeMemoryView({
                   {proposals.map((prop) => (
                     <li key={prop.proposalId} className="km-row">
                       <p>{prop.suggestedText}</p>
-                      <span className="km-muted">Recommended scope: {prop.recommendedScope}</span>
+                      <p>{projectId && /^[1-9]\d*$/.test(projectId)
+                        ? `Save this preference for project ${projectId} only?`
+                        : "Enter a project ID to save this preference for that project only."}</p>
+                      <span className="km-muted">If rejected, this preference will not be saved or applied.</span>
                       <div className="km-actions">
                         <button
                           className="docket-primary"
                           type="button"
+                          disabled={!projectId || !/^[1-9]\d*$/.test(projectId)}
                           onClick={() => onApproveProposal(prop.proposalId, "project_only")}
                         >
                           Approve (Project only)

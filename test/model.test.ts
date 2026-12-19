@@ -38,6 +38,17 @@ function reply(content: unknown, finish_reason = "end_turn") {
   return { choices: [{ finish_reason, message: { role: "assistant", content } }], usage };
 }
 
+test("accept one complete JSON code block without relaxing schema or citation checks",async()=>{
+  const wrap=(value:unknown)=>"```json\r\n"+JSON.stringify(value)+"\r\n```";
+  sdk.chat.mockResolvedValueOnce(reply(wrap(output)));
+  expect(await callModel(selected,facts)).toEqual({output,actualCost:130});
+  for(const text of ["prefix "+wrap(output),wrap(output)+" suffix",wrap(output)+"\n"+wrap(output),
+    wrap({...output,action:"post"}),wrap({...output,sourceIds:["other"]}),wrap(output).slice(0,-1)]){
+    sdk.chat.mockResolvedValueOnce(reply(text));
+    expect(await callModel(selected,facts)).toEqual({output:null,actualCost:130});
+  }
+});
+
 test("only validated fact excerpts enter one tool-free call with a bounded output", async () => {
   sdk.chat.mockClear().mockResolvedValueOnce(reply([{ type: "text", text: JSON.stringify(output) }]));
   expect(await callModel(selected, facts)).toEqual({output, actualCost: 130});

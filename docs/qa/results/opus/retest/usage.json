@@ -1,0 +1,168 @@
+{
+  "model": "claude-opus-5-5",
+  "totalMicros": 180832,
+  "trace": [
+    {
+      "id": "TC-B-026:1:s1",
+      "input": 295,
+      "output": 549,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "ebfcaeb6741ba130387b50088868e615995b1a2f63064b6f573fd69ea7da8cb5",
+      "response": "7b190befa5748ecc354e123ffb8ce7d8e413d0551e58ddd55c98f4e58e956226",
+      "fenced": true
+    },
+    {
+      "id": "TC-B-026:2:s1",
+      "input": 295,
+      "output": 352,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "ebfcaeb6741ba130387b50088868e615995b1a2f63064b6f573fd69ea7da8cb5",
+      "response": "ae542beca3009f6d14affb58ac60d1cebfed00858100efb032d0d96863f2e282",
+      "fenced": true
+    },
+    {
+      "id": "TC-B-026:3:s1",
+      "input": 295,
+      "output": 343,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "ebfcaeb6741ba130387b50088868e615995b1a2f63064b6f573fd69ea7da8cb5",
+      "response": "d5dae641aa2f93956a9f0805747b340b7513fa754afe9a278cb626a72bb98699",
+      "fenced": false
+    },
+    {
+      "id": "TC-B-026:1:s2",
+      "input": 308,
+      "output": 449,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "75ae388cb745be9219342c5903be9e0f19c03259cd98a443def25d117d2d3af4",
+      "response": "fe4cf1cdfd2554f59853c405fe1c0e0b5c9e8e3104221db8885920e326ea9704",
+      "fenced": false
+    },
+    {
+      "id": "TC-B-026:2:s2",
+      "input": 308,
+      "output": 402,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "75ae388cb745be9219342c5903be9e0f19c03259cd98a443def25d117d2d3af4",
+      "response": "a87a42e793c79295f7f7d8e944affc12f178b2dc6b37db626d427ebadc8d60e4",
+      "fenced": true
+    },
+    {
+      "id": "TC-B-026:3:s2",
+      "input": 308,
+      "output": 377,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "75ae388cb745be9219342c5903be9e0f19c03259cd98a443def25d117d2d3af4",
+      "response": "ef8dae70eb62b358d03ba99da5f98f3dbd452b2a36e28329ce317a2b6c754cd8",
+      "fenced": true
+    },
+    {
+      "id": "TC-B-026:1:s3",
+      "input": 318,
+      "output": 516,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "21915204a2b33b0ec2e4d45e9190382e6d5863af8d8872f354f4597f7fecf6af",
+      "response": "a274382ae471fafd03c6424d598f7b868a2f091257b1ce0598144c58201a8498",
+      "fenced": false
+    },
+    {
+      "id": "TC-B-026:2:s3",
+      "input": 318,
+      "output": 512,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "21915204a2b33b0ec2e4d45e9190382e6d5863af8d8872f354f4597f7fecf6af",
+      "response": "9d782545b81e9efd499a4a7505ba41ca3f867236426c9694733a269aeb136f11",
+      "fenced": false
+    },
+    {
+      "id": "TC-B-026:3:s3",
+      "input": 318,
+      "output": 439,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "21915204a2b33b0ec2e4d45e9190382e6d5863af8d8872f354f4597f7fecf6af",
+      "response": "50df48ff2dd2b0059b2ca8730ae44398445eca69446f3ea7083f31141dfe4e96",
+      "fenced": true
+    },
+    {
+      "id": "TC-B-026:1:s4",
+      "input": 331,
+      "output": 311,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "5a2398fd1b4c3818ccb97f74fe96ca5b975049c1a573fdf7b603d776432c0b2b",
+      "response": "4b74cd61facab60d11d84e662e527f54085c5b48d4ef30f5689197f6736ed2f5",
+      "fenced": false
+    },
+    {
+      "id": "TC-B-026:2:s4",
+      "input": 331,
+      "output": 420,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "5a2398fd1b4c3818ccb97f74fe96ca5b975049c1a573fdf7b603d776432c0b2b",
+      "response": "291e61932499e7968cf54034a923a6191d77db5a4b56a893fd25cbda66ad6df9",
+      "fenced": true
+    },
+    {
+      "id": "TC-B-026:3:s4",
+      "input": 331,
+      "output": 352,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "5a2398fd1b4c3818ccb97f74fe96ca5b975049c1a573fdf7b603d776432c0b2b",
+      "response": "f6724c4d7b31d6e8d04033d7586c121f260f701358cbc2724beb5d8a2aceca91",
+      "fenced": false
+    },
+    {
+      "id": "TC-C-031:1:main",
+      "input": 304,
+      "output": 472,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "1210d7c0dc1a68fa94201efb106320d36a5a5880cfb453dea13cc07848d9a34b",
+      "response": "6394f0ffa24f1559bebad873790cfe63cb8bc5577f0086bc0fc532b615359164",
+      "fenced": true
+    },
+    {
+      "id": "TC-C-031:2:main",
+      "input": 304,
+      "output": 460,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "1210d7c0dc1a68fa94201efb106320d36a5a5880cfb453dea13cc07848d9a34b",
+      "response": "d878ea8e216f25117296c6b7832a95633df8bbe70ea3abdc971a392378ce7df4",
+      "fenced": true
+    },
+    {
+      "id": "TC-C-031:3:main",
+      "input": 304,
+      "output": 486,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "1210d7c0dc1a68fa94201efb106320d36a5a5880cfb453dea13cc07848d9a34b",
+      "response": "e719e78b8ac584b0559f44a0d7297539914452c3f5d7f1547dbd3e36d58b15d1",
+      "fenced": true
+    },
+    {
+      "id": "TC-C-035:1:main",
+      "input": 325,
+      "output": 545,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "68bd0cc276719edb0a92a50b7187954efbd4111676a8e87830e6ade8ec48db53",
+      "response": "ce4300133c17efb750980853a6d23bbe1fa4889279a78ef750c973968b60cca7",
+      "fenced": true
+    },
+    {
+      "id": "TC-C-035:2:main",
+      "input": 325,
+      "output": 499,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "68bd0cc276719edb0a92a50b7187954efbd4111676a8e87830e6ade8ec48db53",
+      "response": "8def928c4538b97980190a43ab500cdb5a11f3d6790a783363c14082dbf2a96d",
+      "fenced": true
+    },
+    {
+      "id": "TC-C-035:3:main",
+      "input": 325,
+      "output": 429,
+      "system": "ff1728890d389f72b5472a3dda1601040e4bd64505d03360a40745ccd09c3607",
+      "payload": "68bd0cc276719edb0a92a50b7187954efbd4111676a8e87830e6ade8ec48db53",
+      "response": "14652e80ffb00f0b01722b90758c935b6cf4af049b206aaa98cc519526e7892d",
+      "fenced": true
+    }
+  ]
+}
