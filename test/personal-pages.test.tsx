@@ -2,7 +2,7 @@ import React from "react";
 import {renderToStaticMarkup} from "react-dom/server";
 import {expect,test,vi} from "vitest";
 import {
-  ApprovalInbox, ApprovalList, MyTasks, TaskList, loadApprovals, loadTasks, submitTask
+  ApprovalInbox, ApprovalList, MyTasks, TaskList, loadApprovals, loadTasks, readFailure, submitTask
 } from "../ui/shell/PersonalPages";
 
 const invoke=vi.hoisted(()=>vi.fn());
@@ -32,6 +32,12 @@ test("task rows expose only permitted fields and updates send the displayed vers
   expect(invoke).toHaveBeenCalledExactlyOnceWith("workspace.call",{
     action:"command",taskId:"private",expectedVersion:8,idempotencyKey:expect.any(String),command:{type:"complete"}
   });
+});
+
+test("an unconfirmed approval read hides data without claiming access was revoked",()=>{
+  expect(readFailure("approvals","NOT_AVAILABLE")).toBe("revoke");
+  expect(readFailure("approvals","RESULT_UNKNOWN")).toMatch(/could not confirm/i);
+  expect(readFailure("tasks","NOT_AVAILABLE")).toMatch(/could not be verified/i);
 });
 
 test("the inbox reads only, preserving untrusted diffs as text without decision controls",async()=>{

@@ -63,6 +63,8 @@ export function createFields(projectId: string, issueTypeId: string, fields: Rea
   for (const [id, value] of Object.entries(fields)) {
     if (id === "description" || id === "environment") out[id] = adf(value);
     else if (id === "priority") out[id] = NUMERIC.test(value) ? { id: value } : { name: value };
+    // Jira REST v3 takes user fields as account references, never as a bare string.
+    else if (id === "assignee") out[id] = { accountId: value };
     else out[id] = value;
   }
   // Set last so no field entry can redirect the issue to another project or type.
@@ -227,7 +229,8 @@ export async function forgeTargetVersion(target: { projectId: string; issueKey?:
       if (projectId && version) return version;
     }
   } catch { /* Do not propagate Jira response details. */ }
-  throw Error("NOT_AVAILABLE");
+  // 401, rate limits, outages and malformed answers prove nothing about access.
+  throw Error("RESULT_UNKNOWN");
 }
 
 const FIELD_TYPES: Readonly<Record<string, CreateField["type"]>> = { date: "date", priority: "priority" };

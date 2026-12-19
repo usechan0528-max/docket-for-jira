@@ -108,6 +108,29 @@ export async function loadPersonal(smartListId="") {
   return {teams,tasks:list.items,work,defaults};
 }
 
+/**
+ * What a failed read shows. A confirmed denial of the approval inbox clears the screen as a
+ * revocation. RESULT_UNKNOWN (an expired session or Jira outage) hides the data too, but it
+ * must not claim that access was lost.
+ */
+export function readFailure(label:"tasks"|"approvals",code:string):"revoke"|string {
+  if(label==="approvals" && code==="RESULT_UNKNOWN")
+    return "Docket could not confirm your access to these requests right now. Refresh to try again.";
+  if(label==="approvals") return "revoke";
+  return "Access could not be verified. Refresh to try again.";
+}
+
+/**
+ * How a failed confirmation or reconciliation is handled. Only an unconfirmed result locks the
+ * draft to reconciliation; an explicit Jira refusal applied nothing and keeps the draft.
+ */
+export function confirmFailure(action:"confirm"|"reconcile",code:string):"approval"|"blocked"|"refused"|"unknown" {
+  if(code==="APPROVAL_REQUIRED") return "approval";
+  if(code==="WRITE_FAILED") return "refused";
+  if(action==="confirm" && ["STALE_DRAFT","STOPPED","DISABLED","BUDGET_HELD"].includes(code)) return "blocked";
+  return "unknown";
+}
+
 // Clear old items before every request and ignore responses after navigation.
 function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
   const [data,setData]=useState<T>();
@@ -134,9 +157,10 @@ function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
       if(id===serial.current) setData(value);
     } catch(e) {
       if(id!==serial.current) return;
-      if(label==="approvals" && !mutation) return revoke();
       const code=e instanceof Error?e.message:"";
-      setError(!mutation ? "Access could not be verified. Refresh to try again."
+      const failure=readFailure(label,code);
+      if(!mutation && failure==="revoke") return revoke();
+      setError(!mutation ? failure
         : label==="approvals" ? "Decision unavailable. Refresh to verify the latest request before trying again."
         : code==="VERSION_CONFLICT" ? "Your tasks or plan changed. Refresh to review the latest version."
         : code==="INVALID_INPUT" ? "Check the task details and try again after refreshing."
@@ -151,8 +175,13 @@ function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
       const value=await boundedRead(load());
       if(id!==serial.current) return;
       if(JSON.stringify(value)!==JSON.stringify(data)) revoke();
-    } catch {
-      if(id===serial.current) revoke();
+    } catch(e) {
+      if(id!==serial.current) return;
+      const failure=readFailure(label,e instanceof Error?e.message:"");
+      if(failure==="revoke") return revoke();
+      // Stale content is never kept on screen while access is unconfirmed.
+      setData(undefined);
+      setError(failure);
     }
   },[load,data,revoke]);
   useVisibleRead(verify,label==="approvals" && !!data);
@@ -689,11 +718,17 @@ function JiraChange(){
         setNotice("Jira change verified.");
       }
     }catch(error){
-      if(action==="requestApproval" || (error instanceof Error && error.message==="APPROVAL_REQUIRED")){
+      const outcome=action==="requestApproval" ? "approval"
+        : confirmFailure(action,error instanceof Error?error.message:"");
+      if(outcome==="approval"){
         setNotice("Approval is required. Check the inbox before confirming.");
-      }else if(action==="confirm" && error instanceof Error && ["STALE_DRAFT","STOPPED","DISABLED","BUDGET_HELD"].includes(error.message)){
+      }else if(outcome==="blocked"){
         setReview(undefined);
         setNotice("Change blocked. Check access and preview the latest issue.");
+      }else if(outcome==="refused"){
+        // Nothing reached Jira: keep the reviewed draft so the user can confirm it again.
+        setUnknown(false);
+        setNotice("Jira refused the change and nothing was applied. Review the draft before confirming again.");
       }else{
         setUnknown(true);
         setNotice("Result unverified. Check the original request before posting again.");

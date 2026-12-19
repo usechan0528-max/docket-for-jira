@@ -12,7 +12,7 @@ import { parseIdentity } from "../../domain/access.js";
 export type HostCode =
   | "INVALID_INPUT" | "NOT_AVAILABLE" | "VERSION_CONFLICT" | "IDEMPOTENCY_CONFLICT"
   | "BUDGET_HELD" | "DISABLED" | "STOPPED" | "CONFIRMATION_REQUIRED" | "APPROVAL_REQUIRED"
-  | "STALE_DRAFT" | "DUPLICATE" | "RESULT_UNKNOWN";
+  | "STALE_DRAFT" | "DUPLICATE" | "RESULT_UNKNOWN" | "WRITE_FAILED";
 export type HostResult<T> =
   | { ok: true; data: T }
   | { ok: false; code: HostCode; retryable: boolean; safeMessage: string };
@@ -29,7 +29,8 @@ const messages: Record<HostCode, string> = {
   APPROVAL_REQUIRED: "This action needs approval first.",
   STALE_DRAFT: "The Jira source changed. Review the new draft.",
   DUPLICATE: "This action already ran.",
-  RESULT_UNKNOWN: "The result is not confirmed yet. Docket will reconcile it before retrying."
+  RESULT_UNKNOWN: "The result is not confirmed yet. Docket will reconcile it before retrying.",
+  WRITE_FAILED: "Jira refused the change and nothing was applied. Review the draft before confirming again."
 };
 const retryable = new Set<HostCode>(["VERSION_CONFLICT", "RESULT_UNKNOWN", "STALE_DRAFT", "CONFIRMATION_REQUIRED"]);
 

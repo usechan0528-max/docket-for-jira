@@ -237,7 +237,8 @@ const ACTION_CODES: Readonly<Record<ActionErrorCode, HostCode>> = {
   LIMIT_REACHED: "BUDGET_HELD",
   IN_PROGRESS: "DUPLICATE",
   WRITE_UNKNOWN: "RESULT_UNKNOWN",
-  WRITE_FAILED: "VERSION_CONFLICT",
+  // Jira refused the write and nothing was applied; the draft is kept for a new confirmation.
+  WRITE_FAILED: "WRITE_FAILED",
   USER_CONTEXT_REQUIRED: "NOT_AVAILABLE",
   IDEMPOTENCY_CONFLICT: "IDEMPOTENCY_CONFLICT"
 };

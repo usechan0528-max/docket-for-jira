@@ -72,7 +72,11 @@ export class ApprovalStore implements Port {
     if (!this.allowed(record,action)) return false;
     try {
       return !this.access.revalidate || await this.access.revalidate(structuredClone(record),action)===true;
-    } catch { return false; }
+    } catch (error) {
+      // An unknown check is not a denial: fail the whole read so no count silently shrinks.
+      if (action==="read" && error instanceof Error && error.message==="RESULT_UNKNOWN") throw Error("RESULT_UNKNOWN");
+      return false;
+    }
   }
 
   private async guardCurrent() {
