@@ -233,7 +233,7 @@ test("8. acknowledgement stops future reminders and escalation and clears the wa
   expect(first.outcome).toBe("delivered");
   w.clock.now += 30 * MIN;
   expect(await w.runtime.tick("inst")).toBe(1);
-  await w.runtime.acknowledge(owner, first.incidentId);
+  await w.runtime.acknowledge(owner, first.incidentId, 1);
   expect(await w.runtime.nextWake("inst")).toBeNull();
   w.clock.now += 600 * MIN;
   expect(await w.runtime.tick("inst")).toBe(0);
@@ -402,4 +402,53 @@ test("a personal request report never reaches a shared team's AI leader", async 
     summary: "Mina's private follow-up", deployment: shared as never }));
   expect(outcome.recipientId).not.toBe("lead");
   expect([...w.transport.delivered.values()].some(s => s.recipientId === "lead")).toBe(false);
+});
+
+test("stale acknowledgements cannot silence a replacement report or mark its earlier versions",async()=>{
+  const w=world();
+  await w.deployment();
+  const first=commandReport(w.source,"Critical","First",1);
+  await w.runtime.emit(owner,first);
+  await w.runtime.emit(owner,commandReport(w.source,"Critical","New",2));
+  await expect(w.runtime.acknowledge(owner,first.incidentId,1)).rejects.toThrow("NOT_AVAILABLE");
+  await w.runtime.acknowledge(owner,first.incidentId,2);
+  expect((await w.runtime.inbox(owner)).map(e=>[e.version,e.acknowledged])).toEqual([[2,true],[1,false]]);
+});
+
+test("report producers never drop the last access dependency to fit the limit",async()=>{
+  const w=world();
+  const source={...w.source,dependencies:Array.from({length:50},(_,i)=>({kind:"issue" as const,id:String(i+1)}))};
+  for(const report of [commandReport(source,"Critical","Blocked"),workflowReport(source,"failed",1)!]){
+    expect(report.sourceRefs).toContain("issue:50");
+    await expect(w.runtime.emit(owner,report)).rejects.toThrow();
+  }
+});
+
+test.each([false,true])("only the matching area pause holds a report (project=%s)", async projectRoom=>{
+  const w=world({projectRoom});
+  await w.deployment();
+  const pause=async(id:string)=>{
+    const area=projectRoom ? {kind:"project",installationId:"inst",projectId:id}
+      : {kind:"personal",installationId:"inst",ownerAccountId:id};
+    const state={safety:{stopped:false,stopEpoch:0},controls:{scopes:{area:{target:{kind:"area",area},state:"paused"}}}};
+    await w.store.transition({installationId:"inst",area:"execution"},"ledger",state,()=>({state,result:null}));
+  };
+  await pause("other");
+  expect((await w.runtime.emit(owner,commandReport(w.source,"Critical","First"))).outcome).toBe("delivered");
+  await pause(projectRoom?"10":"mina");
+  expect(await w.runtime.emit(owner,commandReport({...w.source,taskId:"next"},"Critical","Next")))
+    .toMatchObject({outcome:"held",reason:"root_stopped"});
+  expect(w.transport.calls).toBe(1);
+});
+
+test("a room leader is resolved by active assignment rather than the internal deployment id",async()=>{
+  const w=world();
+  await w.deployment();
+  await w.store.transition<any,void>(personalArea,"studio:deployments:v1",null,state=>{
+    const record=state.deployments[0];
+    return {state:{...state,deployments:[{...record,assignmentId:"dep",
+      deployment:{...record.deployment,deploymentId:"sdep-real"}}]},result:undefined};
+  });
+  expect(await w.runtime.emit(owner,commandReport(w.source,"High","Needs a decision")))
+    .toMatchObject({outcome:"delivered",destination:"leader",recipientId:"lead"});
 });

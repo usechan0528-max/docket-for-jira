@@ -16,6 +16,7 @@ type Action = () => void;
 type Props = {
   personal: boolean;
   open: (page: "Overview" | "Studio" | "Skills" | "Knowledge" | "Coach") => void;
+  onReports: Action;
   onRelease: Action;
   onMessenger: Action;
   onTasks: Action;
@@ -35,7 +36,7 @@ function LinkRow({icon: Icon, title, hint, go}: {
   </button>;
 }
 
-export function Destinations({personal, open, onTasks, onWaiting, onActivity, onRisks, onRelease, onApprovals, onMessenger}: Props) {
+export function Destinations({personal, open, onReports, onTasks, onWaiting, onActivity, onRisks, onRelease, onApprovals, onMessenger}: Props) {
   return <nav aria-label="Workspace sections" className="destinations">
     <section>
       <h3>{personal ? "Plan your day" : "Track project work"}</h3>
@@ -45,6 +46,7 @@ export function Destinations({personal, open, onTasks, onWaiting, onActivity, on
         : <LinkRow icon={Clock} title="Waiting On" hint="Find open requests and responders" go={onWaiting} />}
       {!personal && <LinkRow icon={Board} title="Risks" hint="Review unresolved requests and deadlines" go={onRisks} />}
       <LinkRow icon={Check} title="Approval Inbox" hint="Review proposed changes" go={onApprovals} />
+      {personal && <LinkRow icon={History} title="Report inbox" hint="Read and acknowledge team updates" go={onReports} />}
       <LinkRow icon={Chat} title="Open Messenger" hint="Continue a conversation or run a command" go={onMessenger} />
     </section>
     <section>

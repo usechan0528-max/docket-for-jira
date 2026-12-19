@@ -90,7 +90,15 @@ export class CollaborationDispatcher {
   async consume(intentId: string) {
     // Never park a job belonging to another workflow when given an unrelated queue id.
     if (!await this.collaboration.claimedPlan(intentId).catch(()=>null)) return;
-    await this.runs.consume(intentId);
+    try {
+      await this.runs.consume(intentId);
+    } catch (error) {
+      if (error instanceof Error && ["BUDGET_EXHAUSTED", "LOW_PRIORITY_HELD"].includes(error.message)) {
+        // A transport retry cannot authorize extra spend. Resume through the checked control path.
+        await this.runs.control(intentId, "waiting-input");
+      }
+      throw error;
+    }
   }
 
   async collect(intentId: string) {

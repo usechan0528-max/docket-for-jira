@@ -91,13 +91,18 @@ export function currentLeader(record: PersistedDeploymentRecord | undefined, own
 }
 
 /** Whether a stopped, paused or superseded execution still owns this report. */
-export function rootState(ledger: Ledger | undefined, report: OutgoingReport): boolean | "paused" {
+export function rootState(ledger: Ledger | undefined, report: OutgoingReport, owner?: Actor): boolean | "paused" {
   if (!ledger) return report.stopEpoch === undefined || report.stopEpoch === 0;
   if (ledger.safety.stopped || (report.stopEpoch !== undefined && ledger.safety.stopEpoch !== report.stopEpoch)) return false;
+  const route = report.route as ReportRouteSpec | undefined;
+  const projectId = route?.kind === "room" && route.scope.area === "project" ? route.scope.projectId
+    : route?.kind === "deployment" && route.scope.scopeType === "shared" ? route.scope.projectId : undefined;
   let paused = false;
   for (const control of Object.values(ledger.controls?.scopes ?? {})) {
     const t = control.target;
     const hit = t.kind === "installation" ||
+      (t.kind === "area" && t.area.installationId === owner?.installationId &&
+        (t.area.kind === "project" ? t.area.projectId === projectId : t.area.ownerAccountId === owner.accountId)) ||
       (t.kind === "task" && (t.taskId === report.rootTaskId || t.taskId === report.taskId)) ||
       (t.kind === "team" && !!report.deploymentId && t.teamId === report.deploymentId) ||
       (t.kind === "agent" && !!report.agentId && t.agentId === report.agentId);
@@ -121,7 +126,7 @@ export class StudioReportRuntime {
       send: (sent, source) => this.send(owner, sent, source),
       reconcile: key => this.reconcile(owner, key),
       activity: entry => this.activity(owner, entry),
-      active: async report => rootState((await this.store.read<Ledger>({ installationId, area: "execution" }, "ledger"))?.value, report),
+      active: async report => rootState((await this.store.read<Ledger>({ installationId, area: "execution" }, "ledger"))?.value, report, owner),
       offsetMinutes: this.ports.offsetMinutes ? now => this.ports.offsetMinutes!(owner, now) : undefined
     }, this.clock);
   }
@@ -136,12 +141,12 @@ export class StudioReportRuntime {
   }
 
   /** The person acknowledged an incident: reminders and escalation stop. */
-  async acknowledge(owner: Actor, incidentId: string): Promise<void> {
+  async acknowledge(owner: Actor, incidentId: string, expectedVersion: number): Promise<void> {
     const scope = personal(owner.installationId, owner.accountId);
     const delivery = this.delivery(owner.installationId, owner.accountId);
-    await delivery.acknowledge(scope, incidentId, owner);
+    await delivery.acknowledge(scope, incidentId, owner, expectedVersion);
     await this.store.transition<Outbox, void>(personalArea(owner.installationId, owner.accountId), OUTBOX, { entries: [] }, state =>
-      ({ state: { entries: state.entries.map(e => e.incidentId === incidentId ? { ...e, acknowledged: true } : e) }, result: undefined }));
+      ({ state: { entries: state.entries.map(e => e.incidentId === incidentId && e.version === expectedVersion ? { ...e, acknowledged: true } : e) }, result: undefined }));
     await this.schedule(owner, await delivery.nextDueAt(scope, owner), true);
   }
 
@@ -288,9 +293,9 @@ export class StudioReportRuntime {
     return { owner: owner.accountId, leader: null, channel: null, permitted: id => ok && id === owner.accountId };
   }
 
-  private async readDeployment(scope: LibraryScope, deploymentId: string) {
+  private async readDeployment(scope: LibraryScope, deploymentId: string, room = false) {
     const state = (await this.store.read<StudioDeploymentState>(channelArea(scope), deploymentsResource))?.value;
-    return state?.deployments.find(d => d.deployment.deploymentId === deploymentId);
+    return state?.deployments.find(d => (room ? d.assignmentId ?? d.deployment.deploymentId : d.deployment.deploymentId) === deploymentId);
   }
 
   private async deploymentRecipients(owner: Actor, report: Routed, route: DeploymentRoute): Promise<ReportRecipients> {
@@ -324,7 +329,7 @@ export class StudioReportRuntime {
     const scopeOf = route.scope.area === "personal"
       ? personal(route.scope.installationId, route.scope.ownerId)
       : { scopeType: "shared" as const, projectId: route.scope.projectId, installationId: route.scope.installationId };
-    let leader = currentLeader(await this.readDeployment(scopeOf, route.teamId), owner.accountId);
+    let leader = currentLeader(await this.readDeployment(scopeOf, route.teamId, true), owner.accountId);
     // The room must still list the leader as its leader and member. A removed leader is not reached through the room.
     if (leader?.kind === "ai" && (room.leaderId !== leader.id || members.get(leader.id)?.kind !== "agent")) leader = null;
     const humans = room.members.filter(m => m.kind === "human");
@@ -367,7 +372,7 @@ export function commandReport(source: WorkflowReportSource, severity: OutgoingRe
   return {
     eventId: "report:" + hash([source.taskId, version]), incidentId: "report:" + source.taskId, version,
     eventType: severity === "Critical" || severity === "High" ? "risk_detected" : "completion_check", severity,
-    sourceRefs: ["message:" + source.taskId, ...source.dependencies.map(referenceString)].slice(0, 50),
+    sourceRefs: ["message:" + source.taskId, ...source.dependencies.map(referenceString)],
     rootTaskId: source.rootTaskId, taskId: source.taskId, origin: origin(source.scope), channelScope: origin(source.scope),
     summary: text.slice(0, 4000), deploymentId: source.teamId, ...(source.agentId ? { agentId: source.agentId } : {}),
     stopEpoch: source.stopEpoch,
@@ -390,7 +395,7 @@ export function workflowReport(source: WorkflowReportSource, status: string, ver
   return {
     eventId: "workflow:" + hash([source.taskId, status, version]), incidentId: "workflow:" + source.taskId, version,
     eventType: shape.eventType, severity: shape.severity,
-    sourceRefs: ["message:" + source.taskId, ...source.dependencies.map(referenceString)].slice(0, 50),
+    sourceRefs: ["message:" + source.taskId, ...source.dependencies.map(referenceString)],
     rootTaskId: source.rootTaskId, taskId: source.taskId, origin: origin(source.scope), channelScope: origin(source.scope),
     summary: shape.text, deploymentId: source.teamId, ...(source.agentId ? { agentId: source.agentId } : {}),
     stopEpoch: source.stopEpoch,

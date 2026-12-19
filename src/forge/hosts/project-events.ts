@@ -40,7 +40,7 @@ export interface ProjectEventDeps {
   /** Wall clock for the work deadline. */
   now?: () => number;
   /** Attempts made by one invocation, the bound left for its retry pass and the issues still queued. Counts only. */
-  observe?: (run: { projectId: string; attempts: number; retryLimit: number; pending: number }) => void;
+  observe?: (run: { projectId: string; attempts: number; retryLimit: number; pending: number; listingAdvanced?: boolean }) => void;
 }
 
 export type ProjectEventOutcome =
@@ -177,7 +177,7 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
   if (outcome === "duplicate" && consumed.length === 0) return { outcome: { projectId, outcome }, known };
 
   await runtime.settle();
-  if (reconcile) await runtime.reconcile({ maxPages: deps.limits?.maxPages ?? 20 });
+  const listing = reconcile ? await runtime.reconcile({ maxPages: deps.limits?.maxPages ?? 20 }) : null;
   const max = deps.limits?.maxAnalyses ?? 50;
   const until = () => now() >= deadline;
   const attempts = await runtime.runPendingBatch({ max, until });
@@ -191,10 +191,13 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
       await runtime.runPending({ max: retryLimit, until });
     }
   }
-  deps.observe?.({ projectId, attempts, retryLimit, pending: runtime.pendingIssueIds().length });
 
   const next = runtime.exportRecord();
   await records.saveTracking(tracking, { runtime: next, parked: [] }, consumed);
   await records.saveCache(cache, runtime.interpretations(), next.issues.map(i => i.issueId));
+  const advanced = listing === "partial" && next.discovery.cursor !== null &&
+    next.discovery.cursor !== tracking.value.runtime?.discovery.cursor && !settings.value.paused;
+  deps.observe?.({ projectId, attempts, retryLimit, pending: runtime.pendingIssueIds().length,
+    ...(advanced ? { listingAdvanced: true } : {}) });
   return { outcome: { projectId, outcome }, known };
 }
