@@ -9,9 +9,11 @@ const task = z.object({
   id:z.string(), version:z.number().int().positive(), title:z.string(), dueDate:z.string().nullable(),
   status:z.enum(["open","done"]), trackedMinutes:z.number().nonnegative(),
   timer:z.object({startedAt:z.string()}).nullable(),
-  access:z.object({mode:z.enum(["none","teams","agents","default_team"]),teamIds:z.array(z.string())})
+  access:z.object({mode:z.enum(["none","teams","agents","default_team"]),teamIds:z.array(z.string()),
+    agentIds:z.array(z.string()).optional()})
 });
-const team = z.object({teamId:z.string(),name:z.string().optional()});
+const team = z.object({teamId:z.string(),name:z.string().optional(),
+  members:z.array(z.object({agentId:z.string().min(1)})).optional()});
 const approval = z.object({
   id:z.string(), status:z.string(), action:z.string(), risk:z.string(), reason:z.string(),
   target:z.object({projectId:z.string(),issueKey:z.string().optional()}),
@@ -25,10 +27,12 @@ type Task=z.infer<typeof task>;
 type Team=z.infer<typeof team>;
 type Approval=z.infer<typeof approval>;
 type Mutation=
+  | {action:"setDefaultTeam";expectedVersion:number;teamId:string|null}
+  | {action:"setAccess";expectedVersion:number;input:{taskId:string;mode:"agents";agentIds:string[]}}
   | {action:"saveSmartList";expectedVersion:number;input:{name:string;filters:Record<string,string[]>}}
   | {action:"applyMyDay";expectedVersion:number;input:{date:string;itemIds:string[]}}
   | {action:"savePreferences";expectedVersion:number;input:{lastView:TaskLayout}}
-  | {action:"quickAdd";input:{text:string}}
+  | {action:"quickAdd";expectedVersion:number;input:{text:string}}
   | {action:"command";taskId:string;expectedVersion:number;command:Record<string,unknown>}
   | {action:"setAccess";expectedVersion:number;input:{taskId:string;mode:"none"|"teams";teamIds?:string[]}};
 
@@ -41,8 +45,13 @@ async function request(route:"workspace.call"|"approval.call",payload:Record<str
   return result.data;
 }
 
+async function loadTaskList() {
+  return z.object({items:z.array(task),defaults:z.object({
+    teamId:z.string().nullable(),version:z.number().int().nonnegative()
+  }).optional()}).parse(await request("workspace.call",{action:"list"}));
+}
 export async function loadTasks() {
-  return z.object({items:z.array(task)}).parse(await request("workspace.call",{action:"list"})).items;
+  return (await loadTaskList()).items;
 }
 export async function loadApprovals() {
   return z.object({items:z.array(approval)}).parse(await request("approval.call",{action:"list"})).items;
@@ -51,15 +60,16 @@ export async function submitTask(input:Mutation) {
   await request("workspace.call",{...input,idempotencyKey:crypto.randomUUID()});
 }
 export async function loadPersonal(smartListId="") {
-  const [teams,tasks,work]=await Promise.all([
+  const [teams,list,work]=await Promise.all([
     request("workspace.call",{action:"teams"}).then(value=>
       z.object({items:z.array(team)}).parse(value).items).catch(()=>[]),
-    loadTasks(),
+    loadTaskList(),
     request("workspace.call",smartListId ? {action:"myTasks",smartListId} :
       {action:"myTasks",filters:{statuses:["todo","in_progress","done"]}})
       .then(value=>workSnapshot.parse(value)).catch(()=>null)
   ]);
-  return {teams,tasks,work};
+  const defaults=work ? {teamId:work.defaultTeamId,version:work.versions.settings} : list.defaults;
+  return {teams,tasks:list.items,work,defaults};
 }
 
 // Clear old items before every request and ignore responses after navigation.
@@ -98,6 +108,55 @@ const listStyle={display:"grid",gap:"var(--inset)",padding:0,listStyle:"none",ma
 const rowStyle={display:"grid",gap:"var(--gap)",paddingBlockStart:"var(--inset)",
   borderTop:"1px solid var(--ds-border, #dcdfe4)"} as const;
 
+function DefaultTeam({current,teams,save}:{
+  current:string|null;teams:Team[];save:(id:string|null)=>void
+}) {
+  const selected=teams.find(t=>t.teamId===current);
+  const label=selected ? selected.name ?? selected.teamId : current ? "Check team availability" : "AI access off";
+  return <div>
+    <span className="docket-scope">New tasks · {label}</span>
+    <details>
+      <summary>Default AI access for new tasks</summary>
+      <p>Changing the default leaves existing tasks unchanged. Notes and attachments stay private.</p>
+      <div className="docket-fields">
+        {current && <button type="button" onClick={()=>save(null)}>Remove default team</button>}
+        {teams.filter(t=>t.teamId!==current).map(t=><Confirmation key={t.teamId}
+          title="Change access for new tasks?" trigger={"Use "+(t.name ?? t.teamId)+" by default"}
+          confirm="Set default team" onConfirm={()=>save(t.teamId)}>
+          <p>Allow the personal team {t.name ?? t.teamId} to access new tasks until you change this setting.
+            Existing tasks, notes and attachments are excluded.</p>
+        </Confirmation>)}
+        {!teams.length && <p>No personal teams available.</p>}
+      </div>
+    </details>
+  </div>;
+}
+
+function AgentAccess({item,teams,onSave}:{item:Task;teams:Team[];onSave:(input:Mutation)=>void}) {
+  const [selected,setSelected]=useState<string[]>([]);
+  const agents=new Map<string,string[]>();
+  for(const team of teams) for(const {agentId} of team.members ?? []) {
+    agents.set(agentId,[...(agents.get(agentId) ?? []),team.name ?? team.teamId]);
+  }
+  if(!agents.size) return null;
+  const chosen=selected.filter(id=>agents.has(id));
+  return <fieldset>
+    <legend>Share only with selected agents</legend>
+    {[...agents].map(([id,names])=><label key={id}>
+      <input type="checkbox" checked={chosen.includes(id)} disabled={chosen.length>=20 && !chosen.includes(id)}
+        onChange={event=>setSelected(event.target.checked?[...chosen,id]:chosen.filter(key=>key!==id))}/>
+      {id} · {names.join(", ")}
+    </label>)}
+    {chosen.length>0 && <Confirmation title="Replace task access?" trigger="Review agent access"
+      confirm="Share with selected agents" onConfirm={()=>onSave({action:"setAccess",expectedVersion:item.version,
+        input:{taskId:item.id,mode:"agents",agentIds:chosen}})}>
+      <p>Only these agents will have AI access to {item.title} across your personal teams.
+        Notes and attachments stay private.</p>
+      <ul>{chosen.map(id=><li key={id}>{id} · {agents.get(id)?.join(", ")}</li>)}</ul>
+    </Confirmation>}
+  </fieldset>;
+}
+
 export function TaskList({tasks,teams,onSave}:{
   tasks:Task[];teams:Team[];onSave:(input:Mutation)=>void
 }) {
@@ -117,8 +176,10 @@ export function TaskList({tasks,teams,onSave}:{
         <button type="button" onClick={()=>command(active?"complete":"reopen")}>{active?"Mark done":"Reopen"}</button>
         {(active || item.timer) && <button type="button" onClick={()=>command(item.timer?"timer.stop":"timer.start")}>
           {item.timer?"Stop timer":"Start timer"}</button>}
-        <span>{item.access.mode==="none"?"AI access off":item.access.mode==="agents"?"Selected agents":
-          "AI access · "+item.access.teamIds.map(id=>teams.find(t=>t.teamId===id)?.name ?? id).join(", ")}</span>
+        <span>{item.access.mode==="none"?"AI access off":item.access.mode==="agents"?
+          "Selected agents · "+(item.access.agentIds ?? []).join(", "):
+          (item.access.mode==="default_team"?"Default team · ":"AI access · ")+
+          item.access.teamIds.map(id=>teams.find(t=>t.teamId===id)?.name ?? id).join(", ")}</span>
         {item.access.mode!=="none" && <button type="button" onClick={()=>
           onSave({action:"setAccess",expectedVersion,input:{taskId,mode:"none"}})}>Revoke AI access</button>}
       </div>
@@ -139,6 +200,7 @@ export function TaskList({tasks,teams,onSave}:{
               input:{taskId,mode:"teams",teamIds:[t.teamId]}})}>
             <p>Only {t.name ?? t.teamId} will have AI access to {item.title}. Notes and attachments stay private.</p>
           </Confirmation>)}</div>
+        <AgentAccess item={item} teams={teams} onSave={onSave}/>
       </details>
     </li>;
   })}</ul>;
@@ -190,10 +252,12 @@ export function MyTasks() {
     {notice}
     {smart && data && !data.work && <button type="button" onClick={()=>setSmart("")}>Return to all tasks</button>}
     {data && <>
+      {data.defaults && <DefaultTeam teams={data.teams} current={data.defaults.teamId}
+        save={teamId=>void refresh({action:"setDefaultTeam",teamId,expectedVersion:data.defaults!.version})}/>}
       <form className="docket-fields" onSubmit={e=>{
         e.preventDefault();
         const text=String(new FormData(e.currentTarget).get("text")).trim();
-        if(text) void refresh({action:"quickAdd",input:{text}});
+        if(text) void refresh({action:"quickAdd",expectedVersion:data.defaults?.version ?? 0,input:{text}});
       }}>
         <input aria-label="New task" placeholder="Add a personal task" name="text" required maxLength={255}/>
         <button className="docket-primary" type="submit">Quick add</button>

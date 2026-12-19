@@ -60,6 +60,7 @@ export interface MyTasksSummary {
 }
 
 export interface MyTasksView extends TaskViewModel {
+  defaultTeamId: string | null;
   today: IsoDate;
   timeZone: string;
   assumedUtc: boolean;
@@ -299,6 +300,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       const plan = data.prefs.myDay && data.prefs.myDay.date === data.today ? data.prefs.myDay.itemIds.filter(id => ids.has(id)) : [];
       return success(requestId, {
         ...model,
+        defaultTeamId: data.settings?.value.defaultTeamId ?? null,
         today: data.today,
         timeZone: data.zone.timeZone,
         assumedUtc: data.zone.assumedUtc,

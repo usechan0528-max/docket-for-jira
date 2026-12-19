@@ -94,9 +94,7 @@ export function createPrivateTasks(deps: PrivateTaskDeps) {
   }
 
   /** Initial AI access: the default personal team if it is still valid, else No AI access. */
-  async function initialAccess(scope: PersonalScope, now: Instant): Promise<AiAccess> {
-    const settings = await readSettings(scope);
-    const teamId = settings?.value.defaultTeamId ?? null;
+  async function initialAccess(scope: PersonalScope, now: Instant, teamId: string | null): Promise<AiAccess> {
     if (!teamId) return noAiAccess();
     const team = await directory.team(scope.installationId, teamId);
     if (!isOwnersPersonalTeam(team, scope_(scope))) return noAiAccess();
@@ -174,7 +172,13 @@ export function createPrivateTasks(deps: PrivateTaskDeps) {
       return success(env.requestId, ownerView(existing.value, existing.version));
     }
     const now = clock.now();
-    const task = newTask({ id, installationId: scope.installationId, ownerId: scope.ownerId, now, access: await initialAccess(scope, now), input: fields });
+    // Check the same settings snapshot used for the initial grant, after replay detection.
+    const settings = await readSettings(scope);
+    if (env.expectedVersion !== undefined && env.expectedVersion !== (settings?.version ?? 0)) {
+      return fail("VERSION_CONFLICT", env.requestId);
+    }
+    const access = await initialAccess(scope, now, settings?.value.defaultTeamId ?? null);
+    const task = newTask({ id, installationId: scope.installationId, ownerId: scope.ownerId, now, access, input: fields });
     if (seed?.links) task.links = JSON.parse(JSON.stringify(seed.links)) as PersonalTask["links"];
     const invariant = checkTaskInvariants(task);
     if (invariant) return fail("INVALID_INPUT", env.requestId, invariant);
@@ -238,11 +242,15 @@ export function createPrivateTasks(deps: PrivateTaskDeps) {
       return success(payload.requestId, ownerView(rev.value, rev.version));
     },
 
-    async listTasks(ctx: CallerContext, payload: { requestId: string }): Promise<Result<{ items: TaskView[]; asOf: Instant }>> {
+    async listTasks(ctx: CallerContext, payload: { requestId: string }): Promise<Result<{
+      items: TaskView[]; asOf: Instant; defaults: { teamId: string | null; version: number }
+    }>> {
       const scope = personalScope(ctx);
       if (!scope) return fail("NOT_AVAILABLE", payload?.requestId);
       const items = (await ownedTasks(scope)).map(rev => ownerView(rev.value, rev.version));
-      return success(payload.requestId, { items, asOf: clock.now() });
+      const settings = await readSettings(scope);
+      return success(payload.requestId, { items, asOf: clock.now(),
+        defaults: { teamId: settings?.value.defaultTeamId ?? null, version: settings?.version ?? 0 } });
     },
 
     async taskCommand(ctx: CallerContext, payload: unknown): Promise<Result<TaskView>> {

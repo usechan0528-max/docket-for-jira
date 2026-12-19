@@ -10,7 +10,7 @@ const row={itemId:"jira:42",kind:"jira",taskId:null,issueKey:"PAY-42",title:"Rev
   status:"in_progress",jiraStatus:{name:"In review"},dueDate:"2026-12-19",due:"today",
   relations:[{type:"assigned"},{type:"promised"}],priority:{score:30,
     factors:[{factor:"urgency",value:1,contribution:30},{factor:"promise",value:null,contribution:0}]}};
-const base={today:"2026-12-19",timeZone:"UTC",assumedUtc:true,versions:{settings:4},
+const base={today:"2026-12-19",timeZone:"UTC",assumedUtc:true,versions:{settings:4},defaultTeamId:null,
   dayPreview:{date:"2026-12-19",capacityMinutes:480,totalMinutes:60,
     suggestions:[{itemId:"jira:42",estimateMinutes:60}],defer:[],conflicts:[]},
   list:{rows:[row]},coverage:{jiraComplete:false},myDay:[],conflicts:[],total:1,smartLists:[]};
@@ -50,6 +50,7 @@ test("reloads the saved server view and saves changes against the displayed sett
   await submitTask({action:"savePreferences",expectedVersion:4,input:{lastView:"timeline"}});
   expect(invoke).toHaveBeenLastCalledWith("workspace.call",{action:"savePreferences",expectedVersion:4,
     input:{lastView:"timeline"},idempotencyKey:expect.any(String)});
-  invoke.mockImplementation(async (_,payload)=>payload.action==="myTasks"?{ok:false,data:snapshots[1]}:{ok:true,data:{items:[]}});
-  expect((await loadPersonal()).work).toBeNull();
+  invoke.mockImplementation(async (_,payload)=>payload.action==="myTasks"?{ok:false,data:snapshots[1]}:
+    {ok:true,data:{items:[],defaults:{teamId:"personal",version:8}}});
+  expect(await loadPersonal()).toMatchObject({work:null,defaults:{teamId:"personal",version:8}});
 });

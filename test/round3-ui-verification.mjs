@@ -6,7 +6,7 @@ import { buildOverview, DEFAULT_PERSONAL_WIDGET_ORDER } from "../dist/domain/ove
 import { computeInsights } from "../dist/domain/insights/index.js";
 import { planCoaching } from "../dist/domain/coach/index.js";
 import { StudioResolverService } from "../dist/forge/studio-resolvers.js";
-import { setup, fakeJira, minaCtx, mutation, ok } from "./fixtures/workspace-scenario.mjs";
+import { setup, fakeJira, minaCtx, mutation, ok, TEAMS } from "./fixtures/workspace-scenario.mjs";
 import { JIRA_ITEMS } from "./fixtures/my-work-scenario.mjs";
 
 const LONG_BILINGUAL_QUOTE =
@@ -173,6 +173,10 @@ try {
     if(payload.action==="savePreferences") return ws.savePreferences(minaCtx,request);
     if(payload.action==="applyMyDay") return ws.applyMyDay(minaCtx,request);
     if(payload.action==="saveSmartList") return ws.saveSmartList(minaCtx,request);
+    if(payload.action==="teams") return {ok:true,data:{items:[{...TEAMS[0],name:"Release"}]}};
+    if(payload.action==="setDefaultTeam") return ws.setDefaultTeam(minaCtx,{...request,input:{teamId:payload.teamId}});
+    if(payload.action==="quickAdd") return ws.quickAdd(minaCtx,request);
+    if(payload.action==="setAccess") return ws.setTaskAccess(minaCtx,request);
     return {ok:true,data:{items:[]}};
   });
   await page.addInitScript(() => {
@@ -287,6 +291,27 @@ try {
   await tasks.getByText("1 of 1").waitFor();
   assert.equal((await tasks.textContent()).includes("PAY-142"),false);
   assert.equal(await tasks.getByRole("button",{name:"Timeline"}).getAttribute("aria-pressed"),"true");
+  await page.getByText("Default AI access for new tasks").click();
+  await button("Use Release by default").click();
+  await page.getByRole("dialog").getByRole("button",{name:"Set default team"}).click();
+  await page.getByText("New tasks · Release").waitFor();
+  await tasks.getByText("AI access off").waitFor();
+  await page.getByLabel("New task",{exact:true}).fill("Prepare notes");
+  await button("Quick add").click();
+  const notes=tasks.locator("article").filter({hasText:"Prepare notes"});
+  await notes.getByText("Default team · Release").waitFor();
+  await notes.getByText("Edit task and access").click();
+  await notes.getByLabel("agent-qa",{exact:false}).check();
+  await notes.getByRole("button",{name:"Review agent access"}).click();
+  const confirm=page.getByRole("dialog");
+  assert.match(await confirm.textContent(),/agent-qa/);
+  await confirm.getByRole("button",{name:"Share with selected agents"}).click();
+  await notes.getByText("Selected agents · agent-qa").waitFor();
+  await notes.getByRole("button",{name:"Revoke AI access"}).click();
+  await notes.getByText("AI access off").waitFor();
+  await page.getByText("Default AI access for new tasks").click();
+  await button("Remove default team").click();
+  await page.getByText("New tasks · AI access off").waitFor();
   await button("Back to workspace").click();
   await page.getByRole("heading", { name: "My Workspace" }).waitFor();
 
@@ -387,6 +412,7 @@ try {
     densitiesVerified: ["comfortable", "compact"],
     checksPassed: [
       "my_tasks_four_views_my_day_smart_list_revocation",
+      "personal_task_default_team_agent_selection_and_revocation",
       "keyboard_dialog_escape_focus_restore",
       "long_bilingual_korean_english_quote_no_overflow",
       "empty_states_studio_skills",

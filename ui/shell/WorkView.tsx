@@ -14,6 +14,7 @@ const row=z.object({
   }))})
 });
 const shared={
+  defaultTeamId:id.nullable(),
   today:date,timeZone:id,assumedUtc:z.boolean(),versions:z.object({settings:z.number().int().nonnegative()}),
   coverage:z.object({jiraComplete:z.boolean()}),myDay:z.array(id),total:z.number().int().nonnegative(),
   smartLists:z.array(z.object({id,name:id})),

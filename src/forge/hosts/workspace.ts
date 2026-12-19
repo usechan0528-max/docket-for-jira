@@ -48,7 +48,7 @@ const schema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("list") }),
   z.strictObject({ action: z.literal("get"), taskId: ids.id }),
   z.strictObject({ action: z.literal("create"), idempotencyKey: key, input }),
-  z.strictObject({ action: z.literal("quickAdd"), idempotencyKey: key, input }),
+  z.strictObject({ action: z.literal("quickAdd"), idempotencyKey: key, expectedVersion: version.optional(), input }),
   z.strictObject({ action: z.literal("command"), idempotencyKey: key, expectedVersion: version, taskId: ids.id, command: input }),
   z.strictObject({ action: z.literal("setAccess"), idempotencyKey: key, expectedVersion: version, input }),
   z.strictObject({ action: z.literal("setDefaultTeam"), idempotencyKey: key, expectedVersion: version.optional(),

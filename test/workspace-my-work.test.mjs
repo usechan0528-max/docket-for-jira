@@ -53,6 +53,23 @@ test('multi-project Jira items, requests and personal tasks merge and count once
   assert.deepEqual(view.summary, { myDay: 0, dueToday: 3, overdue: 0, waitingOnOthers: 1, needsReview: 1, total: 6 });
 });
 
+test('the new-task default belongs to one owner and preserves existing view preferences', async () => {
+  const {ws} = await scenario();
+  const before = await list(ws);
+  assert.equal(before.defaultTeamId, null);
+  ok(await ws.setDefaultTeam(minaCtx, mutation({teamId:'team-mina-main'}, before.versions.settings)));
+  const after = await list(ws);
+  assert.equal(after.defaultTeamId, 'team-mina-main');
+  assert.deepEqual(ok(await ws.listTasks(minaCtx,{requestId:'fallback'})).defaults,
+    {teamId:'team-mina-main',version:after.versions.settings});
+  const stale = await ws.quickAdd(minaCtx,mutation({text:'Private draft'},before.versions.settings));
+  assert.equal(stale.code,'VERSION_CONFLICT');
+  const created = ok(await ws.quickAdd(minaCtx,mutation({text:'Share with main'},after.versions.settings)));
+  assert.deepEqual(created.access.teamIds,['team-mina-main']);
+  assert.equal(after.total,before.total);
+  assert.equal((await list(ws,{}, {...minaCtx,accountId:'acc-alex-0002'})).defaultTeamId,null);
+});
+
 test('the four views count the same work once', async () => {
   const { ws } = await scenario();
   const views = {};

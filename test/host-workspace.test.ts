@@ -99,6 +99,16 @@ test("Quick add parses trailing words and replays the same idempotency key", asy
     .toBe(added.id);
 });
 
+test("Quick add rejects a stale access default before creating a task and preserves idempotent replays",async()=>{
+  const env=setup();
+  const first={action:"quickAdd",expectedVersion:0,idempotencyKey:key(),input:{text:"Initial task"}};
+  const {id}=data<Task>(await env.host(first));
+  data(await env.host({action:"setDefaultTeam",teamId:null,idempotencyKey:key(),expectedVersion:0}));
+  expect(await env.host(first)).toMatchObject({ok:true,data:{id}});
+  expect(await env.host({...first,idempotencyKey:key()})).toMatchObject({ok:false,code:"VERSION_CONFLICT"});
+  expect(data<{items:Task[]}>(await env.host({action:"list"})).items).toHaveLength(1);
+});
+
 test("My Work merges readable Jira items with private tasks across views and remembers the last view", async () => {
   const env = setup();
   data(await env.host({ action: "create", idempotencyKey: key(), input: { title: "Private prep", dueDate: "2026-12-18" } }));
