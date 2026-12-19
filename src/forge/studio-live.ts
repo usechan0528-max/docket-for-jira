@@ -210,13 +210,40 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
     }
     case "memory.decide": {
       const a=z.strictObject({proposalId:id,decision:z.enum(["approve","reject"]),
-        memoryScope:z.enum(["project_only","agent_common"]).optional(),projectId:project.optional()}).parse(fields);
+        memoryScope:z.enum(["project_only","agent_common"]).optional(),projectId:project.optional(),
+        // Optional lifetime. After it the memory stops applying and its text is removed.
+        expiresInDays:z.number().int().min(1).max(365).optional()}).parse(fields);
       if(a.decision==="reject") return km.decideMemory(scope,a.proposalId,{decision:"reject"});
       // An approval that does not name a scope is kept to one project. Agent-common is always an explicit choice.
       const memoryScope=a.memoryScope ?? "project_only";
       if(memoryScope==="project_only" && (!a.projectId || !await browse(a.projectId))) deny();
       return km.decideMemory(scope,a.proposalId,{decision:"approve",memoryScope,
-        projectId:memoryScope==="project_only"?a.projectId:undefined});
+        projectId:memoryScope==="project_only"?a.projectId:undefined,
+        expiresAtMs:a.expiresInDays ? host.now()+a.expiresInDays*86_400_000 : null});
+    }
+    case "memory.search": {
+      const a=z.strictObject({query:z.string().trim().min(1).max(200),projectId:project.optional(),agentId:id.optional()}).parse(fields);
+      const agentId=a.agentId ?? DEFAULT_MEMORY_AGENT;
+      if(!(await memoryAgents(host,scope)).some(agent=>agent.agentId===agentId)) deny();
+      // Same rule as a run: project memory is searched only for a project the caller can open now.
+      if(a.projectId && !await browse(a.projectId)) deny();
+      return {agentId,memories:await km.searchLongTermMemory(scope,{agentId,projectId:a.projectId,query:a.query})};
+    }
+    case "memory.history": {
+      const a=z.strictObject({agentId:id.optional()}).parse(fields);
+      const agentId=a.agentId ?? DEFAULT_MEMORY_AGENT;
+      if(!(await memoryAgents(host,scope)).some(agent=>agent.agentId===agentId)) deny();
+      const entries=[];
+      const open=new Map<string,boolean>();
+      for(const entry of await km.listMemoryHistory(scope,agentId)) {
+        if(entry.projectId) {
+          if(!open.has(entry.projectId)) open.set(entry.projectId,await browse(entry.projectId));
+          // Memory of a project the caller can no longer open is not listed at all.
+          if(!open.get(entry.projectId)) continue;
+        }
+        entries.push(entry);
+      }
+      return {agentId,entries};
     }
     case "memory.enable": {
       const {memoryId}=z.strictObject({memoryId:id}).parse(fields);

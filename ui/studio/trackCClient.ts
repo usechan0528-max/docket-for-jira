@@ -164,8 +164,11 @@ export interface TrackCBridgeClient {
     proposalId: string,
     decision: "approve" | "reject",
     memoryScope?: "project_only" | "agent_common",
-    projectId?: string
+    projectId?: string,
+    expiresInDays?: number
   ): Promise<LongTermMemoryEntry | null>;
+  searchMemory?(query: string, projectId?: string, agentId?: string): Promise<{ readonly memories: readonly LongTermMemoryEntry[] }>;
+  listMemoryHistory?(agentId?: string): Promise<{ readonly entries: readonly LongTermMemoryEntry[] }>;
   openKnowledge?(sourceId:string,chunkId:string,citedRevision:string):Promise<RetrieveChunksResult["chunks"][number]>;
   editMemory?(memoryId:string,text:string,expectedVersion:number):Promise<LongTermMemoryEntry>;
   disableMemory(memoryId: string): Promise<void>;

@@ -122,9 +122,35 @@ function hasDirectivePattern(text: string): boolean {
   return DIRECTIVE_INJECTION_PATTERNS.some((pattern) => pattern.test(text));
 }
 
+// Everyday "word-number" phrases that are not issue keys. Anything else shaped like KEY-123, in any
+// letter case and with digits in the key, is treated as an issue key.
+const ORDINARY_NUMBERED_WORDS = new Set(["top", "step", "phase", "level", "tier", "part", "day", "week", "rule", "option", "type"]);
+const KEY_SHAPED = /\b([A-Za-z][A-Za-z0-9]{0,9})-\d+\b/g;
+
 function containsProjectOrPersonalIdentifier(text: string): boolean {
   return text.length > MAX_COMMON_MEMORY_LENGTH ||
-    FORBIDDEN_COMMON_MEMORY_PATTERNS.some((pattern) => pattern.test(text));
+    FORBIDDEN_COMMON_MEMORY_PATTERNS.some((pattern) => pattern.test(text)) ||
+    [...text.matchAll(KEY_SHAPED)].some((match) => !ORDINARY_NUMBERED_WORDS.has(match[1]!.toLowerCase()));
+}
+
+/**
+ * Marks memory past its expiry as expired and removes its text, including the copy kept on the
+ * proposal it came from. An expired memory is never applied, edited or switched back on.
+ */
+function sweepExpired(state: PersistedMemoryState, now: number): { state: PersistedMemoryState; changed: boolean } {
+  const longTerm = { ...state.longTerm };
+  const proposals = { ...state.proposals };
+  let changed = false;
+  for (const [id, entry] of Object.entries(state.longTerm)) {
+    if (entry.expiresAtMs === null || now < entry.expiresAtMs || entry.status === "Deleted" ||
+        (entry.status === "Expired" && entry.text === null)) continue;
+    longTerm[id] = { ...entry, text: null, status: "Expired", updatedAtMs: now };
+    const proposalId = state.memoryToProposal[id];
+    const proposal = proposalId ? proposals[proposalId] : undefined;
+    if (proposalId && proposal) proposals[proposalId] = { ...proposal, suggestedText: "" };
+    changed = true;
+  }
+  return { state: changed ? { ...state, longTerm, proposals } : state, changed };
 }
 
 function utcDayKey(ms: number): string {
@@ -1227,38 +1253,48 @@ export class StudioKnowledgeMemoryStore {
       MEMORY_STATE_RESOURCE,
       emptyMemoryState(),
       (state) => {
-        let expiredAny = false;
-        const nextLongTerm: Record<string, LongTermMemoryEntry> = { ...state.longTerm };
-        const results: LongTermMemoryEntry[] = [];
-
-        for (const [id, entry] of Object.entries(state.longTerm)) {
-          if (libraryScopeKey(entry.scope) !== target || entry.agentId !== filter.agentId) {
-            continue;
-          }
-          if (entry.status !== "Active") {
-            continue;
-          }
-          if (entry.expiresAtMs !== null && now >= entry.expiresAtMs) {
-            nextLongTerm[id] = { ...entry, status: "Expired", updatedAtMs: now };
-            expiredAny = true;
-            continue;
-          }
-          if (entry.memoryScope === "project_only" && entry.projectId !== filter.projectId) {
-            continue;
-          }
-          results.push(entry);
-        }
-
-        if (!expiredAny) {
+        const swept = sweepExpired(state, now);
+        const results = Object.values(swept.state.longTerm).filter((entry) =>
+          libraryScopeKey(entry.scope) === target && entry.agentId === filter.agentId && entry.status === "Active" &&
+          (entry.memoryScope !== "project_only" || entry.projectId === filter.projectId));
+        if (!swept.changed) {
           throw new Unchanged<readonly LongTermMemoryEntry[]>(results);
         }
-
-        return {
-          state: { ...state, longTerm: nextLongTerm },
-          result: results
-        };
+        return { state: swept.state, result: results };
       }
     );
+  }
+
+  /** Active memory for one agent whose text holds every word of the query. Same project rule as a run. */
+  async searchLongTermMemory(
+    scope: LibraryScope,
+    filter: { readonly agentId: string; readonly projectId?: string; readonly query: string }
+  ): Promise<readonly LongTermMemoryEntry[]> {
+    const words = filter.query.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) throw new MemoryDomainError("INVALID_INPUT", "Search needs at least one word.");
+    return (await this.queryLongTermMemory(scope, filter)).filter((entry) => {
+      const text = (entry.text ?? "").toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
+  }
+
+  /**
+   * Every memory kept for an agent in any state, newest change first. Text is returned for active
+   * entries only; a disabled, expired or deleted entry is listed without it.
+   */
+  async listMemoryHistory(scope: LibraryScope, agentId: string): Promise<readonly LongTermMemoryEntry[]> {
+    const now = this.nowMs();
+    const target = libraryScopeKey(scope);
+    return this.updateResource<PersistedMemoryState, readonly LongTermMemoryEntry[]>(
+      toStorageScope(scope), MEMORY_STATE_RESOURCE, emptyMemoryState(), (state) => {
+        const swept = sweepExpired(state, now);
+        const result = Object.values(swept.state.longTerm)
+          .filter((entry) => libraryScopeKey(entry.scope) === target && entry.agentId === agentId)
+          .map((entry) => (entry.status === "Active" ? entry : { ...entry, text: null }))
+          .sort((a, b) => b.updatedAtMs - a.updatedAtMs || a.memoryId.localeCompare(b.memoryId));
+        if (!swept.changed) throw new Unchanged<readonly LongTermMemoryEntry[]>(result);
+        return { state: swept.state, result };
+      });
   }
 
   async disabledMemoryMetadata(scope: LibraryScope, agentId: string, projectId?: string) {
