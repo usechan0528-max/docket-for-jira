@@ -72,3 +72,16 @@ test('parallel tracks assign every step once and keep release handoffs serial', 
   }
   assert.deepEqual(counts, {A: 14, B: 13, C: 13});
 });
+
+test('candidate acceptance precedes production of reviewer assets', () => {
+  const checklist = read('docs/submission/RELEASE_CHECKLIST.md');
+  const [candidate, assets] = checklist.split('## 4. Reviewer assets and external submission');
+  assert.ok(assets);
+  for (const item of ['M01–M10', 'T01–T08', 'P01–P19', 'A01–A37', 'candidate SHA']) {
+    assert.ok(candidate.includes(item), item);
+  }
+  assert.doesNotMatch(candidate, /^- \[ \].*(?:YouTube|reviewer installation link)/im);
+  for (const item of ['YouTube', 'reviewer installation link', 'Explicit User Approval Gate']) {
+    assert.ok(assets.includes(item), item);
+  }
+});

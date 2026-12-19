@@ -51,7 +51,6 @@ describe("Round 4 Track C — Submission kit alignment with actual build & model
         { path: "docs/submission/RELEASE_CHECKLIST.md", content: checklist }
       ],
       uiFiles: [],
-      rovoAdopted: false,
       secondEnvironmentVerified: false,
       userApprovedExternalSubmission: false
     });
