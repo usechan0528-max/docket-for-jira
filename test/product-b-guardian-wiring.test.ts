@@ -50,11 +50,11 @@ test("analysis results become incidents that code routes: normal, clear violatio
   expect(input(stored({errors:[{code:"quote_not_in_source",sourceId:"comment:9"}]}))).toMatchObject({ruleOutcome:"denied"});
   // Only Docket's own comment changed.
   expect(input(stored({dropped:[{sourceId:"comment:5",reason:"app_authored"}]}))).toMatchObject({origin:"app"});
-  const ambiguous=input(conflict());
+  const ambiguous=input(conflict())!;
   expect(ambiguous).toMatchObject({ruleOutcome:"ambiguous",signals:["decision_conflict"],conflictRepeats:2,
     incidentId:"analysis:22:31",version:1,area:{installationId:SITE,kind:"project",projectId:PROJECT}});
   expect(ambiguous.evidence.every(e=>e.visibility==="shared")).toBe(true);
-  expect(ambiguous.rootTaskId).not.toBe(input(conflict()).rootTaskId+"x");
+  expect(ambiguous.rootTaskId).not.toBe(input(conflict())!.rootTaskId+"x");
   expect(input(stored({requests:[request({state:"needs_review",reasons:["third_party_claim"]})]})))
     .toMatchObject({ruleOutcome:"ambiguous",signals:["unsupported_agreement"]});
   // Held analysis never produces an incident.
