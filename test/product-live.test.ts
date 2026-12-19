@@ -1,7 +1,16 @@
-import {expect,test} from "vitest";
+import {expect,test,vi} from "vitest";
 import {activation,writeLayer} from "../src/forge/activation";
 
 const config=JSON.stringify([{installationId:"dev",projectId:"22",key:"DVD",expires:2000,writes:5,guardian:true}]);
+test("persistent analysis requires explicit opt-in and cannot extend Jira writes",()=>{
+  const entry={...JSON.parse(config)[0],persistentReviews:true};
+  const read=(value:unknown,time=3000)=>activation("dev","22","DEVELOPMENT",time,JSON.stringify([value]));
+  expect(read(entry,1000)?.writes).toBe(5);
+  expect(read(entry)).toMatchObject({reviews:true,expires:null,writes:0});
+  expect(read({...entry,expires:undefined,writes:0})).toMatchObject({reviews:true,expires:null,writes:0});
+  expect(read({...entry,expires:undefined,persistentReviews:undefined})).toBeNull();
+  expect(read({...entry,projectId:"23"})).toBeNull();
+});
 test("development grants are bound to the installation, project and expiry",()=>{
   const read=(site="dev",project="22",time=1000,environment="DEVELOPMENT")=>activation(site,project,environment,time,config);
   expect(read()?.key).toBe("DVD");
@@ -12,6 +21,28 @@ test("development grants are bound to the installation, project and expiry",()=>
   expect(writeLayer(read()).modes).toMatchObject({post_comment:"require_approval",create_issue:"require_approval",
     delete_issue:"disabled",change_permission:"disabled",notify:"disabled"});
   expect(writeLayer(null).modes.post_comment).toBe("disabled");
+});
+
+test("switching to persistent analysis requires fresh snapshot consent and respects revocation",async()=>{
+  const {snapshotGrant,snapshots,revision}=await import("../src/forge/snapshot-grant");
+  const api=await import("@forge/api");
+  const context=vi.spyOn(api,"getAppContext").mockReturnValue({environmentType:"DEVELOPMENT"} as never);
+  try{
+    const facts={complete:true,installationId:"dev",projectId:"22",issueId:"31",issueKey:"DVD-63",
+      sources:[{id:"comment:5",issueId:"31",visibility:"public",revision:"5",mentions:[],references:[],
+        blocks:[{kind:"text",text:"Test data"}]}]} as never;
+    const old=activation("dev","22","DEVELOPMENT",1000,config)!;
+    const item={generation:3,revision:revision(facts),snapshot:snapshotGrant(old,"actor",facts,["r5b"])!};
+    const store={read:async()=>({value:{"DVD-63":item}})} as never;
+    vi.stubEnv("DOCKET_ACTIVATION",JSON.stringify([{...JSON.parse(config)[0],persistentReviews:true}]));
+    const read=await snapshots(store,"dev","22",3);
+    expect(read?.(facts,"actor")).toBeUndefined();
+    item.snapshot=snapshotGrant(activation("dev","22")!,"actor",facts,["r5b"])!;
+    expect(JSON.parse(read!(facts,"actor")!)[0].expiresAt).toBeNull();
+    expect(read?.(facts,"other")).toBeUndefined();
+    vi.stubEnv("DOCKET_ACTIVATION",JSON.stringify([{...JSON.parse(config)[0],expires:Date.now()+60000}]));
+    expect(read?.(facts,"actor")).toBeUndefined();
+  }finally{context.mockRestore();vi.unstubAllEnvs()}
 });
 
 test("the runtime requires complete public evidence with the original revision",async()=>{

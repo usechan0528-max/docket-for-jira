@@ -3,9 +3,12 @@ import {parse,stringify} from "yaml";
 import { resolve } from "node:path";
 import { stage as stageJira } from "./forge-stage.mjs";
 
-export function stage(openAITrial=false,confluence=false,confirmedWrites=false) {
+export function stage(openAITrial=false,confluence=false,confirmedWrites=false,judgeOrigin="") {
+  if(typeof confirmedWrites!=="boolean")throw Error("INVALID_CONFIRMED_WRITES");
+  if(judgeOrigin && (confirmedWrites || openAITrial || confluence || (judgeOrigin!=="bootstrap" &&
+    !/^https:\/\/[a-z0-9-]+\.hello\.atlassian-dev\.net$/.test(judgeOrigin))))throw Error("INVALID_JUDGE_ORIGIN");
   const dir = stageJira();
-  if (openAITrial || confluence || confirmedWrites) {
+  if (openAITrial || confluence || confirmedWrites || judgeOrigin) {
     const path = resolve(dir,"manifest.yml");
     const manifest = parse(readFileSync(path,"utf8"));
     if (confirmedWrites) {
@@ -22,8 +25,15 @@ export function stage(openAITrial=false,confluence=false,confirmedWrites=false) 
       if (!entry.includes("<html ")) throw Error("MISSING_UI_ENTRY");
       writeFileSync(html,entry.replace("<html ","<html data-confluence "));
     }
-    if (openAITrial) {
+    if (openAITrial || judgeOrigin) {
       copyFileSync(resolve("dist","forge","trial-send.js"),resolve(dir,"src","forge","trial-send.js"));
+    }
+    if (judgeOrigin) {
+      manifest.modules.webtrigger=[{key:"judge-reserve",function:"judge-budget",urlFormat:"v1",response:{type:"dynamic"}}];
+      manifest.modules.function.push({key:"judge-budget",handler:"judge.budget"});
+      manifest.permissions.external.fetch.backend.push({address:"https://api.openai.com"});
+      if(judgeOrigin!=="bootstrap")manifest.permissions.external.fetch.backend.push({address:judgeOrigin});
+    } else if(openAITrial) {
       manifest.permissions.external = {fetch:{backend:[{address:"https://api.openai.com"}]}};
     }
     writeFileSync(path,stringify(manifest));
@@ -31,4 +41,5 @@ export function stage(openAITrial=false,confluence=false,confirmedWrites=false) 
   return dir;
 }
 
-if (import.meta.main) console.log(stage(process.argv.includes("--openai-trial"),process.argv.includes("--confluence"),process.argv.includes("--confirmed-writes")));
+if (import.meta.main) console.log(stage(process.argv.includes("--openai-trial"),process.argv.includes("--confluence"),
+  process.argv.includes("--confirmed-writes"),process.argv.includes("--judging") ? process.env.DOCKET_JUDGE_ORIGIN || "bootstrap" : ""));

@@ -1,6 +1,6 @@
 # Docket for Jira 개발 규칙
 
-Codegeist 목표는 docs/PRD.md의 P01–P19 전체다. docs/DELIVERY.md와 phases/index.json을 실행 기준으로 삼는다. docs/MVP_PRD.md는 첫 통합 시험용이며 구현 상한이 아니다. PRODUCT_PLAN.md는 v0.2 참고 자료다. .claude/commands/harness.md에 따라 같은 단계를 동시에 실행하지 않는다. 테스트를 먼저 쓰고 npm run check 후 Conventional Commits로 기록한다. 작업 브랜치는 codex/로 시작한다.
+Codegeist 목표는 docs/PRD.md의 P01–P19 전체다. docs/DELIVERY.md와 phases/index.json을 실행 기준으로 삼는다. docs/MVP_PRD.md는 첫 통합 시험용이며 구현 상한이 아니다. PRODUCT_PLAN.md는 v0.2 참고 자료다. .claude/commands/harness.md에 따라 같은 단계를 동시에 실행하지 않는다. 테스트를 먼저 쓰고 변경 범위와 직접 관련된 테스트만 빠르게 실행한 후 Conventional Commits로 기록한다. 개별 작업에서는 단계 문서의 npm run check도 관련 테스트로 대체한다. 전체 검사는 명시적으로 요청하거나 전체 회귀 단계에서만 실행한다. 작업 브랜치는 codex/로 시작한다.
 
 ## 언어 정책
 

@@ -26,14 +26,20 @@ const explicit=/^(?:(?:issue resolved|confirmed|yes)[,:]\s*)?(?:i (?:hereby )?(?
 const correction=/^approved[.!]\s*(?:correction:\s*)?(?:i reject(?: (?:this|the) release)?|rejected)[.!]?$/i;
 
 export async function interpretShared(input:InterpretationInput,send:Send):Promise<Interpretation>{
+  return extractShared(input,async (system,data)=>{
+    const result=await complete(selection,system,data,send);
+    return result.choices[0]!.message.content;
+  });
+}
+
+export async function extractShared(input:InterpretationInput,generate:(system:string,data:string)=>Promise<string>):Promise<Interpretation>{
   const {sources}=input;
   const users=[...new Set(sources.flatMap(s=>[s.authorId,...s.mentions]))];
   const alias=(id:string)=>users.indexOf(id);
   const rows=sources.map((s,i)=>({i,author:alias(s.authorId),mentions:s.mentions.map(alias),
     text:s.text.replace(/@\[([^\]]+)\]/g,(_m,id:string)=>s.mentions.includes(id)?"@["+alias(id)+"]":"@[unknown]"),
     ...(s.references.length?{refs:s.references}:{}),...(s.id==="title"?{title:true}:{})}));
-  const result=await complete(selection,instructions,JSON.stringify({sources:rows,instructions:input.instructions}),send);
-  const parsed=shape.parse(JSON.parse(result.choices[0]!.message.content));
+  const parsed=shape.parse(JSON.parse(await generate(instructions,JSON.stringify({sources:rows,instructions:input.instructions}))));
   function evidence(i:number,value:unknown){
     const s=sources[i]??fail(), row=rows[i]??fail();
     const q=str.parse(value);

@@ -4,8 +4,9 @@ import {FIRST_INTEGRATION_LAYER,type PolicyLayer} from "../domain/policy";
 
 const grants=z.array(z.strictObject({
   installationId:z.string().min(1),projectId:z.string().regex(/^[1-9]\d*$/),key:z.enum(["DVD","DVQ"]),
-  expires:z.number().int().positive(),writes:z.number().int().min(0).max(20),guardian:z.boolean()
-})).max(2);
+  persistentReviews:z.literal(true).optional(),expires:z.number().int().positive().optional(),
+  writes:z.number().int().min(0).max(20),guardian:z.boolean()
+}).refine(g=>g.expires!==undefined || (g.persistentReviews && g.writes===0))).max(2);
 
 const judging=z.strictObject({
   installationId:z.string().min(1),projectId:z.string().regex(/^[1-9]\d*$/),key:z.string().regex(/^[A-Z][A-Z0-9_]*$/),
@@ -29,10 +30,12 @@ export function activation(installationId:string,projectId?:string,environment?:
     if(env!=="DEVELOPMENT" || !source) return null;
     const matches=grants.parse(JSON.parse(source)).filter(g=>g.installationId===installationId);
     const g=matches[0];
-    if(matches.length!==1 || !g || g.expires<=now || (projectId && projectId!==g.projectId)) return null;
+    if(matches.length!==1 || !g || (projectId && projectId!==g.projectId)) return null;
+    const timed=g.expires!==undefined && g.expires>now;
+    if(!timed && !g.persistentReviews) return null;
     const readOnly=process.env.DOCKET_READ_ONLY_REVIEW==="true";
-    return {...g,judging:false as const,reviews:g.guardian,
-      guardian:!readOnly && g.guardian,writes:readOnly?0:g.writes};
+    return {...g,expires:g.persistentReviews?null:g.expires ?? null,judging:false as const,reviews:g.guardian,
+      guardian:!readOnly && g.guardian,writes:readOnly || !timed?0:g.writes};
   }catch{return null;}
 }
 export type Activation=NonNullable<ReturnType<typeof activation>>;

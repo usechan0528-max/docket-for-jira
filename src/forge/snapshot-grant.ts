@@ -28,9 +28,11 @@ export async function snapshots(store:RevisionStore,installationId:string,projec
   if(!list) return;
   return (facts:IssueFacts,actor:string)=>{
     const item=list[facts.issueKey];
+    const live=activation(installationId,projectId);
     if(!item || item.generation!==generation || item.revision!==revision(facts) ||
         item.snapshot.accountHash!==hash(actor) || item.snapshot.expiresAt!==active.expires ||
-        !activation(installationId,projectId)?.reviews) return;
+        !live?.reviews || live.expires!==active.expires || live.key!==active.key ||
+        live.judging!==active.judging || item.snapshot.projectKey!==live.key) return;
     return JSON.stringify([item.snapshot]);
   };
 }

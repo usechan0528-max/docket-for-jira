@@ -1,4 +1,10 @@
 export async function transmit(body:object) {
+  const {getAppContext}=await import("@forge/api");
+  if(getAppContext().environmentType!=="DEVELOPMENT")throw Error("DISABLED");
+  return sendResponses(body);
+}
+
+export async function sendResponses(body:object) {
   if(!process.env.OPENAI_API_KEY)throw Error("DISABLED");
   const {fetch}=await import("@forge/api");
   const res=await fetch("https://api.openai.com/v1/responses",{method:"POST",redirect:"error",
