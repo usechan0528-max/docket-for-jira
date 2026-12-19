@@ -202,11 +202,36 @@ const conversionPreview=z.object({
   taskId:z.string(),taskVersion:z.number().int(),projectId:z.string(),issueTypeId:z.string(),
   diff:z.array(z.object({name:z.string(),publicValue:z.string()})),missingRequired:z.array(z.string()),
   visibility:z.object({message:z.string()}),notIncluded:z.object({notes:z.number(),attachments:z.number()}),
-  writesEnabled:z.boolean()
+  writesEnabled:z.boolean(),previewHash:z.string().optional(),ready:z.boolean().optional()
 });
 
 function Conversion({item}:{item:Task}){
-  const [preview,setPreview]=useState<z.infer<typeof conversionPreview>>();
+  const [preview,setPreview]=useState<z.infer<typeof conversionPreview> & {mapping:object;key:string}>();
+  const [pending,setPending]=useState<number>();
+  const busy=useRef(false);
+  async function submit(version:number,review?:typeof preview){
+    if(busy.current || (review && (review.taskId!==item.id || item.version!==version))) return;
+    busy.current=true;
+    const id=++serial.current;
+    setPreview(undefined);
+    setNotice(review?"Creating Jira issue…":"Checking Jira…");
+    try{
+      const result=z.object({taskId:z.literal(item.id),linked:z.boolean(),issueKey:z.string()}).parse(
+        await request("jira.actions",review?{
+          action:"convertConfirm",confirmed:true,taskId:item.id,expectedVersion:version,
+          projectId:review.projectId,issueTypeId:review.issueTypeId,mapping:review.mapping,
+          previewHash:review.previewHash,idempotencyKey:review.key
+        }:{action:"convertReconcile",taskId:item.id,draftVersion:version}));
+      if(id!==serial.current) return;
+      setPending(result.linked?undefined:version);
+      setNotice(result.linked?"Linked "+result.issueKey+". Refresh tasks to see the issue.":"Issue created. Check again to finish linking.");
+    }catch{
+      if(id===serial.current){
+        setPending(version);
+        setNotice("Unable to verify the result. Check Jira before starting another conversion.");
+      }
+    }finally{busy.current=false;}
+  }
   const [notice,setNotice]=useState("");
   const serial=useRef(0);
   const reset=()=>{serial.current++;setPreview(undefined);setNotice("");};
@@ -232,7 +257,7 @@ function Conversion({item}:{item:Task}){
         if(id!==serial.current) return;
         if(result.taskId!==item.id || result.taskVersion!==item.version ||
           result.projectId!==projectId || result.issueTypeId!==issueTypeId) throw Error("STALE_DRAFT");
-        setPreview(result);
+        setPreview({...result,mapping,key:crypto.randomUUID()});
         setNotice("");
       }catch{
         if(id===serial.current) setNotice("Preview unavailable. Refresh tasks and check the project, issue type and selected fields.");
@@ -250,7 +275,8 @@ function Conversion({item}:{item:Task}){
       </div>
     </form>
     {notice && <p role="status">{notice}</p>}
-    {preview && <section aria-label="Jira preview" style={{overflowWrap:"anywhere"}}>
+    {pending!==undefined && <button type="button" onClick={()=>void submit(pending)}>Check Jira result</button>}
+    {preview && preview.taskId===item.id && preview.taskVersion===item.version && <section aria-label="Jira preview" style={{overflowWrap:"anywhere"}}>
       <strong>Project {preview.projectId} · Issue type {preview.issueTypeId}</strong>
       <p>{preview.visibility.message}</p>
       <dl>{preview.diff.map((field,index)=><React.Fragment key={index}>
@@ -258,7 +284,11 @@ function Conversion({item}:{item:Task}){
       </React.Fragment>)}</dl>
       <p>Excluded · {preview.notIncluded.notes} notes · {preview.notIncluded.attachments} attachments</p>
       {!!preview.missingRequired.length && <p>Required fields: {preview.missingRequired.join(", ")}</p>}
-      <p role="status">Preview only. No Jira issue was created.</p>
+      {preview.writesEnabled && preview.ready && preview.previewHash ?
+        <Confirmation title="Create and link this issue?" trigger="Review creation" confirm="Create Jira issue"
+          onConfirm={()=>void submit(preview.taskVersion,preview)}>
+          <p>Publish the displayed fields to project {preview.projectId} and link this task.</p>
+        </Confirmation> : <p role="status">Preview only. No Jira issue was created.</p>}
     </section>}
   </details>;
 }

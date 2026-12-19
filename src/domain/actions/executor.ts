@@ -10,6 +10,9 @@ import type {
 export const SENDING_TIMEOUT_MS = 120_000;
 
 export function dispatchKey(installationId: string, actionId: string, draftVersion: number): string {
+  // A task can become only one Jira issue. Keep the reviewed version on
+  // the claim, but serialize all conversion versions on the same CAS row.
+  if (actionId.startsWith("convert:")) return `dispatch|${installationId}|${actionId}|conversion`;
   return `dispatch|${installationId}|${actionId}|v${draftVersion}`;
 }
 
@@ -102,6 +105,8 @@ export async function executeAction(
   const current = await store.read(key);
   const existing = current && isDispatch(current.record) ? current.record : null;
   if (existing) {
+    if (existing.accountId !== caller.accountId || existing.actionId !== draft.actionId ||
+        existing.installationId !== caller.installationId) return fail("NOT_AVAILABLE");
     const decided = await replay(existing, confirmation.idempotencyKey, client, clock.now());
     if (decided) return decided;
   }
@@ -126,6 +131,8 @@ export async function executeAction(
     const raced = await store.read(key);
     const other = raced && isDispatch(raced.record) ? raced.record : null;
     if (other) {
+      if (other.accountId !== caller.accountId || other.actionId !== draft.actionId ||
+        other.installationId !== caller.installationId) return fail("NOT_AVAILABLE");
       const decided = await replay(other, confirmation.idempotencyKey, client, clock.now());
       if (decided) return decided;
     }

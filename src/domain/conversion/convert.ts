@@ -150,12 +150,13 @@ async function finish(
   return success(task.taskId, link, linked, flags.replayed, flags.reconciled);
 }
 
-/** Resolves an earlier attempt for this task version without ever creating again. Null means none exists. */
+/** Resolves an earlier attempt for this task across edits without ever creating again. Null means none exists. */
 async function resumeEarlier(caller: CallerContext, task: PrivateTask, draftVersion: number, deps: ConversionDeps) {
   const actionId = conversionActionId(task.taskId);
   const row = await deps.store.read(dispatchKey(caller.installationId, actionId, draftVersion));
   const record = row && "dispatchId" in row.record ? (row.record as DispatchRecord) : null;
-  if (!record || record.accountId !== caller.accountId) return null;
+  if (!record) return null;
+  if (record.accountId !== caller.accountId || record.actionId !== actionId) return fail("NOT_AVAILABLE");
   if (record.status === "failed" || record.status === "blocked") return null;
   const resolved = await reconcileAction({ caller, actionId, draftVersion }, deps);
   if (!resolved.ok) return resolved;
@@ -183,10 +184,10 @@ export async function confirmConversion(
   }
   if (task.jiraLink) return success(task.taskId, task.jiraLink, true, true, false);
 
+  if (input.confirmed !== true) return fail("CONFIRMATION_REQUIRED");
   const earlier = await resumeEarlier(caller, task, input.expectedVersion, deps);
   if (earlier) return earlier;
 
-  if (input.confirmed !== true) return fail("CONFIRMATION_REQUIRED");
   if (task.version !== input.expectedVersion) return fail("VERSION_CONFLICT");
   const built = await buildPreview(input, deps);
   if (!built.ok) return built;
