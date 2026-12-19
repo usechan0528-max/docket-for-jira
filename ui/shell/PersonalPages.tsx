@@ -132,7 +132,9 @@ export function approvalRequestFailure(code:string){
 
 const HELD="The hourly Jira change limit for this project was reached. Nothing was sent. Try again later.";
 export function blockedNotice(code:string){
-  return code==="BUDGET_HELD" ? HELD : "Change blocked. Check access and preview the latest issue.";
+  if(code==="BUDGET_HELD") return HELD;
+  if(code==="DUPLICATE") return "The same change is already being sent or its result is unverified. Use Find pending changes to check it first.";
+  return "Change blocked. Check access and preview the latest issue.";
 }
 
 /** Why a reviewed change cannot be posted, in the order the server checks it. */
@@ -147,7 +149,7 @@ export function postingStatus(p:{writesEnabled:boolean;stale:boolean;permitted:b
 export function confirmFailure(action:"confirm"|"reconcile",code:string):"approval"|"blocked"|"refused"|"unknown" {
   if(code==="APPROVAL_REQUIRED") return "approval";
   if(code==="WRITE_FAILED") return "refused";
-  if(action==="confirm" && ["STALE_DRAFT","STOPPED","DISABLED","BUDGET_HELD"].includes(code)) return "blocked";
+  if(action==="confirm" && ["STALE_DRAFT","STOPPED","DISABLED","BUDGET_HELD","DUPLICATE"].includes(code)) return "blocked";
   return "unknown";
 }
 

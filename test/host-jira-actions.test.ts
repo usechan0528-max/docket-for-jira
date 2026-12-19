@@ -303,6 +303,25 @@ test("a lost response is never resent; reconcile finds the dispatch marker", asy
   expect(env.jira.writes).toHaveLength(1);
 });
 
+test("a new draft of the same change cannot be sent while an earlier send is unverified", async () => {
+  // A refreshed page loses the unverified state and a new preview gets a new action id.
+  const env = setup();
+  const first = await draft(env, comment("Same text"));
+  env.jira.loseNextResponses(1);
+  expect(await confirm(env, first)).toMatchObject({ ok: false, code: "RESULT_UNKNOWN" });
+  const again = await draft(env, comment("Same text"));
+  expect(again.actionId).not.toBe(first.actionId);
+  expect(await confirm(env, again)).toMatchObject({ ok: false, code: "DUPLICATE" });
+  expect(env.jira.writes).toHaveLength(1);
+  // A different change on the same issue is not held.
+  expect(await confirm(env, await draft(env, comment("Other text")))).toMatchObject({ ok: true });
+  // Once the earlier send is verified, the identical text may be posted again on purpose.
+  expect(await env.act({ action: "reconcile", actionId: first.actionId, draftVersion: 1 })).toMatchObject({ ok: true });
+  const third = await draft(env, comment("Same text"));
+  expect(await confirm(env, third)).toMatchObject({ ok: true });
+  expect(env.jira.writes).toHaveLength(3);
+});
+
 test("an approval-required action waits for the approver, then writes once and claims the approval", async () => {
   const env = setup({ layers: NEEDS_LEAD });
   const d = await draft(env);

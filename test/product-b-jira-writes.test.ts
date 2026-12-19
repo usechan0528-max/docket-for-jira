@@ -36,6 +36,8 @@ test("a held change and a disabled preview tell the user why nothing was sent",(
   expect(blockedNotice("BUDGET_HELD")).toMatch(/limit/i);
   expect(blockedNotice("BUDGET_HELD")).toMatch(/nothing was sent/i);
   expect(blockedNotice("STALE_DRAFT")).toMatch(/access/i);
+  expect(confirmFailure("confirm","DUPLICATE")).toBe("blocked");
+  expect(blockedNotice("DUPLICATE")).toMatch(/pending changes/i);
   const base={writesEnabled:true,stale:false,permitted:true,canConfirm:false,limitReached:false};
   expect(postingStatus({...base,limitReached:true})).toMatch(/limit/i);
   expect(postingStatus({...base,writesEnabled:false})).toMatch(/not enabled/i);
