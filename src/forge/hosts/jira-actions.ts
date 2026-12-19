@@ -402,7 +402,7 @@ export type JiraActionCommand = z.infer<typeof schema>;
 const originKey = (deps:JiraActionsHostDeps) => deps.followUp ?
   contentHash([deps.followUp.projectId,deps.followUp.requestId,deps.followUp.resultVersion]) : undefined;
 
-const actionIdFor = (caller: Caller, key: string) =>
+export const actionIdFor = (caller: Caller, key: string) =>
   "act-" + createHash("sha256").update(JSON.stringify([caller.installationId, caller.accountId, key])).digest("hex").slice(0, 32);
 
 export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller | null, payload: unknown): Promise<HostResult<unknown>> {

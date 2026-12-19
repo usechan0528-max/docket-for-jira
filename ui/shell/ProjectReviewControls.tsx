@@ -112,7 +112,15 @@ export function FollowUp({requestId,call}:{requestId:string;call:Call}) {
         requestId,expectedVersion:value.resultVersion,...value.posting,confirmed:true}));
       if(ticket===turn.current) setNotice("Follow-up posted to Jira.");
     }catch{
-      if(ticket===turn.current) setNotice("Posting could not be confirmed. Check Jira and Pending changes before retrying.");
+      if(ticket!==turn.current) return;
+      setNotice("Checking the posting result…");
+      try{
+        z.object({status:z.literal("succeeded")}).parse(await call("project.call",{action:"followUp.status",
+          requestId,expectedVersion:value.resultVersion,...value.posting}));
+        if(ticket===turn.current) setNotice("Follow-up posted to Jira.");
+      }catch{
+        if(ticket===turn.current) setNotice("Posting could not be confirmed. Check Jira and Pending changes before retrying.");
+      }
     }finally{if(ticket===turn.current){setBusy(false);setValue(undefined);}}
   }
   async function run() {

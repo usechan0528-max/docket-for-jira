@@ -79,7 +79,7 @@ function evidence(sources:ModelSource[],fixed:Map<string,RequestCandidate[]>){
     const s=resolve(item.sourceId);
     if(!rows.some(row=>row.id===item.sourceId && row.revision===item.revision)) reject();
     const row=rows.find(r=>r.id===item.sourceId)!;
-    if(!row.text.includes(item.quote)) return reject();
+    if(!row.text.includes(item.quote) || ("dueDate" in item && typeof item.dueDate==="string" && !item.quote.includes(item.dueDate))) return reject();
     const quote=item.quote.replace(/@\[(u\d+)\]/g,(token,alias:string)=>{
       const account=s.mentions.find(a=>user(a)===alias);
       return account ? "@["+account+"]" : token;

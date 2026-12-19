@@ -484,7 +484,7 @@ export class ProjectReviewService {
     const subject = request.target?.subject ?? `${assessment.issueKey} ${request.deliverable.toLowerCase()}`;
     const text = request.kind === "approval"
       ? `${name}, could you confirm whether you approve the ${subject}? If approval is pending, what still needs to happen?`
-      : `${name}, could you share the ${request.deliverable.toLowerCase()} for ${assessment.issueKey}?`;
+      : `${name}, could you share the ${request.deliverable} for ${assessment.issueKey}?`;
     return {ok: true, text, issueId: assessment.issueId, resultVersion: check.resultVersion};
   }
 

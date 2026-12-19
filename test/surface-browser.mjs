@@ -106,7 +106,9 @@ try {
           }
           if(action==="activity")return {ok:true,data:{items:[{change:"approval_withdrawn",requestId:"31/C1#2",from:"fulfilled",
             to:"needs_review",policyVersion:"policy-2",resultVersion:2,at:"2026-12-19T05:00:00Z"}]}};
-          if(action==="followUp.preview")return {ok:true,data:{text:"Please review PAY-42.",resultVersion:2}};
+          if(action==="followUp.preview")return {ok:true,data:{text:"Please review PAY-42.",resultVersion:2,posting:{actionId:"act-test",payloadHash:"payload"}}};
+          if(action==="followUp.post"){window.posts=(window.posts??0)+1;return {ok:false,code:"TIMEOUT"};}
+          if(action==="followUp.status")return {ok:true,data:{status:"succeeded"}};
           if(action==="followUp.copy")return {ok:false,code:"STALE_DRAFT"};
           if(action==="needsReview") return {ok:true,data:{requests:[{id:"Q2",issueKey:"PAY-43",kind:"approval",deliverable:"Release",
             due:{kind:"explicit",date:"2026-12-17"},bucket:args.payload.timeZone?"today":"overdue",assumedUtc:!args.payload.timeZone,
@@ -166,7 +168,12 @@ try {
   assert.equal(await page.getByText("Overdue · 2026-12-17 (UTC)",{exact:true}).count(),1);
   assert.equal(await page.getByText("Reason · promised",{exact:true}).count(),1);
   await button("Preview follow-up").click();
-  await page.getByText("Please review PAY-42.").waitFor();
+  await page.getByRole("blockquote").filter({hasText:"Please review PAY-42."}).waitFor();
+  await button("Review posting").click();
+  await button("Post comment").click();
+  await page.getByText("Follow-up posted to Jira.").waitFor({timeout:5000});
+  assert.equal(await page.evaluate(()=>window.posts),1);
+  await button("Preview follow-up").click();
   await button("Copy draft").click();
   await page.getByText(/Draft unavailable/).waitFor();
   assert.equal(await page.getByText("Please review PAY-42.").count(),0);

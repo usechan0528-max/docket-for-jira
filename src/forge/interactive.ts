@@ -18,7 +18,7 @@ import {callerFrom,fail,guarded,ok,type Caller} from "./hosts/common";
 import {projectHost,projectWorkSource,ProjectRecords,runtimeSettings,type ProjectHostDeps} from "./hosts/project";
 import {workspaceFor,workspaceHost,type WorkspaceHostDeps} from "./hosts/workspace";
 import {liveApprovals} from "./action-policy";
-import {jiraActionsHost,type JiraActionsHostDeps} from "./hosts/jira-actions";
+import {actionIdFor,jiraActionsHost,type JiraActionsHostDeps} from "./hosts/jira-actions";
 import {FIRST_INTEGRATION_GATES} from "./hosts/common";
 import {revisionControlStore} from "./hosts/safety";
 import {approvalsHost,type ApprovalReportSink} from "./hosts/approvals";
@@ -251,6 +251,17 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
           (await new ProjectRecords(store,installationId,projectId).settings(now)).value).policy})},caller,input);
     }
     if(routeName!=="project.call") return fail();
+    if(moduleKey==="docket-project" && action==="followUp.status"){
+      const cmd=z.strictObject({action:z.literal("followUp.status"),requestId:z.string().min(1).max(256),
+        expectedVersion:z.number().int().nonnegative(),actionId:z.string(),payloadHash:z.string()}).parse(input);
+      const actionId=actionIdFor(caller,"follow-"+contentHash([projectId,cmd.requestId,cmd.expectedVersion]));
+      if(actionId!==cmd.actionId) return fail();
+      const result=await jiraActionsHost(jiraDeps(),caller,{action:"get",actionId});
+      if(!result.ok) return result;
+      const saved=z.object({payloadHash:z.literal(cmd.payloadHash),draftVersion:z.literal(1),
+        dispatch:z.object({status:z.string()}).nullable()}).parse(result.data);
+      return ok({status:saved.dispatch?.status??"unknown"});
+    }
     if(enabled?.writes && moduleKey==="docket-project" && (action==="followUp.preview" || action==="followUp.post")){
       const base={requestId:z.string().trim().min(1).max(256)};
       const cmd=z.discriminatedUnion("action",[
@@ -273,12 +284,17 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
         const updated=await refresh(resultVersion);
         return updated.ok && (updated.data as {text:string}).text===text && !!activation(installationId,projectId)?.writes;
       }}};
+      if(cmd.action==="followUp.post"){
+        if(cmd.actionId!==actionIdFor(caller,idempotencyKey) || contentHash(payload)!==cmd.payloadHash) return fail("STALE_DRAFT");
+        return jiraActionsHost(deps,caller,{action:"confirm",actionId:cmd.actionId,payloadHash:cmd.payloadHash,
+          draftVersion:1,confirmed:true,idempotencyKey:"post-"+cmd.actionId});
+      }
       const prepared=await jiraActionsHost(deps,caller,{action:"draft",idempotencyKey,payload});
-      if(!prepared.ok) return cmd.action==="followUp.preview"?fresh:prepared;
-      const {actionId,payloadHash,draftVersion}=z.object({actionId:z.string(),payloadHash:z.string(),draftVersion:z.literal(1)}).parse(prepared.data);
-      if(cmd.action==="followUp.preview") return ok({text,resultVersion,posting:{actionId,payloadHash}});
-      if(cmd.actionId!==actionId || cmd.payloadHash!==payloadHash || contentHash(payload)!==payloadHash) return fail("STALE_DRAFT");
-      return jiraActionsHost(deps,caller,{action:"confirm",actionId,payloadHash,draftVersion,confirmed:true,idempotencyKey:"post-"+actionId});
+      if(!prepared.ok) return fresh;
+      const {actionId,payloadHash,dispatch}=z.object({actionId:z.string(),payloadHash:z.string(),draftVersion:z.literal(1),
+        dispatch:z.object({status:z.string()}).nullable()}).parse(prepared.data);
+      if(dispatch && ["sending","succeeded","unknown"].includes(dispatch.status)) return fresh;
+      return ok({text,resultVersion,posting:{actionId,payloadHash}});
     }
     if(action==="analysis.consent" && enabled?.guardian && moduleKey==="docket-project"){
       const {issueKey}=z.strictObject({action:z.literal("analysis.consent"),confirmed:z.literal(true),

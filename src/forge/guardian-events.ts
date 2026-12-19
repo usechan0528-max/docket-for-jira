@@ -71,9 +71,9 @@ export function analysisIncident(input: { installationId: string; projectId: str
     area: { installationId, kind: "project", projectId },
     teamId: `project:${projectId}`,
     agentId: assessment.interpreter.role || "interpreter",
-    // One root per analysed issue version: Guardian shares that root's limits and budget.
+    // Keep each version distinct within the original project interpreter budget.
     taskId: `analysis:${projectId}:${issue}@${result.resultVersion}`,
-    rootTaskId: `analysis:${projectId}:${issue}@${result.resultVersion}`,
+    rootTaskId: "project:"+projectId+":"+issue,
     origin: selfOnly ? "app" : "jira",
     ruleOutcome: denied ? "denied" : signals.size ? "ambiguous" : "allowed",
     signals: [...signals].sort(),
@@ -170,7 +170,10 @@ export interface GuardianEventPort {
 export function guardianEvents(deps: GuardianHostDeps): GuardianEventPort {
   return {
     async submit(incident, remainingMs) {
-      try { await guardianSubmit(deps, incident, remainingMs); } catch { /* Guardian never blocks the reporting path. */ }
+      try {
+        const {result:{outcome}}=await guardianSubmit(deps, incident, remainingMs);
+        console.info("Docket guardian outcome",outcome.kind);
+      } catch { console.warn("Docket guardian unavailable"); }
     }
   };
 }

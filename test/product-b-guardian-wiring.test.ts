@@ -55,7 +55,7 @@ test("analysis results become incidents that code routes: normal, clear violatio
   expect(ambiguous).toMatchObject({ruleOutcome:"ambiguous",signals:["decision_conflict"],conflictRepeats:2,
     incidentId:"analysis:22:31",version:1,area:{installationId:SITE,kind:"project",projectId:PROJECT}});
   expect(ambiguous.evidence.every(e=>e.visibility==="shared")).toBe(true);
-  expect(ambiguous.rootTaskId).not.toBe(input(conflict())!.rootTaskId+"x");
+  expect(ambiguous.rootTaskId).toBe("project:22:31");
   expect(input(stored({requests:[request({state:"needs_review",reasons:["third_party_claim"]})]})))
     .toMatchObject({ruleOutcome:"ambiguous",signals:["unsupported_agreement"]});
   // Held analysis never produces an incident.
