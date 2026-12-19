@@ -263,6 +263,15 @@ try {
         }
         if(name==="invoke" && args.functionKey==="jira.actions"){
           const {action,taskId,projectId,issueTypeId,mapping}=args.payload;
+          const draft={actionId:"act-local",draftVersion:1,payloadHash:"hash",payload:{kind:"comment",issueId:"45",body:"Review build"}};
+          if(action==="draft" && JSON.stringify(args.payload.payload)===JSON.stringify(draft.payload)) return {ok:true,data:draft};
+          if(action==="preview") return {ok:true,data:{draft,before:{comment:null},after:{comment:"Review build"},
+            stale:false,permitted:true,canConfirm:true,writesEnabled:true,approvalRequired:false}};
+          if(action==="confirm"){
+            window.confirmedChange=args.payload;
+            return {ok:false,code:"RESULT_UNKNOWN"};
+          }
+          if(action==="reconcile") return {ok:true,data:{status:"succeeded"}};
           if(action!=="convertPreview" || Object.keys(mapping).join()!=="summary") return {ok:false};
           return {ok:true,data:{taskId,projectId,issueTypeId,taskVersion:1,writesEnabled:false,
             diff:[{name:"Summary",publicValue:"Selected title"}],missingRequired:["assignee"],
@@ -552,6 +561,19 @@ try {
   await page.getByRole("heading", { name: "My Workspace" }).waitFor();
 
   await button("Approval Inbox").click();
+  await page.getByText("Prepare a Jira change",{exact:true}).click({timeout:2000});
+  await page.getByLabel("Jira issue ID",{exact:true}).fill("45");
+  await page.getByLabel("Comment text",{exact:true}).fill("Review build");
+  await button("Preview change").click();
+  await button("Review posting").click();
+  assert.equal(await page.evaluate(()=>window.confirmedChange),undefined);
+  await page.getByRole("dialog").getByRole("button",{name:"Confirm Jira change"}).click();
+  await button("Check posting result").click();
+  await page.getByText("Jira change verified.",{exact:true}).waitFor();
+  const sent=await page.evaluate(()=>window.confirmedChange);
+  assert.equal(sent.confirmed,true);
+  assert.equal(sent.payloadHash,"hash");
+  assert.equal(sent.draftVersion,1);
   await page.getByLabel("Show requests").selectOption("awaiting_me");
   await button("Review changes").click();
   await page.getByText(/Jira target has changed/).waitFor();

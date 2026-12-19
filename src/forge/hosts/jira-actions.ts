@@ -419,7 +419,16 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
           evidence.push({sourceId:"task:"+c.taskId,revision:String(task.data.version)});
         }
         const { before, after } = await changeOf(d.payload, caller, deps.fields);
-        const api = approvalHandlers(approvalPortsFor(deps.approvals, caller, { kind: "project", projectId: resolved.projectId }));
+        const ports = approvalPortsFor(deps.approvals, caller, { kind: "project", projectId: resolved.projectId });
+        // Never attach today's issue version to yesterday's reviewed text.
+        let stale = false;
+        const api = approvalHandlers({ ...ports, targets: {
+          async currentVersion(target) {
+            const version = await ports.targets.currentVersion(target);
+            stale = version !== null && d.sourceVersion !== null && version !== d.sourceVersion;
+            return stale ? null : version;
+          }
+        }});
         const created = await api.create({ installationId: caller.installationId, accountId: caller.accountId }, {
           action: policyActionKind(d.payload.kind, d.actionId),
           target: resolved.issueKey ? { projectId: resolved.projectId, issueKey: resolved.issueKey } : { projectId: resolved.projectId },
@@ -429,6 +438,7 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
               ...(c.conversation?{conversationId:c.conversation.roomId}:{})}
           } : {})
         });
+        if (stale) return fail("STALE_DRAFT");
         if (created.ok) return ok({ required: true, approval: displayView(created.value) });
         // The policy needs no one but the user: confirming the latest draft is enough.
         if (created.code === "APPROVAL_NOT_REQUIRED") return ok({ required: false, approval: null });

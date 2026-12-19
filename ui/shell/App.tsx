@@ -90,7 +90,7 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
           <WaitingOnDetail key={detail.project+":"+detail.id} requestId={detail.id} overviewProject={personal?detail.project:undefined}/>
         </> : personal && page==="Overview" && detail ?
           (detail.kind==="tasks"?<TaskDetail taskId={detail.id}/>:<ApprovalInbox initialRequestId={detail.id} project={detail.project}/>) :
-          page==="Safety Center" ? <SafetyCenter key={personal?"personal":projectKey}/> : page==="Approval Inbox" ? <ApprovalInbox/> : page==="My Tasks" ? <MyTasks/> :
+          page==="Safety Center" ? <SafetyCenter key={personal?"personal":projectKey}/> : page==="Approval Inbox" ? <ApprovalInbox personal={personal}/> : page==="My Tasks" ? <MyTasks/> :
           page==="Waiting On" ? <WaitingOn/> : page==="Agent Activity" ? <Activity/> :
           page==="Risks" || page==="Reports" ? <ReviewItems reports={page==="Reports"}/> :
           <StudioRoutes scope={personal ? "personal" : "shared"} density={density} page={page}

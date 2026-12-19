@@ -208,7 +208,9 @@ export function createSafetyGate(deps: {
       const target = await deps.resolver.resolve(input.installationId, input.target);
       if (!target) return { ok: false, code: "STOPPED" };
       const area: Area = { installationId: input.installationId, kind: "project", projectId: target.projectId };
-      if (stopCheck(state)(area)) return { ok: false, code: "STOPPED" };
+      if (stopCheck(state)(area) || stopCheck(state)({
+          kind:"personal", installationId:input.installationId, ownerAccountId:input.accountId
+        })) return { ok: false, code: "STOPPED" };
       if (deps.volume) {
         const at = Date.parse(input.at);
         if (!input.dispatchId || !Number.isFinite(at)) return { ok: false, code: "LIMIT_REACHED" };

@@ -553,3 +553,23 @@ test("a linked draft captures the current project message revision on the server
   expect(await env.act(input)).toMatchObject({ok:true,data:{approval:{links:{conversationId:"room"},
     evidence:[{sourceId:"message:msg",revision:"verified"}]}}});
 });
+
+test("a changed Jira source cannot be rebound to an old draft by requesting approval", async () => {
+  const env = setup({ layers: NEEDS_LEAD });
+  const d = await draft(env);
+  env.jira.touch(ISSUE);
+  expect(await env.act({action:"requestApproval",actionId:d.actionId,draftVersion:d.draftVersion,
+    payloadHash:d.payloadHash,reason:"Check draft",idempotencyKey:key()})).toMatchObject({ok:false,code:"STALE_DRAFT"});
+  expect(env.jira.writes).toHaveLength(0);
+});
+
+test("a personal pause prevents a confirmed project change", async () => {
+  const env=setup();
+  const d=await draft(env);
+  const target={kind:"area" as const,area:{kind:"personal" as const,installationId:INSTALL,ownerAccountId:USER}};
+  env.deps.controls.get=async()=>({installationId:INSTALL,revision:1,stopEpoch:1,scopes:{
+    [scopeKey(target)]:{target,state:"paused",version:1,changedAt:T0,stoppedAt:T0,changedBy:USER}
+  }});
+  expect(await confirm(env,d)).toMatchObject({ok:false,code:"STOPPED"});
+  expect(env.jira.writes).toHaveLength(0);
+});
