@@ -19,6 +19,8 @@ import type { JiraWorkItem, JiraWorkPort } from "../../domain/workspace/index.js
 import type { Caller } from "./common.js";
 import type { CurrentFieldReader } from "./jira-actions.js";
 
+import {activation} from "../activation";
+
 export const DISPATCH_PROPERTY = "docket.dispatch";
 const NUMERIC = /^[1-9]\d{0,17}$/;
 const DISPATCH_ID = /^dsp-[a-f0-9]{32}$/;
@@ -133,6 +135,14 @@ function client(accountId: string, installationId: string): JiraUserClient {
     },
     async write(payload, marker): Promise<WriteResult> {
       if (!DISPATCH_ID.test(marker.dispatchId)) return { status: "failed", code: "INVALID_MARKER" };
+      const grant=activation(installationId);
+      if(!grant?.writes) return {status:"failed",code:"DISABLED"};
+      if(grant){
+        const project=payload.kind==="create_issue" ?
+          await getJson(route`/rest/api/3/project/${payload.projectId}`) :
+          obj(obj((await getJson(route`/rest/api/3/issue/${payload.issueId}?fields=project`))?.fields)?.project);
+        if(project?.id!==grant.projectId || project.key!==grant.key) return {status:"failed",code:"NOT_AVAILABLE"};
+      }
       let meta: readonly CreateField[] = [];
       if (payload.kind === "create_issue" && Object.keys(payload.fields).some(id => id.startsWith("customfield_"))) {
         meta = await forgeCreateMeta.fields({ installationId, accountId, actor: "user" }, payload.projectId, payload.issueTypeId) ?? [];

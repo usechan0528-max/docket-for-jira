@@ -154,6 +154,7 @@ export function revisionGuardianPolicyStore(store: RevisionStore, defaults: Inst
 /* ------------------------------------------------------------------ deps */
 
 export interface GuardianHostDeps {
+  revalidate?():Promise<boolean>;
   store: RevisionStore;
   gates: ReleaseGates;
   permissions: PermissionPort;
@@ -252,7 +253,7 @@ export async function guardianSubmit(deps: GuardianHostDeps, incident: IncidentE
     controlVersion,
     async check(){
       try {
-        if (!hasTime()) return "access_unavailable";
+        if (!hasTime() || (deps.revalidate && !await deps.revalidate())) return "access_unavailable";
         const latest=await policiesFor(deps).effective(incident.area);
         if(deps.gates.guardian!==true || latest.version!==policy.version || latest.mode!==policy.mode)
           return "policy_mismatch";

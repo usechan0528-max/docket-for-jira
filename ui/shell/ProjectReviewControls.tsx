@@ -1,3 +1,4 @@
+import {Confirmation} from "../components/Workspace";
 import { LoadingSkeleton } from "../components/Skeleton";
 import React, {useEffect, useRef, useState} from "react";
 import {z} from "zod";
@@ -92,14 +93,28 @@ export function ProjectRules({version,call,refresh}:{version:number;call:Call;re
   </>;
 }
 
-const followUp=z.object({text:z.string().min(1),resultVersion:z.number().int()});
+const followUp=z.object({text:z.string().min(1),resultVersion:z.number().int(),
+  posting:z.object({actionId:z.string(),payloadHash:z.string()}).optional()});
 
 export function FollowUp({requestId,call}:{requestId:string;call:Call}) {
   const [value,setValue]=useState<z.infer<typeof followUp>>();
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
   const turn=useRef(0);
-  useEffect(()=>()=>{turn.current++;},[requestId]);
+  useEffect(()=>{setValue(undefined);setBusy(false);setNotice("");return ()=>{turn.current++;};},[requestId]);
+  async function post(){
+    if(!value?.posting || busy) return;
+    const ticket=++turn.current;
+    setBusy(true);
+    setNotice("Checking the request and posting…");
+    try{
+      z.object({status:z.literal("succeeded")}).parse(await call("project.call",{action:"followUp.post",
+        requestId,expectedVersion:value.resultVersion,...value.posting,confirmed:true}));
+      if(ticket===turn.current) setNotice("Follow-up posted to Jira.");
+    }catch{
+      if(ticket===turn.current) setNotice("Posting could not be confirmed. Check Jira and Pending changes before retrying.");
+    }finally{if(ticket===turn.current){setBusy(false);setValue(undefined);}}
+  }
   async function run() {
     if(busy) return;
     const ticket=++turn.current;
@@ -121,6 +136,10 @@ export function FollowUp({requestId,call}:{requestId:string;call:Call}) {
   }
   return <>
     {value && <blockquote>{value.text}</blockquote>}
+    {!busy && value?.posting && <Confirmation title="Post this follow-up to Jira?" trigger="Review posting"
+      confirm="Post comment" onConfirm={()=>void post()}>
+      <p>Everyone with access to this issue will see the following comment.</p><blockquote>{value.text}</blockquote>
+    </Confirmation>}
     <button disabled={busy} onClick={()=>void run()}>{value?"Copy draft":"Preview follow-up"}</button>
     {notice && <p role="status">{notice}</p>}
   </>;

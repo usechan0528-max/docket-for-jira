@@ -1,14 +1,18 @@
+import {activation} from "./activation";
 import {getAppContext} from "@forge/api";
 import {z} from "zod";
 
 const base="https://api.anthropic.com/v1";
 const unavailable=():never=>{throw Error("MODEL_UNAVAILABLE");};
 
-async function request(model:string,body?:string):Promise<unknown>{
+async function request(model:string,body?:string,guardianProject?:string):Promise<unknown>{
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),20000);
   try {
-    if(process.env.DOCKET_ANTHROPIC_ENABLED!=="true" ||
+    const enabled=guardianProject!==undefined
+      ? model==="claude-haiku-4-5-20251001" && !!activation(getAppContext().installationAri.installationId,guardianProject)?.guardian
+      : process.env.DOCKET_ANTHROPIC_ENABLED==="true";
+    if(!enabled ||
        getAppContext().environmentType!=="DEVELOPMENT" ||
        !/^claude-[a-z0-9-]{1,120}$/.test(model)) return unavailable();
     const key=process.env.ANTHROPIC_API_KEY;
@@ -48,13 +52,13 @@ const envelope=z.object({
 });
 
 // Keep usage independent of text validation so even rejected completions are settled.
-export async function chat(input:{model:string;messages:{role:string;content:string}[];max_completion_tokens:number}){
+export async function chat(input:{model:string;messages:{role:string;content:string}[];max_completion_tokens:number},guardianProject?:string){
   const [system,user]=input.messages;
   if(input.messages.length!==2 || system?.role!=="system" || user?.role!=="user") return unavailable();
   const opus=input.model==="claude-opus-5-5";
   const body=JSON.stringify({model:input.model,system:system.content,messages:[user],max_tokens:input.max_completion_tokens,
     ...(opus?{output_config:{effort:"low"}}:{})});
-  const result=envelope.safeParse(await request(input.model,body));
+  const result=envelope.safeParse(await request(input.model,body,guardianProject));
   if(!result.success || result.data.model!==input.model) return unavailable();
   const {usage,stop_reason,content}=result.data;
   // Adaptive thinking is always enabled on Opus 5.5. Never forward reasoning or signatures.

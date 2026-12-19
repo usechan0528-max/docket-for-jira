@@ -892,7 +892,7 @@ function ApprovalResults({selected,select,filter,setFilter,project}:{project:str
   },[data,refresh]);
   return <>
     <header><h2>Approval Inbox</h2><button type="button" onClick={()=>void refresh()}>Refresh approvals</button></header>
-    <p>Jira changes are disabled. Review decisions are recorded in Docket.</p>
+    <p>Review decisions are recorded in Docket. Posting to Jira requires separate confirmation.</p>
     {selected ? <button type="button" onClick={()=>select("")}>Back to requests</button> :
       <label>Show requests<select value={filter} onChange={e=>setFilter(e.target.value as ApprovalFilter)}>
         <option value="all">All accessible requests</option>

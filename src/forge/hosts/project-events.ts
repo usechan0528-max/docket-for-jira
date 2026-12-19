@@ -48,6 +48,7 @@ export interface ProjectEventDeps {
    * applies the release gate and code triage; it never blocks or fails this path.
    */
   guardian?: GuardianEventPort;
+  guardianFor?(projectId:string,grant:BackgroundGrant):GuardianEventPort|undefined;
 }
 
 export type ProjectEventOutcome =
@@ -164,7 +165,8 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
     return { outcome: { projectId, outcome: "parked" }, known };
   }
 
-  const results = deps.guardian
+  const guardian = deps.guardian ?? deps.guardianFor?.(projectId,grant);
+  const results = guardian
     ? new ProjectResultStore(deps.revisions, { installationId: deps.installationId, area: "project", projectId }) : null;
   // Guardian reporting is best effort: a failed read of the previous versions skips the report, not the analysis.
   const before = results
@@ -212,11 +214,11 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
     next.discovery.cursor !== tracking.value.runtime?.discovery.cursor && !settings.value.paused;
   deps.observe?.({ projectId, attempts, retryLimit, pending: runtime.pendingIssueIds().length,
     ...(advanced ? { listingAdvanced: true } : {}) });
-  if (deps.guardian && results && before && !until()) {
+  if (guardian && results && before && !until()) {
     try {
       for (const incident of changedIncidents(deps.installationId, projectId, before, await results.list())) {
         if (until()) break;
-        await deps.guardian.submit(incident, () => deadline - now());
+        await guardian.submit(incident, () => deadline - now());
       }
     } catch { /* Analysis is already committed; Guardian reporting is best effort and never retried here. */ }
   }

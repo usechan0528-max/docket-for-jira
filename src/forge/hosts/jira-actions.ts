@@ -44,6 +44,7 @@ export interface CurrentFieldReader {
 }
 
 export interface JiraActionsHostDeps {
+  followUp?: {requestId:string;resultVersion:number;projectId:string;current():Promise<boolean>};
   commentPilot?:Omit<import("../../domain/actions/types.js").CommentPilot,"currentProject">;
   gates: Readonly<ReleaseGates>;
   revisions: RevisionStore;
@@ -180,6 +181,7 @@ async function canRecover(deps:JiraActionsHostDeps,caller:Caller,d:StoredDraft){
 
 /** A reviewed Jira change waiting for its owner's confirmation. Owner-only, personal scope. */
 export interface StoredDraft {
+  followUpKey?: string;
   rev: number;
   actionId: string;
   installationId: string;
@@ -397,6 +399,9 @@ const schema = z.discriminatedUnion("action", [
 ]);
 export type JiraActionCommand = z.infer<typeof schema>;
 
+const originKey = (deps:JiraActionsHostDeps) => deps.followUp ?
+  contentHash([deps.followUp.projectId,deps.followUp.requestId,deps.followUp.resultVersion]) : undefined;
+
 const actionIdFor = (caller: Caller, key: string) =>
   "act-" + createHash("sha256").update(JSON.stringify([caller.installationId, caller.accountId, key])).digest("hex").slice(0, 32);
 
@@ -437,6 +442,7 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
         if (!d) return fail("NOT_AVAILABLE");
         if (c.draftVersion !== d.draftVersion || c.payloadHash !== d.payloadHash) return fail("STALE_DRAFT");
         if (c.confirmed !== true) return fail("CONFIRMATION_REQUIRED");
+        if (d.followUpKey !== originKey(deps) || (deps.followUp && !await deps.followUp.current())) return fail("STALE_DRAFT");
         // Lock the draft version before dispatch so an edit cannot start a second write for the same change.
         const lockedAt = new Date(deps.approvals.ports.clock.now()).toISOString();
         if ((d.inFlight !== d.draftVersion || !lockHeld(deps,d)) &&
@@ -460,6 +466,7 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
           confirmation: { confirmed: true, payloadHash: c.payloadHash, draftVersion: c.draftVersion, idempotencyKey: c.idempotencyKey }
         }, { ...ports, async draftCurrent() {
           const latest = await readDraft(deps.revisions, caller, d.actionId);
+          if (deps.followUp && !await deps.followUp.current()) return false;
           return latest?.draftVersion === d.draftVersion && latest.inFlight === d.draftVersion &&
             latest.payloadHash === d.payloadHash && lockHeld(deps,latest) &&
             latest.lockedAt === (d.inFlight === d.draftVersion && lockHeld(deps,d) ? d.lockedAt : lockedAt);
@@ -560,7 +567,7 @@ async function saveDraft(deps: JiraActionsHostDeps, caller: Caller,
   const existing = c.actionId ? await readDraft(deps.revisions, caller, c.actionId) : null;
   const actionId = c.actionId ?? actionIdFor(caller, c.idempotencyKey);
   if (c.actionId) {
-    if (!existing) return fail("NOT_AVAILABLE");
+    if (!existing || existing.followUpKey !== originKey(deps)) return fail("NOT_AVAILABLE");
     if (c.expectedVersion !== existing.draftVersion) return fail("VERSION_CONFLICT");
     // An action belongs to one target and kind; another change is another action.
     if (existing.payload.kind !== payload.kind || !sameTarget(targetOf(existing.payload), target)) return fail("INVALID_INPUT");
@@ -575,7 +582,7 @@ async function saveDraft(deps: JiraActionsHostDeps, caller: Caller,
   } else {
     if (c.expectedVersion !== undefined) return fail("INVALID_INPUT");
     const replay = await readDraft(deps.revisions, caller, actionId);
-    if (replay) return replay.createHash === payloadHash ? ok(await draftView(deps, caller, replay)) : fail("IDEMPOTENCY_CONFLICT");
+    if (replay) return replay.followUpKey === originKey(deps) && replay.createHash === payloadHash ? ok(await draftView(deps, caller, replay)) : fail("IDEMPOTENCY_CONFLICT");
   }
 
   // The draft is written against the latest Jira source the user can see right now.
@@ -605,6 +612,7 @@ async function saveDraft(deps: JiraActionsHostDeps, caller: Caller,
     return ok(await draftView(deps, caller, { ...next, rev: existing.rev + 1 }));
   }
   const created: StoredDraft = {
+    ...(deps.followUp ? {followUpKey:originKey(deps)!} : {}),
     rev: 0, actionId, installationId: caller.installationId, ownerAccountId: caller.accountId, draftVersion: 1, payload,
     payloadHash, sourceVersion, createHash: payloadHash, inFlight: null, createdAt: now, updatedAt: now
   };

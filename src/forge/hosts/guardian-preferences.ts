@@ -6,7 +6,9 @@ import {GUARDIAN_MODES,type Area,type InstallationGuardianPolicy} from "../../do
 import {forgePermissions} from "../permissions";
 import type {RevisionStore} from "../storage";
 import {revisionGuardianPolicyStore} from "./guardian";
-import {FIRST_INTEGRATION_GATES,fail,ok,ids,type Caller} from "./common";
+import {activation} from "../activation";
+import {observation} from "../guardian-runtime";
+import {fail,ok,ids,type Caller} from "./common";
 
 const positive=z.number().int().positive().safe();
 const fields={expectedVersion:ids.version,idempotencyKey:ids.key,mode:z.enum(GUARDIAN_MODES)};
@@ -42,7 +44,8 @@ export async function guardianPreferences(store:RevisionStore,caller:Caller,inpu
   if(!await allowed()) return fail();
   const area:Area=personal?{kind:"personal",installationId,ownerAccountId:accountId}:
     {kind:"project",installationId,projectId:projectId!};
-  const policies=revisionGuardianPolicyStore(store,empty);
+  const enabled=activation(installationId,projectId)?.guardian===true;
+  const policies=revisionGuardianPolicyStore(store,enabled?observation:empty);
   const request=parsed.data;
   const admin=personal && await siteAdmin();
   if(request.action!=="status"){
@@ -69,8 +72,8 @@ export async function guardianPreferences(store:RevisionStore,caller:Caller,inpu
   const policy=resolvePolicy(site,local,area);
   if(!await allowed()) return fail();
   const canManageSite=admin && await siteAdmin();
-  return ok({configured:policy.mode,effective:FIRST_INTEGRATION_GATES.guardian?policy.mode:"off",
-    gated:!FIRST_INTEGRATION_GATES.guardian,ceiling:site.settings.mode,installationVersion:site.version,
+  return ok({configured:policy.mode,effective:(enabled && !personal)?policy.mode:"off",
+    gated:!(enabled && !personal),ceiling:site.settings.mode,installationVersion:site.version,
     version:local?.version??0,adjustable:site.adjustable[area.kind].includes("mode"),canManageSite,
     ...(canManageSite?{installation:{limits:site.settings.limits,personal:site.adjustable.personal.includes("mode"),
       project:site.adjustable.project.includes("mode")}}:{})});

@@ -47,3 +47,10 @@ test("Jira-only bundles exclude the Confluence API call and fail closed on store
     }
   }
 });
+
+test("only the confirmed write package declares an interactive Jira scope and dispatch index",()=>{
+  const manifest=parse(readFileSync(stage(false,false,true)+"/manifest.yml","utf8"));
+  assert.deepEqual(manifest.permissions.scopes["write:jira-work"],{});
+  assert.equal(manifest.modules["jira:entityProperty"][0].propertyKey,"docket.dispatch");
+  assert.equal(manifest.modules["jira:entityProperty"][0].values[0].path,"dispatchId");
+});

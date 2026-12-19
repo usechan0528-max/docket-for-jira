@@ -1,3 +1,5 @@
+import {activation} from "./activation";
+import {contentHash} from "../domain/actions";
 import {guardianPreferences} from "./hosts/guardian-preferences";
 import {scopeControls} from "./hosts/scope-controls";
 import {authorizedProject} from "./sol-project";
@@ -15,7 +17,7 @@ import {callerFrom,fail,guarded,ok,type Caller} from "./hosts/common";
 import {projectHost,projectWorkSource,ProjectRecords,runtimeSettings,type ProjectHostDeps} from "./hosts/project";
 import {workspaceFor,workspaceHost,type WorkspaceHostDeps} from "./hosts/workspace";
 import {liveApprovals} from "./action-policy";
-import {jiraActionsHost} from "./hosts/jira-actions";
+import {jiraActionsHost,type JiraActionsHostDeps} from "./hosts/jira-actions";
 import {FIRST_INTEGRATION_GATES} from "./hosts/common";
 import {revisionControlStore} from "./hosts/safety";
 import {approvalsHost,type ApprovalReportSink} from "./hosts/approvals";
@@ -189,17 +191,19 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
     }
     if(routeName==="workspace.call" && global)
       return workspaceHost(workspaceDeps(store,caller),caller,input);
+    const enabled=activation(installationId,projectId);
+    const jiraDeps=():JiraActionsHostDeps=>({
+      gates:{...FIRST_INTEGRATION_GATES,jiraWrites:!!enabled?.writes},revisions:store,jira:forgeJiraGateway(caller),
+      resolver:forgeTargetResolver(caller),fields:forgeCurrentFields,createMeta:forgeCreateMeta,
+      controls:revisionControlStore(store),approvals:liveApprovals(store,caller,reportSink),
+      tasks:owner=>workspaceFor(workspaceDeps(store,owner),owner)
+    });
     if(routeName==="jira.actions" && global) {
       const review=["pending","draft","get","preview","reconcile","convertPreview","convertReconcile"];
       const gated=["confirm","convertConfirm","convertRequestApproval","requestApproval"];
-      if(!review.includes(action) && !(FIRST_INTEGRATION_GATES.jiraWrites && gated.includes(action)))
+      if(!review.includes(action) && !(enabled?.writes && gated.includes(action)))
         return fail("DISABLED");
-      return jiraActionsHost({
-        gates:FIRST_INTEGRATION_GATES,revisions:store,jira:forgeJiraGateway(caller),
-        resolver:forgeTargetResolver(caller),fields:forgeCurrentFields,createMeta:forgeCreateMeta,
-        controls:revisionControlStore(store),approvals:liveApprovals(store,caller,reportSink),
-        tasks:owner=>workspaceFor(workspaceDeps(store,owner),owner)
-      },caller,input);
+      return jiraActionsHost(jiraDeps(),caller,input);
     }
     if(routeName==="approval.call" && (global || moduleKey==="docket-project")) {
       if(action==="requestTeamMemory" && !global && projectId)
@@ -245,6 +249,35 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
           (await new ProjectRecords(store,installationId,projectId).settings(now)).value).policy})},caller,input);
     }
     if(routeName!=="project.call") return fail();
+    if(enabled?.writes && moduleKey==="docket-project" && (action==="followUp.preview" || action==="followUp.post")){
+      const base={requestId:z.string().trim().min(1).max(256)};
+      const cmd=z.discriminatedUnion("action",[
+        z.strictObject({...base,action:z.literal("followUp.preview")}),
+        z.strictObject({...base,action:z.literal("followUp.post"),expectedVersion:z.number().int().nonnegative(),
+          confirmed:z.literal(true),actionId:z.string().min(1).max(128),payloadHash:z.string().min(1).max(128)})
+      ]).parse(input);
+      const issueId=cmd.requestId.split("/")[0]!;
+      const refresh=(version?:number)=>projectHost({...rulesOnly,revisions:store,permissions:forgePermissions(accountId),
+        jira:()=>projectEvidence({installationId,projectId})},caller,version===undefined?
+        {action:"followUp.preview",requestId:cmd.requestId}:{action:"followUp.copy",requestId:cmd.requestId,expectedVersion:version});
+      const fresh=await refresh(cmd.action==="followUp.post"?cmd.expectedVersion:undefined);
+      if(!fresh.ok) return fresh;
+      const {text,resultVersion}=z.object({text:z.string(),resultVersion:z.number()}).parse(fresh.data);
+      if(!(await forgePermissions(accountId).project(accountId,projectId))?.admin)
+        return cmd.action==="followUp.preview"?fresh:fail("NOT_AVAILABLE");
+      const payload={kind:"comment",issueId,body:text};
+      const idempotencyKey="follow-"+contentHash([projectId,cmd.requestId,resultVersion]);
+      const deps={...jiraDeps(),followUp:{requestId:cmd.requestId,resultVersion,projectId,async current(){
+        const updated=await refresh(resultVersion);
+        return updated.ok && (updated.data as {text:string}).text===text && !!activation(installationId,projectId)?.writes;
+      }}};
+      const prepared=await jiraActionsHost(deps,caller,{action:"draft",idempotencyKey,payload});
+      if(!prepared.ok) return cmd.action==="followUp.preview"?fresh:prepared;
+      const {actionId,payloadHash,draftVersion}=z.object({actionId:z.string(),payloadHash:z.string(),draftVersion:z.literal(1)}).parse(prepared.data);
+      if(cmd.action==="followUp.preview") return ok({text,resultVersion,posting:{actionId,payloadHash}});
+      if(cmd.actionId!==actionId || cmd.payloadHash!==payloadHash || contentHash(payload)!==payloadHash) return fail("STALE_DRAFT");
+      return jiraActionsHost(deps,caller,{action:"confirm",actionId,payloadHash,draftVersion,confirmed:true,idempotencyKey:"post-"+actionId});
+    }
     if(["sol.sync","sol.role","sol.usage"].includes(action)){
       if(!["docket-settings","docket-project"].includes(moduleKey) || !integrationEnabled(installationId) ||
          !(await forgePermissions(accountId).project(accountId,projectId))?.admin) return fail();

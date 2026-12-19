@@ -638,3 +638,21 @@ test("a lost target is omitted while an outage makes the approval count indeterm
   env.deps.approvals.ports.targets.currentVersion=async()=>{throw Error("RESULT_UNKNOWN");};
   expect(await list()).toMatchObject({ok:false,code:"RESULT_UNKNOWN"});
 });
+
+test("a follow-up cannot be confirmed outside its origin or after source access is lost",async()=>{
+  const env=setup();
+  let current=true;
+  const checked={...env.deps,followUp:{requestId:"31/r1",resultVersion:2,projectId:PROJECT,
+    current:async()=>current}};
+  const created=await jiraActionsHost(checked,who(),{action:"draft",idempotencyKey:key(),payload:comment()});
+  const d=(created as {data:Awaited<ReturnType<typeof draft>>}).data;
+  expect(await confirm(env,d)).toMatchObject({ok:false});
+  current=false;
+  const cmd={action:"confirm",actionId:d.actionId,draftVersion:d.draftVersion,payloadHash:d.payloadHash,
+    idempotencyKey:key(),confirmed:true};
+  expect(await jiraActionsHost(checked,who(),cmd)).toMatchObject({ok:false});
+  expect(env.jira.writes).toHaveLength(0);
+  current=true;
+  expect(await jiraActionsHost(checked,who(),cmd)).toMatchObject({ok:true});
+  expect(env.jira.writes).toHaveLength(1);
+});

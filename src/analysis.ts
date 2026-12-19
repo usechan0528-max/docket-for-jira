@@ -1,6 +1,7 @@
 import {reconcileConfiguredBilling} from "./forge/billing-evidence";
 import {getAppContext} from "@forge/api";
 import {revisions} from "./forge/database";
+import {projectGuardian} from "./forge/guardian-runtime";
 import {automaticGrant,rulesOnly} from "./forge/interactive";
 import type {AsyncEvent} from "@forge/events";
 import {queuedProjectEvent,projectEventHandler,type ProjectEventDeps} from "./forge/hosts/project-events";
@@ -12,6 +13,7 @@ function processEvent(event:unknown,observe?:ProjectEventDeps["observe"]) {
   const installationId=getAppContext().installationAri.installationId;
   return projectEventHandler({...rulesOnly,installationId,revisions,
     backgroundGrant:projectId=>automaticGrant(revisions,installationId,projectId),
+    guardianFor:(projectId,grant)=>projectGuardian(revisions,installationId,projectId,grant),
     ...(observe?{observe}:{})
   },event);
 }
