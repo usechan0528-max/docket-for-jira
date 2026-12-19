@@ -5,8 +5,6 @@ import {
   TEAM_TEMPLATES
 } from "../../src/domain/library/catalog";
 import type {
-  LeaderMode,
-  LeaderPermissionPreset,
   StoredDefinition
 } from "../../src/domain/library/types";
 import type { TeamDeployment } from "../../src/domain/deployments/types";
@@ -18,6 +16,7 @@ import {
   StatusNote,
   type Density
 } from "../components/Workspace";
+import { LeadershipControls } from "./LeadershipControls";
 import { StudioView } from "./StudioView";
 import type { TrackCBridgeClient } from "./trackCClient";
 
@@ -58,8 +57,6 @@ export function ConnectedStudio({
   const [selectedId, setSelectedId] = useState<string>(initialDefinitions?.[0]?.definitionId ?? "");
   const [preview, setPreview] = useState<PlaygroundPreviewResult | null>(null);
   const [projectIdsInput, setProjectIdsInput] = useState<string>("");
-  const [leaderMode, setLeaderMode] = useState<LeaderMode>("ai_leader");
-  const [leaderPreset, setLeaderPreset] = useState<LeaderPermissionPreset>("Manager");
   const [status, setStatus] = useState<"loading" | "ready" | "busy" | "error">(
     initialDefinitions ? "ready" : "loading"
   );
@@ -227,44 +224,23 @@ export function ConnectedStudio({
                   Projects: {dep.connectedProjectIds.length ? dep.connectedProjectIds.join(", ") : "None (personal)"}
                 </p>
                 <div className="studio-actions">
-                  <select
-                    aria-label={`Leader mode for ${dep.name}`}
-                    value={leaderMode}
-                    onChange={(e) => setLeaderMode(e.currentTarget.value as LeaderMode)}
-                  >
-                    <option value="user_leader">User leader</option>
-                    <option value="ai_leader">AI leader</option>
-                    <option value="leaderless">Leaderless</option>
-                  </select>
-                  <select
-                    aria-label={`Leader preset for ${dep.name}`}
-                    value={leaderPreset}
-                    onChange={(e) => setLeaderPreset(e.currentTarget.value as LeaderPermissionPreset)}
-                  >
-                    <option value="Coordinator">Coordinator</option>
-                    <option value="Advisor">Advisor</option>
-                    <option value="Manager">Manager</option>
-                    <option value="Director">Director</option>
-                    <option value="Custom">Custom</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const updated = await client.updateLeadership(
-                        scope,
-                        dep.deploymentId,
-                        dep.deploymentVersion,
-                        { leaderMode, leaderPreset }
-                      );
-                      setDeployments((prev) =>
-                        prev.map((d) => (d.deploymentId === updated.deploymentId ? updated : d))
-                      );
-                      setNotice(`Updated leadership for "${updated.name}" without inheriting pending approvals.`);
+                  <LeadershipControls
+                    key={`${dep.deploymentId}:${dep.deploymentVersion}`}
+                    dep={dep}
+                    onSave={async (patch) => {
+                      try {
+                        const updated = await client.updateLeadership(scope, dep.deploymentId, dep.deploymentVersion, patch);
+                        setDeployments((prev) =>
+                          prev.map((d) => (d.deploymentId === updated.deploymentId ? updated : d))
+                        );
+                        setNotice(`Updated leadership for "${updated.name}" without inheriting pending approvals.`);
+                      } catch {
+                        setNotice(`Leadership for "${dep.name}" was not changed. Refresh and check your access.`);
+                      }
                     }}
-                  >
-                    Save leadership
-                  </button>
-                  {dep.members
+                  />
+                  {/* Agent consent is a personal-workspace action. The shared host denies it. */}
+                  {(scope === "personal" ? dep.members : [])
                     .filter((m) => m.requiresConsent)
                     .map((m) => (
                       <button

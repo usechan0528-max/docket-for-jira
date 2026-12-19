@@ -1236,7 +1236,9 @@ export class StudioKnowledgeMemoryStore {
         const entry = state.longTerm[memoryId];
         if (!entry || libraryScopeKey(entry.scope) !== libraryScopeKey(scope) ||
             entry.status !== "Active" || entry.version !== expectedVersion ||
-            (entry.expiresAtMs !== null && now >= entry.expiresAtMs) || !text.trim()) {
+            (entry.expiresAtMs !== null && now >= entry.expiresAtMs) || !text.trim() ||
+            // An edit must not smuggle identifiers into memory reused across projects.
+            (entry.memoryScope === "agent_common" && containsProjectOrPersonalIdentifier(text))) {
           throw new MemoryDomainError("NOT_AVAILABLE", "Memory edit unavailable.");
         }
         const version = entry.version + 1;
@@ -1261,7 +1263,8 @@ export class StudioKnowledgeMemoryStore {
       emptyMemoryState(),
       (state) => {
         const entry = state.longTerm[memoryId];
-        if (!entry || libraryScopeKey(entry.scope) !== target) {
+        // Deleted or expired entries stay as they are and cannot be revived as Disabled.
+        if (!entry || libraryScopeKey(entry.scope) !== target || entry.status !== "Active") {
           throw new MemoryDomainError("NOT_AVAILABLE", "Memory not found.");
         }
         const disabled: LongTermMemoryEntry = {

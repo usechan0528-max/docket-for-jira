@@ -71,7 +71,9 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
     case "studio.leadership": {
       const a=z.strictObject({...target,patch:z.strictObject({
         leaderMode:z.enum(["user_leader","ai_leader","leaderless"]),
-        leaderPreset:z.enum(["Coordinator","Advisor","Manager","Director","Custom"])
+        leaderPreset:z.enum(["Coordinator","Advisor","Manager","Director","Custom"]),
+        // Only meaningful for an AI leader. The store checks it is a current AI member.
+        leaderAgentId:id.optional()
       })}).parse(fields);
       return (await deployments.updateLeadership(actor,scope,a.deploymentId,a.expectedVersion,a.patch)).deployment;
     }
@@ -149,7 +151,8 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
       return connectSource(host,scope,fields,readReference);
     case "knowledge.disconnect": {
       const a=z.strictObject({sourceId:id,revoke:z.boolean()}).parse(fields);
-      if(!a.sourceId.startsWith("doc-")) deny();
+      // Exact match only. A prefix must never revoke a whole family of references.
+      if(!a.sourceId.startsWith("doc-") || !(await km.listSources(scope)).some(s=>s.sourceId===a.sourceId)) deny();
       if(a.revoke) await km.revokeSourceAccess(scope,a.sourceId);
       else await km.disconnectSource(scope,a.sourceId);
       return null;
@@ -190,6 +193,8 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
       return {active:record.active,version:record.consentVersion};
     }
     case "coach.mode":
+      // Coach settings are only stored while Work Insights consent is active.
+      if(!(await work.getConsent(scope)).active) deny();
       await work.configureCoach(scope,z.strictObject({mode:z.enum(COACHING_MODES)}).parse(fields));
       return (await host.getInsightsAndCoach(actor,scope)).coachingPlan;
     case "coach.feedback": {

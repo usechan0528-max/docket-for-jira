@@ -3,6 +3,7 @@ import type { KnowledgeConflict, RetrievedChunk, StoredKnowledgeSource } from ".
 import type { LongTermMemoryEntry, MemoryProposal } from "../../src/domain/memory/types";
 import { AccessError, ItemList, StatusNote, type Density } from "../components/Workspace";
 import { KnowledgeMemoryView } from "./KnowledgeMemoryView";
+import { citationBatches, citationKey } from "./citations";
 import { INTAKE_ACCEPT, readKnowledgeFile, type IntakeSourceType } from "./fileIntake";
 import type { TrackCBridgeClient } from "../studio/trackCClient";
 
@@ -189,14 +190,18 @@ export function ConnectedKnowledgeMemory({
             setConflicts([]);
             setStale([]);
             try {
-              const {items}=await client.verifyCitations!("personal",searchResults.map(chunk=>({
-                sourceId:chunk.sourceId,citedRevision:chunk.revision
-              })));
-              if(token!==retrieval.current) return;
-              const checked=searchResults.map((chunk,i)=>{
-                const item=items[i];
-                return item?.sourceId===chunk.sourceId && item.citedRevision===chunk.revision ? item.status : "denied";
-              });
+              // One entry per source revision, in bounded batches. Anything unanswered is treated as denied.
+              const statuses=new Map<string,string>();
+              for(const batch of citationBatches(searchResults)){
+                const {items}=await client.verifyCitations!("personal",batch);
+                if(token!==retrieval.current) return;
+                batch.forEach((asked,i)=>{
+                  const item=items[i];
+                  if(item?.sourceId===asked.sourceId && item.citedRevision===asked.citedRevision)
+                    statuses.set(citationKey(asked.sourceId,asked.citedRevision),item.status);
+                });
+              }
+              const checked=searchResults.map(chunk=>statuses.get(citationKey(chunk.sourceId,chunk.revision)) ?? "denied");
               setSearchResults(searchResults.filter((_,i)=>checked[i]==="valid" || checked[i]==="stale"));
               setStale(searchResults.filter((_,i)=>checked[i]==="stale").map(chunk=>chunk.chunkId));
               setNotice("Citations checked. Inaccessible results have been removed.");

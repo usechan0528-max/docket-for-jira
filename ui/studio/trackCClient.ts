@@ -38,7 +38,7 @@ export interface TrackCBridgeClient {
     scope: "personal" | "shared",
     deploymentId: string,
     expectedVersion: number,
-    patch: { leaderMode: LeaderMode; leaderPreset: LeaderPermissionPreset; autonomyLevel?: AutonomyLevel }
+    patch: { leaderMode: LeaderMode; leaderPreset: LeaderPermissionPreset; leaderAgentId?: string; autonomyLevel?: AutonomyLevel }
   ): Promise<TeamDeployment>;
   setAgentConsent(
     scope: "personal" | "shared",
