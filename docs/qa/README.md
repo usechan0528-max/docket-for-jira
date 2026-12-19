@@ -2,11 +2,11 @@
 
 [PRD v0.3](../PRD.md) · [인수 시나리오](../ACCEPTANCE.md) · [첫 통합](../MVP_PRD.md) · [기존 자동화 대응표](../handoff/round-3-coverage.md) · [Excel 실행 원본](Docket-QA.xlsx)
 
-[4차 통합 보고서](results/integration/README.md) · [통합 결과 Excel](results/integration/Docket-QA-R4-Integrated.xlsx) · [통합 원자료](results/integration/results.json) · [이전 재시험](results/retest/README.md) · [초회 결과](results/README.md)
+[P0 재검증 보고서](results/p0/README.md) · [최신 실행 Excel](results/p0/Docket-QA-R4-P0.xlsx) · [180건 판정](results/p0/results.json) · [직전 통합](results/integration/README.md) · [이전 재시험](results/retest/README.md) · [초회](results/README.md)
 
-2026-12-19 · `codex/round-4-integration` · `a511ff2` · Forge development `3.9.0` · 로컬 133건과 두 사이트 공통 4건 통과. P0 차단 39건으로 출시 판단 보류.
+2026-12-19 · 로컬 `3374d9f` · 독립 합성 응답 평가 · 실사이트 시험 당시 development `3.9.0`
 
-180건 중 137건 통과, 실패 0건, 차단 43건. 수행률 76.1%, 수행 기준 통과율 100%. 실모델 23건과 실사이트 20건은 차단 상태다.
+180건 중 162건 통과, 실패 0건, 차단 18건. 로컬 133건·응답 품질 23건·실사이트 6건 통과. 수행률 90%, 수행 기준 통과율 100%. P0 차단 17건으로 출시 판단 보류. 최신 통합 코드의 실사이트 재배포는 공유 개발 환경 사용 중이라 보류했다.
 
 [Track A 명세](Track-A.md) · [Track B 명세](Track-B.md) · [Track C 명세](Track-C.md)
 
