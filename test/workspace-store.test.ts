@@ -69,3 +69,15 @@ test("invalidates all matching inputs once, retaining unrelated concurrent write
   expect(list.filter(r=>!r.invalidated)).toEqual([updated]);
   expect(list.filter(r=>r.invalidated).every(r=>r.value === null)).toBe(true);
 });
+
+test("versioned cleanup preserves replacements when only the second input changes",async()=>{
+  const {store}=setup();
+  const older={...record,inputs:[...record.inputs,{taskId:"two",accessVersion:1}]};
+  const newer={...record,inputs:[...record.inputs,{taskId:"two",accessVersion:3}]};
+  await store.put(scope,newer);
+  await store.put(scope,{...older,id:"old"});
+  expect(await store.invalidateTask(scope,"two",{beforeVersion:3})).toBe(1);
+  expect(await store.invalidateTask(scope,"one",{recordId:record.id,inputs:older.inputs})).toBe(0);
+  await store.put(scope,older);
+  expect((await store.list(scope)).filter(v=>!v.invalidated)).toEqual([newer]);
+});

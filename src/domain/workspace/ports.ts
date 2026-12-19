@@ -58,10 +58,26 @@ export interface RunControl {
   stopTask(scope: PersonalScope, taskId: string, reason: "access_revoked" | "task_deleted"): Promise<void>;
 }
 
+export type Invalidation = {beforeVersion:number} | {recordId:string;inputs:DerivedRecord["inputs"]};
+
+export function affected(record:DerivedRecord,taskId:string,limit?:Invalidation){
+  return !record.invalidated && record.inputs.some(input=>input.taskId===taskId &&
+    (!limit || ("beforeVersion" in limit ? input.accessVersion<limit.beforeVersion :
+      record.id===limit.recordId && record.inputs.length===limit.inputs.length &&
+      record.inputs.every((entry,i)=>entry.taskId===limit.inputs[i]?.taskId &&
+        entry.accessVersion===limit.inputs[i]?.accessVersion))));
+}
+
+export function superseded(records:DerivedRecord[],incoming:DerivedRecord){
+  const prior=records.find(r=>r.id===incoming.id);
+  return prior?.inputs.some(old=>incoming.inputs.some(next=>
+    next.taskId===old.taskId && next.accessVersion<old.accessVersion))??false;
+}
+
 /** Store of AI-derived results with a reverse index from task to result. */
 export interface DerivedLedger {
   put(scope: PersonalScope, record: DerivedRecord): Promise<void>;
   /** Marks every result that used the task as invalidated; returns how many changed. */
-  invalidateTask(scope: PersonalScope, taskId: string): Promise<number>;
+  invalidateTask(scope: PersonalScope, taskId: string, limit?:Invalidation): Promise<number>;
   list(scope: PersonalScope): Promise<DerivedRecord[]>;
 }

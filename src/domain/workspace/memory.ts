@@ -1,3 +1,4 @@
+import {affected,superseded,type Invalidation} from "./ports.js";
 import type { Change, Clock, DerivedLedger, PersonalScope, RecordStore, Revision } from "./ports.js";
 import type { DerivedRecord, Instant } from "./types.js";
 
@@ -75,15 +76,17 @@ export class InMemoryDerivedLedger implements DerivedLedger {
 
   async put(scope: PersonalScope, record: DerivedRecord): Promise<void> {
     const list = this.bucket(scope);
+    if(superseded(list,record)) return;
     const index = list.findIndex(r => r.id === record.id);
     if (index >= 0) list.splice(index, 1);
     list.push(clone(record));
   }
 
-  async invalidateTask(scope: PersonalScope, taskId: string): Promise<number> {
+  async invalidateTask(scope: PersonalScope, taskId: string, limit?:Invalidation): Promise<number> {
     let changed = 0;
     for (const record of this.bucket(scope)) {
-      if (!record.invalidated && record.inputs.some(input => input.taskId === taskId)) {
+      if (affected(record,taskId,limit)) {
+        record.value = null;
         record.invalidated = true;
         changed += 1;
       }

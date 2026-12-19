@@ -314,3 +314,42 @@ test('linkConvertedIssue records the issue key and conversion ID once and only f
   assert.equal(ok(await ws.getTask(minaCtx, { requestId: 'g2', taskId: task.id })).version, linked.version);
   assert.equal(await ws.system.linkConvertedIssue(MINA_SCOPE, task.id, '10201'), false);
 });
+
+test('revoking access during persistence discards a late derived value',async()=>{
+  const {ws,ledger}=setup();
+  ok(await ws.setDefaultTeam(minaCtx,mutation({teamId:'team-mina-main'})));
+  const task=await create(ws,{title:'Private plan'});
+  const put=ledger.put.bind(ledger);
+  ledger.put=async(scope,record)=>{
+    ok(await ws.setTaskAccess(minaCtx,mutation({taskId:task.id,mode:'none'},task.version)));
+    await put(scope,record);
+  };
+  const consumer={teamId:'team-mina-main',agentId:'agent-pm'};
+  const result=await ws.ai.recordDerived(MINA_SCOPE,{id:'late',kind:'report',consumer,
+    inputs:[{taskId:task.id,accessVersion:task.accessVersion}],value:'Sensitive draft'});
+  assert.equal(result,false);
+  assert.deepEqual(await ws.ai.readDerived(MINA_SCOPE,consumer),[]);
+  assert.doesNotMatch(JSON.stringify(await ledger.list(MINA_SCOPE)),/Sensitive draft/);
+});
+
+test('failed derived cleanup still stops running work on permission loss',async()=>{
+  const {ws,ledger,runs}=setup();
+  ok(await ws.setDefaultTeam(minaCtx,mutation({teamId:'team-mina-main'})));
+  const task=await create(ws,{title:'Review'});
+  ledger.invalidateTask=async()=>{throw Error('Unavailable');};
+  await assert.rejects(ws.setTaskAccess(minaCtx,mutation({taskId:task.id,mode:'none'},task.version)));
+  assert.equal(runs.stopped.length,1);
+  assert.equal((await ws.ai.decide(MINA_SCOPE,PM,task.id)).allowed,false);
+});
+
+test('an older permission replay does not invalidate a newly authorized report',async()=>{
+  const {ws}=setup();
+  const task=await create(ws,{title:'Review'});
+  const grant=mutation({taskId:task.id,mode:'teams',teamIds:['team-mina-main']},task.version);
+  const shared=ok(await ws.setTaskAccess(minaCtx,grant));
+  const consumer={teamId:'team-mina-main',agentId:'agent-pm'};
+  assert.equal(await ws.ai.recordDerived(MINA_SCOPE,{id:'new',kind:'report',consumer,
+    inputs:[{taskId:task.id,accessVersion:shared.accessVersion}],value:'Current'}),true);
+  ok(await ws.setTaskAccess(minaCtx,grant));
+  assert.equal((await ws.ai.readDerived(MINA_SCOPE,consumer)).length,1);
+});

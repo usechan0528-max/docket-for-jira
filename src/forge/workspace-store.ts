@@ -1,3 +1,4 @@
+import {affected,superseded,type Invalidation} from "../domain/workspace/ports.js";
 import type { Change, DerivedLedger, PersonalScope, RecordStore, Revision } from "../domain/workspace/ports.js";
 import type { DerivedRecord } from "../domain/workspace/types.js";
 import type { RevisionStore } from "./storage.js";
@@ -81,17 +82,18 @@ export class WorkspaceStore implements RecordStore, DerivedLedger {
     this.check(scope, record);
     const copy = structuredClone(record);
     if (copy.invalidated) copy.value = null;
-    await this.update<DerivedRecord[],void>(ledger, [], records => ({
-      state: [...records.filter(item => item.id !== copy.id), copy], result: undefined
-    }));
+    await this.update<DerivedRecord[],void>(ledger, [], records => {
+      if(superseded(records,copy)) throw new Unchanged(undefined);
+      return {state: [...records.filter(item => item.id !== copy.id), copy], result: undefined};
+    });
   }
 
-  async invalidateTask(scope: PersonalScope, taskId: string): Promise<number> {
+  async invalidateTask(scope: PersonalScope, taskId: string, limit?:Invalidation): Promise<number> {
     this.check(scope);
     return this.update<DerivedRecord[],number>(ledger, [], records => {
       let count = 0;
       const state = records.map(record => {
-        if (record.invalidated || !record.inputs.some(input => input.taskId === taskId)) return record;
+        if (!affected(record,taskId,limit)) return record;
         count++;
         return { ...record, invalidated: true, value: null };
       });
