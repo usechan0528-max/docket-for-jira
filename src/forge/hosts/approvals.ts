@@ -1,3 +1,5 @@
+import {stopCheck} from "../../domain/safety-center/controls.js";
+import type {Ledger} from "../../domain/runs.js";
 import { z } from "zod";
 import { approvalHandlers, type ApprovalPorts, type ApprovalView, type HandlerResult } from "../../domain/approvals/index.js";
 import { ACTION_BINDING_FIELD } from "../../domain/integration/index.js";
@@ -15,7 +17,22 @@ import { command, fail, guarded, ids, ok, type Caller, type HostCode, type HostR
 export type ApprovalScopeRef = { kind: "project"; projectId: string } | { kind: "personal" };
 type StoreScope = { installationId: string } & ({ area: "project"; projectId: string } | { area: "personal"; ownerId: string });
 
+/** Structural subset of the reporting contract. The bridge never supplies an owner or route. */
+export interface ApprovalReportSink {
+  submit(input:{
+    installationId:string;
+    owner:{installationId:string;accountId:string};
+    type:"approval_needed"|"approval_withdrawn";
+    approvalId:string;
+    version:number;
+    issueKeys:readonly string[];
+    summary:string;
+    stopEpoch:number;
+  }):Promise<{status:"submitted"|"held"|"rejected"}>;
+}
+
 export interface ApprovalsHostDeps {
+  reportSink?:ApprovalReportSink;
   revisions: RevisionStore;
   teamMessage?(roomId:string,messageId:string):Promise<{text:string;evidence:{sourceId:string;revision:string}}|null>;
   captureConversation?(projectId:string,roomId:string,messageId:string):Promise<{sourceId:string;revision:string}|null>;
@@ -34,7 +51,41 @@ export function storeScope(caller: Caller, ref: ApprovalScopeRef): StoreScope {
 /** Approval ports bound to one scope's ApprovalStore for this caller. */
 export function approvalPortsFor(deps: ApprovalsHostDeps, caller: Caller, ref: ApprovalScopeRef): ApprovalPorts {
   const scope = storeScope(caller, ref);
-  return { ...deps.ports, store: new ApprovalStore(deps.revisions, scope, deps.access(caller, scope)) };
+  const store=new ApprovalStore(deps.revisions,scope,deps.access(caller,scope));
+  const sink=deps.reportSink;
+  if(!sink || scope.area!=="project") return {...deps.ports,store};
+  const {installationId,projectId}=scope;
+  const {accountId}=caller;
+  return {...deps.ports,store:{
+    read:store.read.bind(store),list:store.list.bind(store),
+    async write(record,expectedVersion){
+      if(!await store.write(record,expectedVersion)) return false;
+      // A delivery failure must not turn an already committed approval into a failed decision.
+      try {
+        const kind=record.history.at(-1)?.kind;
+        const needed=record.status==="pending" && (kind==="created" || kind==="revised");
+        if(!needed && !(kind==="cancelled" && record.status==="cancelled")) return true;
+        const row=await store.read(installationId,record.id);
+        if(!row || row.version!==record.version || row.requesterId!==accountId ||
+          row.initiatedBy!=="user" || row.executor.kind!=="user" || row.executor.userId!==accountId ||
+          row.visibility!=="project" || row.links.taskId || row.links.conversationId || row.evidence.length ||
+          row.target.projectId!==projectId || !row.target.issueKey || row.claim ||
+          (needed && row.expiresAt<=deps.ports.clock.now())) return true;
+        if(await deps.ports.permissions.canViewTarget(accountId,row.target)!=="granted" ||
+          await deps.ports.targets.currentVersion(row.target)!==row.target.sourceVersion) return true;
+        const ledger=(await deps.revisions.read<Ledger>({area:"execution",installationId},"ledger"))?.value;
+        const stopped=ledger?.controls && stopCheck(ledger.controls);
+        if(ledger?.safety.stopped || stopped?.({kind:"project",installationId,projectId}) ||
+          stopped?.({kind:"personal",installationId,ownerAccountId:accountId})) return true;
+        await sink.submit({installationId,owner:{installationId,accountId},
+          type:needed?"approval_needed":"approval_withdrawn",approvalId:row.id,version:row.version,
+          issueKeys:[row.target.issueKey],stopEpoch:ledger?.safety.stopEpoch??0,
+          summary:needed?"An approval request was submitted. Check the inbox for its current status.":
+            "An approval request was withdrawn."});
+      } catch { /* Optional reporting is separate from the approval commit. */ }
+      return true;
+    }
+  }};
 }
 
 const CODES: Readonly<Record<string, HostCode>> = {
