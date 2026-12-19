@@ -6,7 +6,7 @@ const grants=z.array(z.strictObject({
   installationId:z.string().min(1),projectId:z.string().regex(/^[1-9]\d*$/),key:z.enum(["DVD","DVQ"]),
   persistentReviews:z.literal(true).optional(),expires:z.number().int().positive().optional(),
   writes:z.number().int().min(0).max(20),guardian:z.boolean()
-}).refine(g=>g.expires!==undefined || (g.persistentReviews && g.writes===0))).max(2);
+})).max(2);
 
 const judging=z.strictObject({
   installationId:z.string().min(1),projectId:z.string().regex(/^[1-9]\d*$/),key:z.string().regex(/^[A-Z][A-Z0-9_]*$/),
@@ -31,14 +31,19 @@ export function activation(installationId:string,projectId?:string,environment?:
     const matches=grants.parse(JSON.parse(source)).filter(g=>g.installationId===installationId);
     const g=matches[0];
     if(matches.length!==1 || !g || (projectId && projectId!==g.projectId)) return null;
-    const timed=g.expires!==undefined && g.expires>now;
-    if(!timed && !g.persistentReviews) return null;
+    // Legacy development entries may still carry expires and persistentReviews.
     const readOnly=process.env.DOCKET_READ_ONLY_REVIEW==="true";
-    return {...g,expires:g.persistentReviews?null:g.expires ?? null,judging:false as const,reviews:g.guardian,
-      guardian:!readOnly && g.guardian,writes:readOnly || !timed?0:g.writes};
+    return {...g,expires:null,judging:false as const,reviews:g.guardian,
+      guardian:!readOnly && g.guardian,writes:readOnly || !g.writes?0:Number.MAX_SAFE_INTEGER};
   }catch{return null;}
 }
 export type Activation=NonNullable<ReturnType<typeof activation>>;
+
+// Development uses monetary budgets. Production retains its call ceilings.
+export function modelBudget(judging:boolean,guardian=false) {
+  const cost=guardian?500000:judging?80000000:4000000;
+  return judging?{cost,calls:guardian?20:80000}:{cost};
+}
 
 export function judgingLimit(grant:Activation|null){
   return grant?.judging?[{scope:"installation",period:"lifetime" as const,cost:80000000}]:[];

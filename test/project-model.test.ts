@@ -65,6 +65,14 @@ async function persistentFixture(){
   return {...fx,run};
 }
 
+test("development snapshots meter money without a per-issue call quota",async()=>{
+  const {run,ledger}=await persistentFixture();
+  await run("1",null,1);
+  await run("2",null,1);
+  expect(sdk.chat).toHaveBeenCalledTimes(2);
+  expect((await ledger())!.budget.calls[0]!.initialLimits?.every(l=>l.calls===undefined && !!l.cost)).toBe(true);
+});
+
 test("persistent snapshots preserve deadlines, deduplication and lifetime spend across expired roots",async()=>{
   const {run,ledger,store,current}=await persistentFixture();
   const first=Date.now()+60000;

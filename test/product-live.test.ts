@@ -1,26 +1,47 @@
 import {expect,test,vi} from "vitest";
-import {activation,writeLayer} from "../src/forge/activation";
+import {activation,modelBudget,writeLayer} from "../src/forge/activation";
 
 const config=JSON.stringify([{installationId:"dev",projectId:"22",key:"DVD",expires:2000,writes:5,guardian:true}]);
-test("persistent analysis requires explicit opt-in and cannot extend Jira writes",()=>{
-  const entry={...JSON.parse(config)[0],persistentReviews:true};
-  const read=(value:unknown,time=3000)=>activation("dev","22","DEVELOPMENT",time,JSON.stringify([value]));
-  expect(read(entry,1000)?.writes).toBe(5);
-  expect(read(entry)).toMatchObject({reviews:true,expires:null,writes:0});
-  expect(read({...entry,expires:undefined,writes:0})).toMatchObject({reviews:true,expires:null,writes:0});
-  expect(read({...entry,expires:undefined,persistentReviews:undefined})).toBeNull();
-  expect(read({...entry,projectId:"23"})).toBeNull();
+test("development removes call quotas while preserving model and Guardian spend limits",()=>{
+  expect(modelBudget(false)).toEqual({cost:4000000});
+  expect(modelBudget(false,true)).toEqual({cost:500000});
+  expect(modelBudget(true)).toEqual({cost:80000000,calls:80000});
+  expect(modelBudget(true,true)).toEqual({cost:500000,calls:20});
 });
-test("development grants are bound to the installation, project and expiry",()=>{
+
+test.each(["DVD","DVQ"])("development activation for %s lasts until revoked",key=>{
+  const entry={...JSON.parse(config)[0],key};
+  const read=(value:unknown)=>activation("dev","22","DEVELOPMENT",Number.MAX_SAFE_INTEGER,JSON.stringify([value]));
+  for(const grant of [entry,{...entry,persistentReviews:true},{...entry,expires:undefined}])
+    expect(read(grant)).toMatchObject({reviews:true,guardian:true,expires:null,writes:Number.MAX_SAFE_INTEGER});
+  expect(read({...entry,guardian:false,writes:0})).toMatchObject({reviews:false,guardian:false,writes:0});
+  expect(read({...entry,key:"OTHER"})).toBeNull();
+  expect(read({...entry,expires:"invalid"})).toBeNull();
+  expect(activation("dev","22","DEVELOPMENT",3000,"[]")).toBeNull();
+});
+test("development grants are bound to the installation, project and environment",()=>{
   const read=(site="dev",project="22",time=1000,environment="DEVELOPMENT")=>activation(site,project,environment,time,config);
   expect(read()?.key).toBe("DVD");
   expect(read("other")).toBeNull();
   expect(read("dev","23")).toBeNull();
-  expect(read("dev","22",2000)).toBeNull();
+  expect(read("dev","22",2000)?.writes).toBe(Number.MAX_SAFE_INTEGER);
   expect(read("dev","22",1000,"PRODUCTION")).toBeNull();
   expect(writeLayer(read()).modes).toMatchObject({post_comment:"require_approval",create_issue:"require_approval",
     delete_issue:"disabled",change_permission:"disabled",notify:"disabled"});
   expect(writeLayer(null).modes.post_comment).toBe("disabled");
+});
+
+test("QA ignores the stored daily analysis limit only for the activated project",async()=>{
+  const api=await import("@forge/api");
+  const context=vi.spyOn(api,"getAppContext").mockReturnValue({environmentType:"DEVELOPMENT"} as never);
+  try{
+    vi.stubEnv("DOCKET_ACTIVATION",config);
+    const {ProjectRecords}=await import("../src/forge/hosts/project");
+    const store={read:async()=>({value:{rev:1,data:{dailyLimit:35}}})} as never;
+    const limit=async(id:string)=>(await new ProjectRecords(store,"dev",id).settings(()=>"")).value.dailyLimit;
+    expect(await limit("22")).toBeNull();
+    expect(await limit("23")).toBe(35);
+  }finally{context.mockRestore();vi.unstubAllEnvs()}
 });
 
 test("switching to persistent analysis requires fresh snapshot consent and respects revocation",async()=>{
@@ -32,7 +53,7 @@ test("switching to persistent analysis requires fresh snapshot consent and respe
       sources:[{id:"comment:5",issueId:"31",visibility:"public",revision:"5",mentions:[],references:[],
         blocks:[{kind:"text",text:"Test data"}]}]} as never;
     const old=activation("dev","22","DEVELOPMENT",1000,config)!;
-    const item={generation:3,revision:revision(facts),snapshot:snapshotGrant(old,"actor",facts,["r5b"])!};
+    const item={generation:3,revision:revision(facts),snapshot:{...snapshotGrant(old,"actor",facts,["r5b"])!,expiresAt:2000 as number|null}};
     const store={read:async()=>({value:{"DVD-63":item}})} as never;
     vi.stubEnv("DOCKET_ACTIVATION",JSON.stringify([{...JSON.parse(config)[0],persistentReviews:true}]));
     const read=await snapshots(store,"dev","22",3);
@@ -40,7 +61,7 @@ test("switching to persistent analysis requires fresh snapshot consent and respe
     item.snapshot=snapshotGrant(activation("dev","22")!,"actor",facts,["r5b"])!;
     expect(JSON.parse(read!(facts,"actor")!)[0].expiresAt).toBeNull();
     expect(read?.(facts,"other")).toBeUndefined();
-    vi.stubEnv("DOCKET_ACTIVATION",JSON.stringify([{...JSON.parse(config)[0],expires:Date.now()+60000}]));
+    vi.stubEnv("DOCKET_ACTIVATION","[]");
     expect(read?.(facts,"actor")).toBeUndefined();
   }finally{context.mockRestore();vi.unstubAllEnvs()}
 });
@@ -70,9 +91,10 @@ test("analysis consent binds the author, synthetic issue, public corpus, expiry 
     blocks:[{kind:"text",text:"Test data"}]};
   const facts={complete:true,installationId:"dev",issueId:"31",issueKey:"DVD-63",projectId:"22",sources:[source]};
   const make=()=>snapshotGrant(active,"actor",facts as never,["r5b"]);
-  expect(make()).toMatchObject({issueKey:"DVD-63",expiresAt:2000,model:"claude-haiku-4-5-20251001"});
+  expect(make()).toMatchObject({issueKey:"DVD-63",expiresAt:null,model:"claude-haiku-4-5-20251001"});
   expect(JSON.stringify(make())).not.toContain("Test data");
-  expect(snapshotGrant(active,"actor",facts as never,[])).toBeNull();
+  expect(snapshotGrant(active,"actor",{...facts,issueKey:"DVD-77"} as never,[])).toMatchObject({cost:4000000,issueKey:"DVD-77"});
+  expect(snapshotGrant(active,"actor",{...facts,issueKey:"DVQ-77"} as never,[])).toBeNull();
   source.visibility="restricted";
   expect(make()).toBeNull();
   source.visibility="public";

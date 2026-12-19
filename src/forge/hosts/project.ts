@@ -122,6 +122,7 @@ export class ProjectRecords {
       row.value.enabled=true;
       row.value.mode="manual";
     }
+    if(activation(this.installationId,this.projectId)?.judging===false) row.value={...row.value,dailyLimit:null};
     return row;
   }
 
@@ -440,6 +441,8 @@ type Parsed = z.output<typeof payload>;
 async function invoke(deps: ProjectHostDeps, caller: Caller, projectId: string, admin: boolean, input: Parsed | WorkspaceRead): Promise<HostResult<unknown>> {
   const viewer = caller.accountId;
   const records = new ProjectRecords(deps.revisions, caller.installationId, projectId);
+  if(input.action==="settings.update" && activation(caller.installationId,projectId)?.judging===false)
+    input={...input,dailyLimit:null};
   const personalScope = records.personalScope(viewer);
   const personalResource = PROJECT_RESOURCES.personal(projectId);
   const [settings, review, personal, tracking, cache] = await Promise.all([
