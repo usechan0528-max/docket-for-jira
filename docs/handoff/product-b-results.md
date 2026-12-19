@@ -1,4 +1,4 @@
-﻿# Product B 결과 인계 (02-review · 04-workspace)
+# Product B 결과 인계 (02-review · 04-workspace)
 
 담당: Claude · Track B · Product completion
 범위: P05, P12–P14, P18 (승인, 프로젝트 분석, 개인 업무, 승인된 Jira 조치, Guardian 연결)
