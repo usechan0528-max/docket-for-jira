@@ -555,6 +555,29 @@ export class StudioKnowledgeMemoryStore {
    * or structured PDF/DOCX/Excel/user-authored/approved-decision sources.
    * Records parse_failed cleanly without throwing when parsing fails.
    */
+  /**
+   * Replaces a connected source with its current revision. Nothing is written when the source
+   * was disconnected, revoked or already changed meanwhile, so a removed source never returns.
+   */
+  async refreshDocument(
+    scope: LibraryScope,
+    docInput: ConnectDocumentInput,
+    fromRevision: string
+  ): Promise<StoredKnowledgeSource | null> {
+    const parsed = parseDocumentSections(docInput);
+    if (!parsed.ok) return null;
+    const record = buildPersistedRecord(scope, { ...docInput, parseStatus: "synced", sections: parsed.sections }, this.nowIso());
+    return this.updateResource<PersistedKnowledgeState, StoredKnowledgeSource | null>(
+      toStorageScope(scope), KNOWLEDGE_STATE_RESOURCE, emptyKnowledgeState(), (state) => {
+        const existing = state.records[docInput.sourceId]?.source;
+        if (!existing || existing.syncStatus === "revoked" || existing.revision !== fromRevision) {
+          throw new Unchanged<StoredKnowledgeSource | null>(null);
+        }
+        return { state: { records: { ...state.records, [docInput.sourceId]: record } }, result: record.source };
+      }
+    );
+  }
+
   async connectDocument(
     scope: LibraryScope,
     docInput: ConnectDocumentInput

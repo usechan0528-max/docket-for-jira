@@ -810,6 +810,9 @@ export class StudioSkillStore {
     permission: SharePermission
   ): Promise<{ ownerScope: LibraryScope; entry: PersistedSkillEntry; shareId: string } | null> {
     const dir = await this.readShareDirectory(requesterScope.installationId);
+    // A bare skill ID is only accepted while it names one share. Two owners can hold the same ID.
+    if (!dir.entries[reference] && Object.values(dir.entries).filter(e => e.skillId === reference &&
+        hasSharedPermission(e.ownerScope, e.share, requesterScope, permission)).length > 1) return null;
     for (const [key, dirEntry] of Object.entries(dir.entries)) {
       const skillId = dirEntry.skillId ?? key;
       if (key !== reference && skillId !== reference) continue;

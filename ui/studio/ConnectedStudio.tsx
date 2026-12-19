@@ -261,7 +261,7 @@ export function ConnectedStudio({
                         }}
                       >
                         The running team (v{dep.definitionVersion}) stops, including its schedules and runs, and a new deployment starts
-                        with the published v{team.version}. Leadership follows the published team.
+                        with the published v{team.version}. Participants keep their access. Leadership follows the published team.
                       </Confirmation>
                     );
                   })()}

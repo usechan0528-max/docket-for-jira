@@ -71,9 +71,10 @@ export async function readableDocuments(host:TrackCPersistentHost,scope:LibraryS
       listed.push(doc); citable.push(doc);
     }else if(doc.referenceMode==="Live" && JSON.stringify(item.sections).length<=40000){
       // Replace the stored copy so the earlier revision is no longer kept or quoted.
-      const synced=await host.knowledgeMemory.connectDocument(scope,{sourceId:doc.sourceId,sourceType:kind.data,
-        title:item.title,referenceMode:"Live",revision:item.revision,sections:item.sections});
-      listed.push(synced); citable.push(synced);
+      const synced=await host.knowledgeMemory.refreshDocument(scope,{sourceId:doc.sourceId,sourceType:kind.data,
+        title:item.title,referenceMode:"Live",revision:item.revision,sections:item.sections},doc.revision);
+      // Null means the source was removed or changed while it was being read.
+      if(synced){ listed.push(synced); citable.push(synced); }
     }else listed.push({...doc,syncStatus:"stale"});
   }
   return {listed,citable};

@@ -100,6 +100,8 @@ export interface StudioDeployOptions {
 }
 
 export interface StudioRedeployOptions extends StudioDeployOptions {
+  /** When set, the previous deployment must still be active at exactly this version. */
+  readonly expectedPreviousVersion?: number;
   readonly hooks?: UndeployHooks;
 }
 
@@ -1059,6 +1061,11 @@ export class StudioDeploymentStore {
     const previous = prevIndex >= 0 ? prevState.deployments[prevIndex] : undefined;
     if (!previous) {
       throw new DeploymentDomainError("NOT_AVAILABLE", "Previous deployment not found in this scope.");
+    }
+    // Checked on the state this write is based on, so a revoke or edit that landed first is not undone.
+    if (options.expectedPreviousVersion !== undefined && (previous.deployment.status !== "Active" ||
+        previous.deployment.deploymentVersion !== options.expectedPreviousVersion)) {
+      throw new DeploymentDomainError("VERSION_CONFLICT", "Deployment changed. Refresh and try again.");
     }
 
     let nextRevocationEpoch = prevState.revocationEpoch;
