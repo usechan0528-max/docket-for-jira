@@ -134,7 +134,8 @@ export class ProjectRecords {
     return this.save(this.project, PROJECT_RESOURCES.cache, loaded, next, latest => {
       const merged: InterpretationCache = {};
       for (const id of tracked) {
-        const entry = same(loaded.value[id], next[id]) ? latest?.[id] ?? next[id] : next[id];
+        // A concurrent purge must not be undone by a stale cache snapshot.
+        const entry = same(loaded.value[id], latest?.[id]) ? next[id] : latest?.[id];
         if (entry) merged[id] = entry;
       }
       return merged;
@@ -225,7 +226,7 @@ function mergeRuntime(base: RuntimeRecord | null, mine: RuntimeRecord | null, la
     // Both invocations changed it. A removal wins; otherwise keep the latest and re-check it.
     if (!mi || !li) continue;
     const both = li.phase === "current" && mi.phase === "current";
-    issues.push(both || li.phase === "excluded" ? li : { ...li, phase: requeue as IssuePhase });
+    issues.push(both || li.phase === "excluded" ? li : { ...li, phase: requeue as IssuePhase, verifySources: li.verifySources || mi.verifySources });
   }
   const seen = [...new Set([...latest.seenEvents, ...mine.seenEvents])];
   const days = new Set([...Object.keys(latest.dailyCalls), ...Object.keys(mine.dailyCalls)]);
@@ -258,6 +259,7 @@ export function fencedStore(records: ProjectRecords, start: ProjectSettingsRecor
   const labels = labelsOf(start);
   return {
     get: id => inner.get(id),
+    withhold: (id, version, source) => inner.withhold(id, version, source),
     async commit(input) {
       const now = (await records.settings(clock)).value;
       // A label exclusion made while this invocation ran also stops its commits; the issue is re-checked next run.

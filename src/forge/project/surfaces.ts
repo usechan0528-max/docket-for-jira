@@ -308,7 +308,7 @@ export class ProjectReviewService {
   /** Review inbox: unresolved requests and open reports, kept apart; reports are not counted as requests. */
   async needsReview(viewer: AccountId, options: { timeZone?: string } = {}): Promise<{ requests: Array<WaitingEntry & { issueKey: string }>; reports: Report[] }> {
     const visible = await this.visibleAssessments(viewer);
-    const readable = new Set(visible.map(a => a.issueId));
+    const readable = new Map(visible.map(a => [a.issueId, new Set(a.requests.map(r => r.id))]));
     const now = this.options.clock();
     return {
       requests: visible.flatMap(a => a.requests.filter(r => r.state === "needs_review").map(r => {
@@ -321,7 +321,7 @@ export class ProjectReviewService {
           risks: bucket === "overdue" ? [...r.risks, "overdue" as const] : [...r.risks]
         };
       })).sort(compareEntries),
-      reports: this.reports.filter(r => r.open && readable.has(r.issueId)).map(r => ({ ...r }))
+      reports: this.reports.filter(r => r.open && readable.get(r.issueId)?.has(r.requestId)).map(r => ({ ...r }))
     };
   }
 
@@ -398,7 +398,7 @@ export class ProjectReviewService {
   async decisions(viewer: AccountId, requestId: string): Promise<Decision[]> {
     const history = this.decisionsByRequest.get(requestId) ?? [];
     const issueId = history[0]?.issueId;
-    if (!issueId || !this.options.runtime.isShown(issueId) || !(await this.options.access.canReadIssue(viewer, issueId))) return [];
+    if (!issueId || (await this.findRequest(viewer, requestId))?.assessment.issueId !== issueId) return [];
     return history.map(d => ({ ...d }));
   }
 
@@ -407,6 +407,9 @@ export class ProjectReviewService {
   async activity(viewer: AccountId, filters: { issueId?: string; change?: string; actor?: "agent" | "reviewer"; cursor?: string | null } = {}):
     Promise<{ items: ActivityItem[]; nextCursor: string | null; emptyState: "no_activity" | "no_match" | null; canClearFilters: boolean }> {
     const agentRows = await this.options.runtime.activity();
+    // Retain the history of still-visible requests, including prior approvals and withdrawals.
+    const { current } = await this.options.runtime.results();
+    const requests = new Map(current.map(a => [a.issueId, new Set(a.requests.map(r => r.id))]));
     const all: ActivityItem[] = [
       ...agentRows.map((row, i) => ({ ...row, seq: i })),
       ...this.reviewerRows.map((row, i) => ({ ...row, seq: 1_000_000 + i }))
@@ -415,8 +418,9 @@ export class ProjectReviewService {
     const readable = new Map<string, boolean>();
     const visible: ActivityItem[] = [];
     for (const row of all) {
+      if (!requests.get(row.issueId)?.has(row.requestId)) continue;
       if (!readable.has(row.issueId)) readable.set(row.issueId, await this.options.access.canReadIssue(viewer, row.issueId));
-      if (readable.get(row.issueId)) visible.push(row);
+      if (readable.get(row.issueId)) visible.push({ ...row, seq: visible.length });
     }
     visible.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : b.seq - a.seq));
     const filtered = visible.filter(row =>
@@ -441,7 +445,7 @@ export class ProjectReviewService {
       const row = page.items.find(r => r.id === rowId);
       if (row) {
         const found = await this.findRequest(viewer, row.requestId);
-        return { ok: true, row, current: found ? found.request : null };
+        return found ? { ok: true, row, current: found.request } : { ok: false, code: "NOT_AVAILABLE" };
       }
       cursor = page.nextCursor;
     } while (cursor !== null);
