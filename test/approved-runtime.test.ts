@@ -18,6 +18,23 @@ const policy={externalTransfer:"anthropic",...actor,teamId:"team",area:"personal
   dailyCost:5000,dailyCalls:10,rootCost:2500,rootCalls:2,allowDraft:false};
 const enable=(patch={})=>vi.stubEnv("DOCKET_MODEL_GRANT",JSON.stringify({...policy,...patch}));
 afterEach(()=>{vi.unstubAllEnvs();vi.clearAllMocks();});
+test("report scheduling honors only trusted time settings and never grants draft authority",async()=>{
+  const schedule={offsetMinutes:540,quiet:{startMinute:1320,endMinute:420},
+    urgentOverride:true,reminderMs:60000,escalateAfterMs:300000,snoozeUntil:123456};
+  enable({reportSchedule:schedule});
+  const runtime=await workflowRuntime(actor,location,scope);
+  expect(runtime?.reports).toEqual({...schedule,allowDraft:false});
+  enable();
+  expect(runtime?.current()).toBe(false);
+  expect((await workflowRuntime(actor,location,scope))?.reports).toEqual({allowDraft:false,offsetMinutes:0});
+  for (const reportSchedule of [{allowDraft:true},{offsetMinutes:841},{offsetMinutes:-841},
+    {quiet:{startMinute:0,endMinute:1440}},{reminderMs:-1},{snoozeUntil:1.5},{escalateAfterMs:-1}]) {
+    enable({reportSchedule});
+    expect(await workflowRuntime(actor,location,scope)).toBeNull();
+  }
+  expect(sdk.list).not.toHaveBeenCalled();
+  expect(sdk.chat).not.toHaveBeenCalled();
+});
 test("no paid capability without an exact unexpired policy, owner, room and quote",async()=>{
   for(const patch of [{externalTransfer:undefined},{inputRate:0},{expiresAt:0},{inputRate:null},{installationId:"foreign"},{roomId:"other"},{accountId:"other"},
     {inputRate:0,outputRate:0},{rootCost:1},{unknown:true}]){

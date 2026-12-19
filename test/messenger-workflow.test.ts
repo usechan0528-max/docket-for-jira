@@ -102,6 +102,9 @@ test.each(["/task Review readiness","/meeting @qa Review risks","/report Critica
     await workflow.dispatch(actor,input,"enqueue",id);
     await expect(workflow.dispatch(actor,input,"enqueue",id)).rejects.toThrow();
     expect(queue).toEqual([id]);
+    if (text.startsWith("/report")) {
+      expect(await workflow.advance(actor,input,{type:"flush"})).toMatchObject({status:"draft",pending:[]});
+    }
     await workflow.dispatch(actor,input,"consume",id);
     await workflow.dispatch(actor,input,"consume",id);
     const result=await workflow.dispatch(actor,input,"collect",id);
@@ -109,6 +112,13 @@ test.each(["/task Review readiness","/meeting @qa Review risks","/report Critica
     const ledger=await store.read<any>({installationId:"site",area:"execution"},"ledger");
     expect(ledger!.value.jobs).toMatchObject([{taskId,rootTaskId:taskId,phase:"completed"}]);
     expect(ledger!.value.budget.calls).toMatchObject([{status:"settled",meter:{inputTokens:5,outputTokens:7}}]);
+    if (text.startsWith("/report")) {
+      await workflow.advance(actor,input,{type:"flush"});
+      expect(await workflow.status(actor,input)).toMatchObject({proposals:[{conclusion:"Review"}]});
+      expect(queue).toEqual([id]);
+      await workflow.stop(actor,input);
+      expect(await workflow.status(actor,input)).not.toHaveProperty("proposals");
+    }
   });
 
 test("explicit strategy and meeting mode constrain the number of simultaneous speakers",async()=>{

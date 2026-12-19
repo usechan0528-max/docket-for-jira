@@ -96,14 +96,19 @@ test("reports yield a draft once and never request direct publication",async()=>
   expect(await service.claim(result.pending[0]!)).toMatchObject({action:"report-draft",target:"manager"});
   const replay=await service.transition({...command,idempotencyKey:"dup",expectedVersion:1});
   expect(replay.pending).toHaveLength(0);
+  await expect(service.claimedPlan(result.pending[0]!)).resolves.toMatchObject({type:"report"});
+  current.permitted=m=>m!=="manager";
+  await expect(service.claimedPlan(result.pending[0]!)).rejects.toThrow("NOT_AVAILABLE");
 });
 
 test("a corrected incident invalidates the previous draft and cannot change task boundaries",async()=>{
   const {service}=setup();
   const event={...task,incidentId:"release",version:1,severity:"High" as const};
   const first=await service.transition({type:"report",event,expectedVersion:0,idempotencyKey:"first"});
+  await service.claim(first.pending[0]!);
   const next=await service.transition({type:"report",event:{...event,version:2},expectedVersion:1,idempotencyKey:"new"});
   expect(next.pending).toHaveLength(1);
+  await expect(service.claimedPlan(first.pending[0]!)).rejects.toThrow("STALE_INTENT");
   await expect(service.claim(first.pending[0]!)).rejects.toThrow("STALE_INTENT");
   await expect(service.transition({type:"report",event:{...event,taskId:"other"},expectedVersion:2,idempotencyKey:"other"}))
     .rejects.toThrow("INVALID_TRANSITION");
