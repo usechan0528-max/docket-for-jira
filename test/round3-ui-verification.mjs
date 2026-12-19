@@ -248,6 +248,13 @@ try {
           }
           return { ok: true, data: [] };
         }
+        if(name==="invoke" && args.functionKey==="guardian.preferences"){
+          const updated=args.payload.action==="area";
+          if(updated && (args.payload.installationVersion!==1 || args.payload.expectedVersion!==0 ||
+            args.payload.mode!=="observe" || !args.payload.idempotencyKey)) return {ok:false};
+          return {ok:true,data:{effective:"off",configured:updated?"observe":"alert",gated:true,adjustable:true,
+            version:updated?1:0,installationVersion:1,ceiling:"alert",canManageSite:false}};
+        }
         if(name==="invoke" && args.functionKey==="safety.scope"){
           const period={calls:{total:1,guardian:1},tokens:{input:10,output:5,unmeasuredCalls:0},
             durationMs:25,peakConcurrency:1,cost:{reserved:20,estimated:0,confirmed:0,unmeasuredCalls:1,unconfirmedCalls:1}};
@@ -330,6 +337,13 @@ try {
   await button("Pause area").click();
   await button("Confirm pause").click();
   await button("Resume area").waitFor();
+  await page.getByText("Guardian preferences",{exact:true}).click();
+  const mode=page.getByLabel("Area review mode");
+  assert.equal(await mode.locator("option").count(),3);
+  await mode.selectOption("observe");
+  await button("Save area mode").click();
+  await page.getByText(/Configured: observe/).waitFor();
+  await page.getByText(/Applied: off/).waitFor();
   await checkViewports("Safety Center");
   await button("Back to workspace").click();
   await page.getByRole("button",{name:"My Tasks",exact:true}).click();

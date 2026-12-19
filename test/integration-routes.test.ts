@@ -13,7 +13,7 @@ vi.mock("@forge/api",()=>({
       path.includes("createmeta")?{fields:[{fieldId:"summary",name:"Summary",required:true}]}:
       path.endsWith("/project/22")?{id:"22"}:
       path.includes("mypermissions")?{permissions:{BROWSE_PROJECTS:{havePermission:fake.read},
-        ADMINISTER_PROJECTS:{havePermission:fake.admin}}}:{id:"45",key:"PAY-42",fields:{project:{id:"22"},updated:"2026-12-19T00:00:00Z"}}})};
+        ADMINISTER:{havePermission:fake.admin},ADMINISTER_PROJECTS:{havePermission:fake.admin}}}:{id:"45",key:"PAY-42",fields:{project:{id:"22"},updated:"2026-12-19T00:00:00Z"}}})};
   }},
   route:(parts:TemplateStringsArray,...values:unknown[])=>String.raw(parts,...values)
 }));
@@ -492,4 +492,32 @@ test("project review captures only shared messages and checks the current Jira v
     fake.read=false;
     expect(await capture("22",room.id,id)).toBeNull();
   }
+});
+
+test("Guardian preferences preserve installation ceilings, area isolation and the closed gate",async()=>{
+  const {call}=fixture();
+  const send=(input:unknown,page="global")=>call(page,"guardian.preferences",input);
+  const status={action:"status"};
+  const site={action:"installation",mode:"alert",project:true,personal:true,
+    expectedVersion:0,idempotencyKey:"site-mode",limits:{maxCostPerReview:500,maxConcurrent:1,
+      timeoutMs:5000,isolateAfterFailures:3,isolateAfterAlerts:10}};
+  const local={action:"area",mode:"observe",expectedVersion:0,installationVersion:1,idempotencyKey:"local-mode"};
+  fake.admin=false;
+  expect(await send(site)).toMatchObject({ok:false});
+  expect(await send(status)).toMatchObject({ok:true,data:{effective:"off",canManageSite:false}});
+  fake.admin=true;
+  expect(await send(site,"project")).toMatchObject({ok:false});
+  expect(await send(site)).toMatchObject({ok:true,data:{configured:"alert",effective:"off",installationVersion:1}});
+  expect(await send({...local,mode:"protect"})).toMatchObject({ok:false});
+  expect(await send({...local,ownerAccountId:"someone"})).toMatchObject({ok:false});
+  expect(await send(local)).toMatchObject({ok:true,data:{configured:"observe",effective:"off",version:1}});
+  expect(await send(local)).toMatchObject({ok:true,data:{version:1}});
+  expect(await send(status,"project")).toMatchObject({ok:true,data:{configured:"alert",version:0}});
+  expect(await send({...local,mode:"off",idempotencyKey:"project-off"},"project")).toMatchObject({ok:true,data:{configured:"off"}});
+  expect(await send({...site,personal:false,expectedVersion:1,idempotencyKey:"lock-mode"})).toMatchObject({ok:true});
+  expect(await send({...local,expectedVersion:1,idempotencyKey:"stale-mode"})).toMatchObject({ok:false});
+  expect(await send(status)).toMatchObject({ok:true,data:{configured:"alert",adjustable:false}});
+  fake.admin=false;
+  expect(await send(status,"project")).toMatchObject({ok:false});
+  expect(await send({...local,installationVersion:2,expectedVersion:1,idempotencyKey:"forbidden"})).toMatchObject({ok:false});
 });

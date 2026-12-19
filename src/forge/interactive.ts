@@ -1,3 +1,4 @@
+import {guardianPreferences} from "./hosts/guardian-preferences";
 import {scopeControls} from "./hosts/scope-controls";
 import {authorizedProject} from "./sol-project";
 import {pushProject} from "./project-queue";
@@ -168,6 +169,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
     const {installationId,accountId,projectId}=caller;
     const {action}=parsed.data;
     const global=moduleKey==="docket-global";
+    if(routeName==="guardian.preferences") return guardianPreferences(store,caller,input);
     if(routeName==="safety.scope") return scopeControls(store,caller,input);
     if(routeName==="workspace.call" && global && action==="teams") {
       const items=await studioTeamDirectory(store,caller).personalTeams(installationId,accountId);

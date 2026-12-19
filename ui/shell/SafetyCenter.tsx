@@ -1,3 +1,4 @@
+import {GuardianPreferences} from "./GuardianPreferences";
 import React,{useEffect,useRef,useState} from "react";
 import {z} from "zod";
 import {Confirmation} from "../components/Workspace";
@@ -48,6 +49,7 @@ export function SafetyCenter(){
             "Block new runs in this area. Calls already sent may still incur charges."}</p>
         </Confirmation>}
       </div>
+      <GuardianPreferences/>
       <h3>Usage by period</h3>
       <p>Only ledger calls linked to this area are included. Periods start at midnight UTC. Weeks start on Monday.</p>
       {(["day","week","month"] as const).map(key=>{
