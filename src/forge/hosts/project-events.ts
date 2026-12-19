@@ -166,8 +166,10 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
 
   const results = deps.guardian
     ? new ProjectResultStore(deps.revisions, { installationId: deps.installationId, area: "project", projectId }) : null;
+  // Guardian reporting is best effort: a failed read of the previous versions skips the report, not the analysis.
   const before = results
-    ? new Map((await results.list()).map(r => [r.assessment.issueId, r.resultVersion] as const)) : null;
+    ? await results.list().then(rows => new Map(rows.map(r => [r.assessment.issueId, r.resultVersion] as const)), () => null)
+    : null;
   const cache = await records.cache();
   const runtime = ProjectRuntime.restore({
     installationId: deps.installationId, projectId, jira: grant.jira, interpreter: grant.model?.interpreter ?? deps.interpreter, budget: grant.model?.budget ?? deps.budget,

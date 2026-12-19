@@ -8,6 +8,7 @@ import type {IssueAssessment,AssessedRequest} from "../src/domain/requests/types
 import type {StoredResult} from "../src/forge/project/types";
 import {projectHost,type ProjectHostDeps} from "../src/forge/hosts/project";
 import {projectEventHandler,type ProjectEventDeps} from "../src/forge/hosts/project-events";
+import {ProjectResultStore} from "../src/forge/project-results";
 // @ts-expect-error untyped JS fixtures (no network, no real Jira or model)
 import {at,comment,JIN,MINA,SCRIPT,scriptedModel,fakeBudget} from "./fixtures/request-scenario.mjs";
 // @ts-expect-error untyped JS fixtures
@@ -146,5 +147,13 @@ test("project events submit each newly committed analysis version once to the Gu
   expect(submitted[0]).toMatchObject({incidentId:"analysis:12:201",version:1,area:{kind:"project",projectId:"12"}});
   // Nothing changed: no new version, nothing resubmitted.
   await projectEventHandler(events,{type:"reconcile"});
+  expect(submitted).toHaveLength(1);
+
+  // A failed read of the previous versions only skips the Guardian report; analysis still runs.
+  const list=vi.spyOn(ProjectResultStore.prototype,"list").mockRejectedValueOnce(Error("down"));
+  jira.add("202",{sources:[comment("N202","202","09:30",JIN,"Build 202")]});
+  const [outcome]=await projectEventHandler(events,{type:"reconcile"});
+  list.mockRestore();
+  expect(outcome).toMatchObject({projectId:"12",outcome:"processed"});
   expect(submitted).toHaveLength(1);
 });
