@@ -69,7 +69,7 @@ Docket never silently falls back to an unauthorized provider or unapproved billi
 - *Sources*: `src/forge/anthropic.ts`, `src/domain/actions/executor.ts`, `docs/submission/DEVPOST_SUBMISSION.md` · *Confidence*: **High**
 
 ### 17. What happens when Emergency Stop is triggered?
-Emergency Stop (`P16`) immediately halts new runs, queued consumer jobs, scheduled triggers, and optional Guardian checks. Late responses from already-dispatched requests are prevented from triggering follow-up actions. Resuming requires explicit authorized admin action and does not automatically replay stale queued jobs.
+Emergency Stop (`P16`) immediately halts new runs, queued consumer jobs, and scheduled triggers (automated Guardian execution remains disabled by release controls in baseline `42cab2e`). Late responses from already-dispatched requests are prevented from triggering follow-up actions. Resuming requires explicit authorized admin action and does not automatically replay stale queued jobs.
 - *Sources*: `src/forge/execution.ts`, `src/domain/safety-center/`, `test/safety.test.ts` · *Confidence*: **High**
 
 ### 18. How are duplicate actions and duplicate Jira events prevented?
@@ -81,19 +81,19 @@ All Jira descriptions, comments, and connected knowledge documents are treated s
 - *Sources*: `docs/PERMISSIONS.md`, `docs/TEAM_AGENT.md`, `src/domain/knowledge/knowledge.ts` · *Confidence*: **High**
 
 ### 20. What role does the optional Guardian (`P18`) play?
-Guardian is an optional, event-driven oversight layer (`Off`, `Observe`, `Alert`, `Intervene`, `Protect`) disabled by default. It is never auto-invoked on normal runs, deterministic rule violations, or its own events, operates under a separate budget sub-limit, and can only request interventions enforced by the Safety Engine—it cannot approve actions, change permissions, or write to Jira.
-- *Sources*: `src/domain/guardian/`, `test/guardian.test.mjs`, `docs/PRD.md` · *Confidence*: **High** *(Live activation release-gated)*
+Guardian is an optional, event-driven oversight layer (`Off`, `Observe`, `Alert`, `Intervene`, `Protect`). Preferences are configurable and stored, while automated Guardian review execution remains **disabled by release controls** pending multi-instance concurrency, isolation, and cost-reconciliation verification. By design, it is never auto-invoked on normal runs, deterministic rule violations, or its own events, operates under a separate budget sub-limit, and cannot approve actions, change permissions, or write to Jira.
+- *Sources*: `src/domain/guardian/`, `ui/shell/GuardianPreferences.tsx`, `test/guardian.test.mjs`, `docs/CLOSURE_INTEGRATION_REVIEW.md` · *Confidence*: **High** *(Disabled by release controls)*
 
 ### 21. How does the architecture scale across larger Jira projects?
 `P19` separates initial paginated discovery (with checkpoints) from incremental event-driven and hourly reconciliation updates, deduplicating per-issue preprocessing across roles sharing the same access scope. Deterministic rule checks execute with 0 model calls. For callers with >50 projects or partial Jira feeds, Docket renders an explicit `Unavailable` state rather than incomplete counts.
 - *Sources*: `docs/ARCHITECTURE.md`, `src/analysis.ts`, `src/forge/jira-evidence.ts` · *Confidence*: **Medium** *(Live 25+/large-project scale testing pending)*
 
 ### 22. What are Docket's current limitations?
-1. `write:jira-work` and Guardian live activation remain release-gated until two-site live read-only verification completes.
-2. 23 live-model evaluation TCs and 20 live-site TCs (including live multi-account isolation) remain blocked/pending in Round 4 QA.
-3. Native Confluence live reads and native binary PDF/DOCX/Excel uploads are not in the current manifest.
-4. `T09` usability research was explicitly excluded for Codegeist 2026.
-- *Sources*: `manifest.yml`, `docs/qa/results/retest/README.md`, `docs/submission/RELEASE_CHECKLIST.md` · *Confidence*: **High**
+1. Actual Jira comment posting (`write:jira-work`), Jira field changes, live personal task conversion writes (currently preview/reconcile only), and automated Guardian review execution remain **disabled by release controls** until two-site live read-only verification completes.
+2. Several runtime paths remain **partially integrated** on baseline `42cab2e`: positive team approvals beyond user-executed `save_memory`, `ReportDelivery` live event/scheduler wiring, full remote knowledge excerpt injection (current prompts pass ID/title/version metadata), Work Insights `requestFacts`/`dueHistory` source completeness, and unified safety/budget ceiling enforcement across all paths.
+3. The historical multi-build official QA rollup stands at **169 passed, 0 failed, 11 blocked** (not a frozen release certification); two independent fresh installs, live multi-account isolation, and live model evaluation remain pending.
+4. Native Confluence live reads and native binary PDF/DOCX/Excel uploads are not in the current manifest, and `T09` usability research was explicitly excluded for Codegeist 2026.
+- *Sources*: `manifest.yml`, `docs/CLOSURE_INTEGRATION_REVIEW.md`, `docs/submission/RELEASE_CHECKLIST.md` · *Confidence*: **High**
 
 ### 23. What remains unfinished before final submission?
 Completing the final integrated build freeze, two-site live read-only verification (`M01`–`M10`, `T01`–`T08`), authorized live model evaluation, live 4-surface UI acceptance, fresh reviewer installation link verification, live Jira Cloud screenshot & `< 5 min` video capture, final Rovo adopt/skip decision, and explicit owner submission approval.

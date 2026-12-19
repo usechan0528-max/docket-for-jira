@@ -253,13 +253,19 @@ flowchart TD
 
 ---
 
-## 7. Conceptual, Release-Gated & Planned Components
+## 7. Implementation Status Matrix (Baseline `42cab2e`)
 
 | Component | Current Status | Notes |
 |---|---|---|
-| Core `P01`–`P19` Domain Logic & Forge Resolvers/Queues | `IMPLEMENTED` / `LOCALLY_VERIFIED` | Verified via `npm run check`, `npm run test:integration`, and Round 4 QA (137/137 executed passing). |
-| Direct Anthropic Backend Adapter (`https://api.anthropic.com`) | `IMPLEMENTED` / `REQUIRES_LIVE_VERIFICATION` | Present in `manifest.yml` and `src/forge/anthropic.ts`; requires explicit encrypted `ANTHROPIC_API_KEY`, grants, and live evaluation. |
-| Jira Write Actions (`write:jira-work`) | `RELEASE_GATED` | Intentionally excluded from `manifest.yml` until two-site live read-only verification passes. |
-| Optional Guardian (`P18`) Live Activation | `RELEASE_GATED` | Implemented in `src/domain/guardian/`; disabled by default until read-only gate passes. |
-| Confluence Live Reads & Native Binary Uploads | `PLANNED` | Mocked/extracted-JSON tested locally; requires additional Forge scopes and live upload handling. |
-| Rovo Bonus Track (`rovo:agent` / `rovo:skill` / `rovo:action`) | `NEEDS_CONFIRMATION` | Pending Track B adoption decision. |
+| Core Request Fulfillment, Completion Check, Waiting On, Activity, Access Revalidation & Cache Integrity (`P14`, `P19`) | `IMPLEMENTED_AND_LOCALLY_VERIFIED` | Verified on baseline `42cab2e` (`codex/round-6-integration`): **1,295 automated tests** (365 Node, 860 Vitest, 70 Python) and **9 local browser verification suites** passing. *(Separately, 342 submission package checks and 3 narration/caption variants pass.)* |
+| Direct Anthropic Backend Adapter (`https://api.anthropic.com`) | `IMPLEMENTED_REQUIRES_LIVE_VERIFICATION` | Present in `manifest.yml` and `src/forge/anthropic.ts`; requires explicit encrypted `ANTHROPIC_API_KEY`, grants, and authorized live model evaluation. |
+| Team Approvals Beyond `save_memory` (`P05`) | `PARTIALLY_INTEGRATED` | Positive team approvals currently cover user-executed `save_memory` locally; cross-executor Jira proof, low-risk label batch approval, and exception paths remain pending. |
+| Proactive Report Scheduling Delivery (`P08`) | `PARTIALLY_INTEGRATED` | Policy configuration and `ReportDelivery` service exist (`src/forge/studio-report-delivery.ts`), while wiring to live events, scheduled re-evaluation, recipient permission re-checks, and idempotent delivery remains pending. |
+| Remote Knowledge Excerpt Injection (`P10`) | `PARTIALLY_INTEGRATED` | Runtime prompts currently pass knowledge ID, title, and version metadata; remote source re-fetch and body excerpt citation injection require live wiring and verification. |
+| Work Insights Source Completeness (`P15`) | `PARTIALLY_INTEGRATED` | `src/forge/studio-host.ts` does not yet pass `requestFacts`, and `dueHistory` persistence is pending; missing timestamps and bottlenecks remain explicitly marked unverified. |
+| Unified Limit Enforcement & 70% Notifications (`P16`–`P17`) | `PARTIALLY_INTEGRATED` | Core safety/budget controls are locally verified; unified ceiling enforcement across all reservation/scheduler/model/release paths, 70% alert delivery, and live model pricing feeds remain pending. |
+| Actual Jira Comment Posting & Field Changes (`write:jira-work`) | `DISABLED_BY_RELEASE_CONTROLS` | Intentionally excluded from `manifest.yml` until two-site live read-only verification passes. |
+| Personal Task Conversion Live Writes (`P13`) | `DISABLED_BY_RELEASE_CONTROLS` | `src/forge/interactive.ts` exposes `convertPreview` and `convertReconcile` only; live Jira issue creation writes remain blocked. |
+| Optional Guardian (`P18`) Automated Execution | `DISABLED_BY_RELEASE_CONTROLS` | Preferences are configurable and stored; automated Guardian review execution remains disabled pending multi-instance concurrency, isolation, and cost-reconciliation verification. |
+| Confluence Live Reads & Native Binary Uploads (`P10`) | `PLANNED_OR_INCOMPLETE` | Mocked/extracted-JSON tested locally; requires additional Forge scopes and live binary upload handling. |
+| Rovo Bonus Track (`rovo:agent` / `rovo:skill` / `rovo:action`) | `PLANNED_OR_INCOMPLETE` | Not declared in `manifest.yml`; pending Safety Reviewer / Project Owner adoption decision. |

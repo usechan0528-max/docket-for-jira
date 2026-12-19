@@ -50,3 +50,4 @@ To keep live demonstrations and judge reviews repeatable without residual state:
    - Remove any temporary draft instructions in `Project Settings -> Docket` so `v1` remains active.
    - Delete temporary private tasks created during the take and verify **Overview** returns to baseline counts.
 5. **No Automated External Posting**: All setup and reset steps are performed manually by an authorized test-site owner; no unattended script posts to external Jira APIs.
+6. **Local Rehearsal vs. Live Recording**: Local synthetic rehearsal results on baseline `42cab2e` are recorded separately in `17-local-demo-rehearsal.md`. Live Jira Cloud recording on a frozen build remains required for final submission assets.

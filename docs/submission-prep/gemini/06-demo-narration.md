@@ -15,7 +15,7 @@
 |---|---|---|---|---|
 | **60-Second Teaser** | `01:00` (60s) | 104 words | 104.0 WPM | Leaves comfortable pause for UI transitions |
 | **180-Second Primary Demo** | `03:00` (180s) | 302 words | 100.7 WPM | Full hero scenario (`REL-101`) + governance + personal workspace |
-| **300-Second Extended Demo** | `05:00` (300s) | 544 words | 108.8 WPM | Deep walkthrough aligned with `docs/FINAL_INTEGRATION_REVIEW.md` |
+| **300-Second Extended Demo** | `05:00` (300s) | 544 words | 108.8 WPM | Deep walkthrough aligned with `docs/CLOSURE_INTEGRATION_REVIEW.md` (baseline `42cab2e`) |
 
 ---
 

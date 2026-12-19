@@ -37,15 +37,15 @@ Docket runs natively inside Jira to verify request fulfillment against verbatim 
 
 ### Skills, Knowledge, Memory & Personal Workspace (`P09`–`P13`, `P15`)
 - **Skill Library & Builder**: 57 built-in skills across 9 categories plus a multi-step Skill Builder (max 20 steps, nesting depth 3, cycle and arbitrary-code checks).
-- **Knowledge & Long-Term Memory**: Connects approved reference sources with stale-citation detection and instant pinned-chunk purge on revocation; explicit user approval (`/remember`) for memory with `project` vs. `agent_common` scope isolation and `Run without memory`.
-- **My Tasks (`P12`–`P13`)**: Unified personal task view with per-task AI access controls (including **AI-blocked** private tasks) and user-initiated **Convert to Jira** (`RELEASE_GATED` for live writes).
-- **Opt-In Work Insights & Work Coach (`P15`)**: Personal 30-day trend comparisons with accessible tables and bounded suggestions (`Balanced`, <= 3/week, zero auto-mutations, zero team rankings).
+- **Knowledge & Long-Term Memory**: Connects approved reference sources with stale-citation detection and instant pinned-chunk purge on revocation *(current runtime prompts pass ID/title/version metadata; remote excerpt re-fetch remains partially integrated)*; explicit user approval (`/remember`) for memory with `project` vs. `agent_common` scope isolation and `Run without memory`.
+- **My Tasks (`P12`–`P13`)**: Unified personal task view with per-task AI access controls (including **AI-blocked** private tasks) and user-initiated **Convert to Jira** preview/reconciliation *(actual live Jira write creation is disabled by release controls)*.
+- **Opt-In Work Insights & Work Coach (`P15`)**: Personal 30-day trend comparisons with accessible tables and bounded suggestions (`Balanced`, <= 3/week, zero auto-mutations, zero team rankings). *(Source completeness is partially integrated: `requestFacts` forwarding and `dueHistory` persistence remain pending, so unavailable metrics display as unverified.)*
 
 ### Safety, Approvals & Budget Governance (`P05`, `P16`–`P18`)
-- **Approval Inbox**: Displays target, final text, diff, evidence, approver rules, and expiration before any external action. AI models never hold direct Jira posting authority.
+- **Approval Inbox**: Displays target, final text, diff, evidence, approver rules, and expiration before any external action. AI models never hold direct Jira posting authority. *(Positive team approvals currently cover user-executed `save_memory` locally; live Jira comment posting, field changes, and batch approvals remain disabled by release controls or partially integrated.)*
 - **Safety Engine (`P16`)**: Deterministic enforcement of root-task IDs, delegation depth/branching limits, cycle prevention, idempotency, and installation/scope **Emergency Stop**.
-- **Usage & Budget (`P17`)**: Independent call-count and monetary ceilings with atomic pre-execution reservation and unknown-outcome reconciliation holds.
-- **Optional Guardian (`P18`)**: Disabled by default (`Off`, `Observe`, `Alert`, `Intervene`, `Protect`); event-driven only for ambiguous risks, never auto-invoked on normal runs or deterministic rule blocks.
+- **Usage & Budget (`P17`)**: Independent call-count and monetary ceilings with atomic pre-execution reservation and unknown-outcome reconciliation holds. *(Unified enforcement across all scheduler/model/release paths and 70% notification delivery remain partially integrated.)*
+- **Optional Guardian (`P18`)**: Preferences (`Off`, `Observe`, `Alert`, `Intervene`, `Protect`) are configurable and stored, while automated Guardian review execution remains **disabled by release controls** pending multi-instance concurrency and cost verification.
 
 ---
 
@@ -172,7 +172,7 @@ npm run forge -- --version
 | `npm run harness:test` | Run Python harness tests (`python -m pytest -q scripts`) |
 | `npm run check` | Run Forge pin check + lint + build + `npm test` + `harness:test` |
 | `npm run test:surfaces` | Build UI and run Playwright surface browser verification against mock Bridge/fake Jira |
-| `npm run test:track-a` | Run `npm run check` plus surface, messenger, and Track C Chromium browser checks |
+| `npm run test:track-a` | Run `npm run check` plus surface, messenger, and personal-workspace Chromium browser checks |
 | `npm run test:integration` | Run `test:track-a` plus Round 2, Round 3, and Round 4 UI verification browser suites |
 | `npm run forge:preflight` | Run Forge preflight checks (`scripts/forge-preflight.mjs`) |
 | `npm run forge:stage` | Build and stage Forge bundle (`scripts/forge-stage.mjs`) |
@@ -212,10 +212,11 @@ npm run forge -- --version
 
 ## Current Limitations & Known Issues
 
-- **Live-Site Verification Pending (`RELEASE_GATED`)**: Local automated regression tests and partial development smoke checks pass, but full two-site read-only verification (`M01`–`M10`, `T01`–`T08`), live multi-account isolation tests, and live UI acceptance are still pending.
-- **Live Model Quality Evaluation Pending**: 23 live-model QA test cases remain blocked pending authorized model budget/evaluation execution.
-- **Jira Writes Disabled in Baseline**: `write:jira-work` is intentionally omitted until the read-only live gate passes; follow-up actions default to copy-only / human-reviewed drafts.
-- **Confluence & Native File Uploads**: Confluence live reads require additional scopes not in the current `manifest.yml`; PDF/DOCX/Excel citation parsing has been verified with extracted JSON fixtures rather than live native binary uploads (`docs/qa/results/retest/README.md`).
+- **Live-Site Verification Pending (`REQUIRES_LIVE_VERIFICATION`)**: On local baseline `42cab2e`, **1,295 automated tests** (365 Node, 860 Vitest, 70 Python) and **9 local browser verification suites** pass locally. The historical official QA rollup stands at **169 passed, 0 failed, 11 blocked** across prior builds (not a frozen release certification). Two-site fresh installation, live multi-account isolation, and live UI acceptance remain pending.
+- **Live Model Quality Evaluation Pending**: Live model quality evaluation remains blocked pending authorized model budget and execution on a frozen live build.
+- **Disabled by Release Controls**: Actual Jira comment posting (`write:jira-work`), Jira field changes, live personal task conversion writes (currently `convertPreview` / `convertReconcile` only), and automated Guardian review execution (`P18`) remain disabled by release controls.
+- **Partially Integrated Runtime Paths**: Proactive report scheduling (`ReportDelivery` event/scheduler wiring), full remote knowledge excerpt injection (current prompts pass ID/title/version metadata), Work Insights source completeness (`requestFacts` forwarding and `dueHistory` storage), and broader team approval execution beyond user-executed `save_memory` remain partially integrated.
+- **Confluence & Native File Uploads (`PLANNED` / Incomplete)**: Confluence live reads require additional scopes not in the current `manifest.yml`; PDF/DOCX/Excel citation parsing has been verified with extracted JSON fixtures rather than live native binary uploads.
 - **50+ Project Feeds**: Callers with more than 50 projects or partial Jira feeds display explicit `Unavailable` states rather than incomplete counts.
 - **Usability Study (`T09`)**: Explicitly excluded for Codegeist 2026; no fabricated user-study metrics are claimed.
 

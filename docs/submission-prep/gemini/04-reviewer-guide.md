@@ -118,7 +118,7 @@ Docket enforces Jira permissions server-side on every request (`api.asUser()`). 
 - **Exact Navigation**:
   1. Under **Plan your day** (or **Track project work**), click **Approval Inbox**.
   2. Inspect an item (if seeded) or the empty/read-only state.
-- **Expected Visible Result**: Displays proposed action target, final text, before/after diff, evidence reference, required approver rule, and expiry. In the read-only baseline (`write:jira-work` disabled), follow-up drafts provide safe copy-only review rather than unconfirmed Jira posting.
+- **Expected Visible Result**: Displays proposed action target, final text, before/after diff, evidence reference, required approver rule, and expiry. In the current baseline, positive team approvals cover user-executed `save_memory` locally, while live Jira comment posting, Jira field changes, and personal task conversion writes remain disabled by release controls (`write:jira-work` omitted; follow-up drafts remain copy-only).
 - **What to Notice**: AI agents cannot self-approve, escalate their own permissions, or bypass human confirmation.
 - **Value Demonstrated**: Clear accountability boundary between AI analysis and human-authorized external actions.
 - **Recovery if Unavailable**: If no pending approval items are seeded on the live read-only site, review the Approval Inbox boundary tests in `test/approval-inbox.test.mjs` and `test/personal-pages.test.tsx`.
@@ -150,11 +150,11 @@ Docket enforces Jira permissions server-side on every request (`api.asUser()`). 
 - **Exact Navigation**:
   1. Open **Skills**: browse or search the 57 built-in skills (e.g., search `"release"` -> returns release-focused skills) and inspect the Skill Builder constraints (max 20 steps, depth 3).
   2. Open **Knowledge**: inspect connected sources, citation verification (`Verify citations`), and the Memory panel (`/remember` approval workflow and `Run without memory` toggle).
-  3. Open **Coach**: verify Work Insights is opt-in, renders an accessible comparison table (`coach-table`) when consented, and contains zero team-member rankings or manager auto-reports.
+  3. Open **Coach**: verify Work Insights is opt-in, renders an accessible comparison table (`coach-table`) when consented, displays unverified indicators where source timestamps (`requestFacts`/`dueHistory`) are not yet connected, and contains zero team-member rankings or manager auto-reports.
 - **Expected Visible Result**: Stale document revisions trigger `"Stale citation. Search again."`; revoking a pinned source purges cached chunks; `agent_common` memory rejects cross-project issue keys/emails.
 - **What to Notice**: Reference documents are treated strictly as untrusted data, never executable instructions.
 - **Value Demonstrated**: Reusable skills and auditable knowledge without silent memory drift or prompt-injection escalation.
-- **Recovery if Unavailable**: Native Confluence/binary upload features remain `RELEASE_GATED` / `PLANNED`; test with connected Markdown text or inspect `test/round4-qa-studio.test.ts`.
+- **Recovery if Unavailable**: Native Confluence reads and native binary file uploads remain `PLANNED` / incomplete, and full remote knowledge excerpt injection is partially integrated (current prompts pass ID, title, and version metadata); test with connected Markdown text or inspect `test/round4-qa-studio.test.ts`.
 
 ### Step C3: Permission Revocation & Restricted Content Verification
 - **Starting Location**: Project `REL` -> **Docket** (`docket-project`) and Issue `REL-101` / `REL-108`.
@@ -176,7 +176,7 @@ Docket enforces Jira permissions server-side on every request (`api.asUser()`). 
   1. Inspect current execution state (`Active` vs. `Stopped`) and safety/budget governance summary.
   2. Trigger **Emergency Stop** (non-destructive; halts new runs and queued executions) and verify status updates immediately.
   3. Click **Resume** to restore normal operation for subsequent reviewers.
-- **Expected Visible Result**: Emergency Stop immediately halts queued runs, scheduled triggers, and Guardian without auto-replaying stale queued items on resume.
+- **Expected Visible Result**: Emergency Stop immediately halts queued runs and scheduled triggers without auto-replaying stale queued items on resume. *(Automated Guardian review execution remains disabled by release controls in the current baseline.)*
 - **What to Notice**: Non-Jira-Admins cannot invoke `execution.control` mutations.
 - **Value Demonstrated**: Deterministic operational kill-switch independent of AI model behavior.
 - **Recovery if Unavailable**: If you are not a Jira Administrator on the review site, verify Emergency Stop and budget reservation behavior via `test/safety.test.ts`, `test/budget.test.ts`, and `test/execution-control-ui.test.tsx`.

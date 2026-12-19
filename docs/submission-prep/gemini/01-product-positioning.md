@@ -2,7 +2,7 @@
 
 > **Document Status**: Draft for Codegeist 2026 submission preparation (`docs/submission-prep/gemini/01-product-positioning.md`).
 > **Scope**: Full product target (`P01`–`P19`, `docs/PRD.md`, `docs/SPEC.md`).
-> **Accuracy Notice**: All capabilities below distinguish between implemented/locally verified behavior and release-gated or live-verification-pending items. See [11-claims-register.md](./11-claims-register.md) for claim-by-claim evidence.
+> **Accuracy Notice**: All capabilities below distinguish between implemented/locally verified behavior, partially integrated runtime paths, release-gated controls (such as live Jira writes and automated Guardian execution), and live-verification-pending items on baseline `42cab2e`. See [11-claims-register.md](./11-claims-register.md) for claim-by-claim evidence.
 
 ---
 
@@ -63,7 +63,7 @@ Modern delivery teams rely on Jira to track work, yet Jira's workflow status fie
 7. **Who should follow up?** (Role-scoped views—Waiting on me, Waiting on others, Team waiting—and human-reviewed follow-up drafts.)
 8. **What actions require human approval?** (Explicit confirmation in the **Approval Inbox** before any external write or state change.)
 
-Docket pairs this evidence engine with configurable AI teams (`P01`–`P19`). Users can assemble personal AI teams in **AI Studio** from 11 base roles and 9 team templates, connect reusable skills and approved knowledge sources, and manage private tasks alongside Jira work—while keeping personal workspaces strictly isolated from shared Project AI Teams. Every run is governed by a deterministic Safety Engine (`P16`), atomic Usage & Budget reservations (`P17`), optional Event-driven Guardian oversight (`P18`), and a hybrid shared analysis engine (`P19`).
+Docket pairs this evidence engine with configurable AI teams targeting `P01`–`P19`. Users can assemble personal AI teams in **AI Studio** from 11 base roles and 9 team templates, connect reusable skills and approved knowledge sources, and manage private tasks alongside Jira work—while keeping personal workspaces strictly isolated from shared Project AI Teams. Execution is governed by a deterministic Safety Engine (`P16`), atomic Usage & Budget reservations (`P17`), optional Event-driven Guardian preferences (`P18`, disabled by release controls in the current baseline), and a hybrid shared analysis engine (`P19`). Live Jira writes remain disabled by release controls pending live read-only verification.
 
 *(315 words)*
 
@@ -124,8 +124,8 @@ Docket for Jira is designed around verifiable operational boundaries rather than
 |---|---|---|---|
 | **Personal AI Teams** (`P01`, `P03`, `P06`–`P08`) | Owned by an individual user; explicitly linked to 0 or more Jira projects | Personal triage, private task tracking, custom workflows, and cross-project briefings | Never automatically delegate to a Project Shared AI Team; never share private tasks, chats, or memories without explicit user action. |
 | **Shared Project Analysis** (`P02`, `P14`, `P19`) | One shared Project AI Team per Jira project; configured by Project Administrators | Consistent project-wide request extraction, Completion Check, Waiting On, and Agent Activity | Restricted to shared issue content; excludes restricted comments; revalidates every viewer's Jira access on every read. |
-| **Human Approval** (`P05`) | Executed by designated human approvers / requesters in **Approval Inbox** | Explicit review of target, final text, diff, evidence, and expiry before any external write | AI models hold zero direct posting authority; writes execute only in `asUser()` context after version/hash/dedup checks. *(Live Jira write scope `write:jira-work` is currently `RELEASE_GATED` pending read-only live verification.)* |
-| **Configurable Execution Controls** (`P16`–`P18`) | Enforced deterministically by the server (Safety Engine, Usage & Budget, optional Guardian) | Prevent runaway delegation, duplicate actions, stale writes, and budget overruns | Cannot be bypassed by prompts, project instructions, leader presets, or P05 exceptions; Emergency Stop halts queued runs, scheduled triggers, and Guardian immediately. |
+| **Human Approval** (`P05`) | Executed by designated human approvers / requesters in **Approval Inbox** | Explicit review of target, final text, diff, evidence, and expiry before any external write | AI models hold zero direct posting authority; positive team approvals currently cover user-executed `save_memory` locally, while live Jira comment posting, Jira field changes, and personal task conversion writes remain `DISABLED_BY_RELEASE_CONTROLS` (`write:jira-work` omitted). |
+| **Configurable Execution Controls** (`P16`–`P18`) | Enforced deterministically by the server (Safety Engine, Usage & Budget, Guardian preferences) | Prevent runaway delegation, duplicate actions, stale writes, and budget overruns | Cannot be bypassed by prompts, project instructions, leader presets, or P05 exceptions; Emergency Stop halts queued runs and scheduled triggers immediately. Automated Guardian execution (`P18`) remains disabled by release controls pending multi-instance concurrency and cost verification. |
 
 ---
 

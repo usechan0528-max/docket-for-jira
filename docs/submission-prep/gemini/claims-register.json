@@ -1,5 +1,6 @@
 {
-  "schemaVersion": "1.0.0",
+  "schemaVersion": "1.1.0",
+  "baselineCommit": "42cab2ea9bc91ee1817a07fc3f934c8265715607",
   "generatedFor": "Docket for Jira — Codegeist 2026 Submission Package",
   "claims": [
     {
@@ -14,7 +15,7 @@
       "classification": "READY_FOR_PUBLICATION",
       "safePublicationWording": "Docket runs natively inside Jira Cloud on Atlassian Forge (nodejs26.x) across five Jira UI modules.",
       "remainingConfirmation": "Confirm final frozen build version",
-      "owner": "Codex (Track A)"
+      "owner": "Integration Owner"
     },
     {
       "claimId": "CLM-02",
@@ -22,13 +23,13 @@
       "relatedPrd": ["P14"],
       "sourceFiles": ["src/domain/requests/evaluate.ts", "ui/shell/ProjectPages.tsx"],
       "testEvidence": ["test/request-engine.test.mjs", "test/request-analysis.test.ts"],
-      "liveEvidence": "Single-account smoke on KAN-1 and DD-1 (docs/qa/results/retest/README.md)",
+      "liveEvidence": "Historical single-account smoke on KAN-1 and DD-1 (historical rollup: 169 passed, 0 failed, 11 blocked)",
       "implementationStatus": "IMPLEMENTED",
       "confidenceLevel": "high",
       "classification": "LOCAL_EVIDENCE_ONLY",
-      "safePublicationWording": "Docket is designed and locally verified to separate Jira status, reply linkage, and request fulfillment without mutating Jira status.",
-      "remainingConfirmation": "Complete live M05 and T04 on populated issues",
-      "owner": "Claude (Track B)"
+      "safePublicationWording": "Docket is implemented and locally verified to separate Jira status, reply linkage, and request fulfillment without mutating Jira status.",
+      "remainingConfirmation": "Complete live M05 and T04 on frozen build",
+      "owner": "Safety & Permissions Reviewer"
     },
     {
       "claimId": "CLM-03",
@@ -36,13 +37,13 @@
       "relatedPrd": ["P01", "P02"],
       "sourceFiles": ["src/forge/channels.ts", "src/domain/delegation.ts"],
       "testEvidence": ["test/team-channels.test.ts", "test/delegation.test.ts"],
-      "liveEvidence": "Single-account deployment check (TC-C-042)",
+      "liveEvidence": "Historical single-account deployment check (TC-C-042)",
       "implementationStatus": "IMPLEMENTED",
       "confidenceLevel": "high",
       "classification": "LOCAL_EVIDENCE_ONLY",
       "safePublicationWording": "Personal AI Teams and Project Shared AI Teams enforce separate storage, chats, memories, and delegation boundaries in code and local tests.",
-      "remainingConfirmation": "Live two-account isolation (T02, M01)",
-      "owner": "Codex / Claude"
+      "remainingConfirmation": "Live multi-account isolation (T02, M01)",
+      "owner": "Integration Owner / Safety Reviewer"
     },
     {
       "claimId": "CLM-04",
@@ -50,13 +51,13 @@
       "relatedPrd": ["P05", "P14"],
       "sourceFiles": ["src/index.ts", "src/forge/permissions.ts", "src/forge/project-evidence.ts"],
       "testEvidence": ["test/access.test.ts", "test/background-access.test.ts", "test/project-evidence.test.ts"],
-      "liveEvidence": "Single-account Project Settings role revocation (docs/FORGE_SETUP.md)",
+      "liveEvidence": "Historical single-account Project Settings role revocation (docs/FORGE_SETUP.md)",
       "implementationStatus": "IMPLEMENTED",
       "confidenceLevel": "high",
       "classification": "LOCAL_EVIDENCE_ONLY",
-      "safePublicationWording": "Server-side resolvers revalidate Jira access via api.asUser() and exclude restricted comments from shared analysis (verified in automated tests; live two-account check pending).",
-      "remainingConfirmation": "Live two-account restricted comment verification (TC-B-024, T07)",
-      "owner": "Claude (Track B)"
+      "safePublicationWording": "Server-side resolvers revalidate Jira access via api.asUser() and exclude restricted comments from shared analysis (verified in local automated tests; live multi-account check pending).",
+      "remainingConfirmation": "Live multi-account restricted comment verification (TC-B-024, T07)",
+      "owner": "Safety & Permissions Reviewer"
     },
     {
       "claimId": "CLM-05",
@@ -70,21 +71,21 @@
       "classification": "READY_FOR_PUBLICATION",
       "safePublicationWording": "AI Studio includes 11 base roles plus Custom, 9 team templates, max 15 AI members per team, 57 built-in skills, and a zero-write Playground preview.",
       "remainingConfirmation": "Final live UI acceptance",
-      "owner": "Track C / Codex"
+      "owner": "Integration Owner"
     },
     {
       "claimId": "CLM-06",
-      "exactWording": "AI models hold zero direct Jira posting authority; every proposed write goes through Approval Inbox with human confirmation, version/hash checks, and asUser() execution.",
+      "exactWording": "AI models hold zero direct Jira posting authority; every proposed external action goes through Approval Inbox with human confirmation, version/hash checks, and asUser() execution.",
       "relatedPrd": ["P05"],
-      "sourceFiles": ["src/domain/approvals/service.ts", "src/domain/actions/executor.ts"],
+      "sourceFiles": ["src/domain/approvals/service.ts", "src/domain/actions/executor.ts", "src/forge/interactive.ts"],
       "testEvidence": ["test/approval-inbox.test.mjs", "test/jira-actions.test.mjs", "test/host-approvals.test.ts"],
       "liveEvidence": "None (write:jira-work omitted in read-only baseline)",
-      "implementationStatus": "IMPLEMENTED",
+      "implementationStatus": "PARTIALLY_INTEGRATED",
       "confidenceLevel": "high",
-      "classification": "RELEASE_GATED",
-      "safePublicationWording": "AI models hold zero direct Jira posting authority; Approval Inbox and asUser() write guards are implemented, while live write:jira-work remains release-gated until read-only verification completes.",
-      "remainingConfirmation": "Authorize and verify live Jira writes post read-only gate",
-      "owner": "Codex / Claude"
+      "classification": "DISABLED_BY_RELEASE_CONTROLS",
+      "safePublicationWording": "AI models hold zero direct Jira posting authority; positive team approvals currently cover user-executed save_memory locally, while actual Jira comment posting, Jira field changes, and personal task conversion writes remain disabled by release controls.",
+      "remainingConfirmation": "Complete cross-executor Jira proof, batch approvals, and post-gate write:jira-work verification",
+      "owner": "Integration Owner / Safety Reviewer"
     },
     {
       "claimId": "CLM-07",
@@ -93,10 +94,10 @@
       "sourceFiles": ["manifest.yml"],
       "testEvidence": ["test/manifest.test.mjs"],
       "liveEvidence": "None",
-      "implementationStatus": "RELEASE_GATED",
+      "implementationStatus": "DISABLED_BY_RELEASE_CONTROLS",
       "confidenceLevel": "high",
       "classification": "REMOVE_FROM_SUBMISSION",
-      "safePublicationWording": "Do not publish. State that the current manifest is read-only (read:jira-work, storage:app) and Jira write actions are release-gated.",
+      "safePublicationWording": "Do not publish. State that the current manifest is read-only (read:jira-work, storage:app) and actual Jira comment posting, field changes, and personal task conversion writes are disabled by release controls.",
       "remainingConfirmation": "None",
       "owner": "All"
     },
@@ -107,12 +108,12 @@
       "sourceFiles": ["src/domain/safety.ts", "src/domain/runs.ts", "src/forge/execution.ts"],
       "testEvidence": ["test/safety.test.ts", "test/runs.test.ts", "test/execution-control-ui.test.tsx"],
       "liveEvidence": "None",
-      "implementationStatus": "IMPLEMENTED",
+      "implementationStatus": "PARTIALLY_INTEGRATED",
       "confidenceLevel": "high",
       "classification": "LOCAL_EVIDENCE_ONLY",
-      "safePublicationWording": "Deterministic Safety Engine controls and Emergency Stop are implemented and verified in automated regression tests (live queue-halt replay pending).",
+      "safePublicationWording": "Deterministic Safety Engine controls and Emergency Stop are implemented and verified in local automated tests; selective recovery/reconciliation UI and live queue-halt replay remain pending.",
       "remainingConfirmation": "Live Emergency Stop verification",
-      "owner": "Codex (Track A)"
+      "owner": "Integration Owner"
     },
     {
       "claimId": "CLM-09",
@@ -121,40 +122,40 @@
       "sourceFiles": ["src/domain/budget.ts", "src/forge/database.ts"],
       "testEvidence": ["test/budget.test.ts", "test/billing-evidence.test.ts"],
       "liveEvidence": "Bounded SQL counter tested in Sol trial (docs/FORGE_SETUP.md)",
-      "implementationStatus": "IMPLEMENTED",
+      "implementationStatus": "PARTIALLY_INTEGRATED",
       "confidenceLevel": "high",
       "classification": "LOCAL_EVIDENCE_ONLY",
-      "safePublicationWording": "Atomic pre-execution budget reservation is implemented and locally verified; live concurrent billing reconciliation remains pending.",
-      "remainingConfirmation": "Live concurrent reservation verification (M03, T03)",
-      "owner": "Codex (Track A)"
+      "safePublicationWording": "Atomic pre-execution budget reservation is implemented and locally verified; unified ceiling enforcement across all scheduler/model/release paths, 70% alert delivery, and live billing reconciliation remain pending.",
+      "remainingConfirmation": "Live concurrent reservation verification (M03, T03) and unified path wiring",
+      "owner": "Integration Owner"
     },
     {
       "claimId": "CLM-10",
       "exactWording": "Optional Event-driven Guardian (P18) is never auto-invoked on normal operations or deterministic rule violations and cannot approve or write to Jira.",
       "relatedPrd": ["P18"],
-      "sourceFiles": ["src/domain/guardian/guardian.ts", "src/domain/guardian/triage.ts"],
+      "sourceFiles": ["src/domain/guardian/guardian.ts", "src/domain/guardian/triage.ts", "ui/shell/GuardianPreferences.tsx"],
       "testEvidence": ["test/guardian.test.mjs", "test/host-guardian.test.ts"],
-      "liveEvidence": "Disabled in baseline",
-      "implementationStatus": "IMPLEMENTED",
+      "liveEvidence": "Disabled by release controls",
+      "implementationStatus": "DISABLED_BY_RELEASE_CONTROLS",
       "confidenceLevel": "high",
-      "classification": "RELEASE_GATED",
-      "safePublicationWording": "Optional Event-driven Guardian is implemented, disabled by default, and release-gated pending read-only live verification.",
-      "remainingConfirmation": "Live authorized Guardian test",
-      "owner": "Claude (Track B)"
+      "classification": "DISABLED_BY_RELEASE_CONTROLS",
+      "safePublicationWording": "Guardian preferences are configurable and stored, while automated Guardian review execution remains disabled by release controls pending multi-instance concurrency, isolation, and cost verification.",
+      "remainingConfirmation": "Multi-instance concurrency, isolation, and live cost verification before activation",
+      "owner": "Safety & Permissions Reviewer"
     },
     {
       "claimId": "CLM-11",
-      "exactWording": "Hybrid Shared Analysis (P19) evaluates deterministic rules with 0 model calls and deduplicates per-issue ingestion per access scope and input version.",
+      "exactWording": "Hybrid Shared Analysis (P19) evaluates deterministic rules with 0 model calls and deduplicates per-issue ingestion per access scope and input version, preserving all 5,000 concurrent in-flight results locally.",
       "relatedPrd": ["P19"],
-      "sourceFiles": ["src/analysis.ts", "src/domain/requests/engine.ts"],
-      "testEvidence": ["test/request-engine.test.mjs", "test/project-runtime.test.mjs"],
+      "sourceFiles": ["src/analysis.ts", "src/domain/facts.ts", "src/domain/requests/engine.ts"],
+      "testEvidence": ["test/closure-cache.test.ts", "test/final-local-shared-analysis-scale.test.ts", "test/request-engine.test.mjs"],
       "liveEvidence": "Rule-only smoke on KAN-1 and DD-1 (TC-A-033)",
       "implementationStatus": "IMPLEMENTED",
       "confidenceLevel": "high",
       "classification": "LOCAL_EVIDENCE_ONLY",
-      "safePublicationWording": "Hybrid Shared Analysis evaluates deterministic rules before invoking models (verified locally; live 25+ issue scale testing pending).",
-      "remainingConfirmation": "Live 25+ issue sync and missed-event recovery (T06)",
-      "owner": "Codex (Track A)"
+      "safePublicationWording": "Hybrid Shared Analysis evaluates deterministic rules before invoking models and preserves 5,000 concurrent in-flight results in local domain tests; live Forge queue throughput and failure recovery remain pending.",
+      "remainingConfirmation": "Live Forge queue throughput, checkpointing, and failure-recovery measurement (T06)",
+      "owner": "Integration Owner"
     },
     {
       "claimId": "CLM-12",
@@ -162,47 +163,47 @@
       "relatedPrd": ["P14", "P19"],
       "sourceFiles": ["manifest.yml", "src/forge/anthropic.ts"],
       "testEvidence": ["test/anthropic.test.ts"],
-      "liveEvidence": "23 live-model TCs blocked (docs/qa/results/retest/README.md)",
-      "implementationStatus": "PARTIALLY_IMPLEMENTED",
+      "liveEvidence": "Live model evaluation blocked in historical official QA rollup",
+      "implementationStatus": "IMPLEMENTED_REQUIRES_LIVE_VERIFICATION",
       "confidenceLevel": "high",
       "classification": "REMOVE_FROM_SUBMISSION",
-      "safePublicationWording": "Do not publish. State that manifest.yml declares backend egress to https://api.anthropic.com under explicit grant and budget controls, while live model evaluation is pending.",
-      "remainingConfirmation": "Execute 23 live-model evaluation TCs and confirm provider",
-      "owner": "User / Codex"
+      "safePublicationWording": "Do not publish. State that manifest.yml declares backend egress to https://api.anthropic.com under explicit grant and budget controls, while live model quality evaluation remains pending authorization.",
+      "remainingConfirmation": "Execute authorized live-model evaluation and confirm provider",
+      "owner": "Project Owner / Integration Owner"
     },
     {
       "claimId": "CLM-13",
       "exactWording": "AI-blocked personal tasks in My Tasks are excluded from search, summaries, memory, and reports; Work Insights is opt-in with accessible tables and zero team rankings.",
       "relatedPrd": ["P12", "P13", "P15"],
-      "sourceFiles": ["src/domain/workspace/private-tasks.ts", "src/domain/insights/index.ts", "ui/coach/CoachView.tsx"],
+      "sourceFiles": ["src/domain/workspace/private-tasks.ts", "src/forge/interactive.ts", "src/forge/studio-host.ts", "ui/coach/CoachView.tsx"],
       "testEvidence": ["test/workspace-private-tasks.test.mjs", "test/round4-report-insights.test.ts", "test/ui-verification.test.tsx"],
-      "liveEvidence": "My Tasks persistence smoke (TC-C-043)",
-      "implementationStatus": "IMPLEMENTED",
+      "liveEvidence": "Historical My Tasks persistence smoke (TC-C-043)",
+      "implementationStatus": "PARTIALLY_INTEGRATED",
       "confidenceLevel": "high",
       "classification": "LOCAL_EVIDENCE_ONLY",
-      "safePublicationWording": "AI-blocked personal task controls and opt-in Work Insights with accessible tables are implemented and locally verified.",
-      "remainingConfirmation": "Live Track C UI acceptance",
-      "owner": "Track C / Codex"
+      "safePublicationWording": "AI-blocked personal task controls and opt-in Work Insights with accessible tables are locally verified; personal task conversion is limited to preview/reconcile (live writes disabled by release controls) and Work Insights source completeness (requestFacts/dueHistory) remains partially integrated.",
+      "remainingConfirmation": "Wire requestFacts/dueHistory and complete live UI acceptance",
+      "owner": "Integration Owner"
     },
     {
       "claimId": "CLM-14",
       "exactWording": "Knowledge sources verify citations against current revisions, purge pinned chunks on revocation, and treat reference text as untrusted data; Memory requires explicit /remember approval.",
       "relatedPrd": ["P10", "P11"],
-      "sourceFiles": ["src/domain/knowledge/knowledge.ts", "src/domain/memory/memory.ts"],
-      "testEvidence": ["test/round4-qa-studio.test.ts", "test/knowledge-memory.test.mjs"],
+      "sourceFiles": ["src/domain/knowledge/knowledge.ts", "src/domain/memory/memory.ts", "src/workflow.ts"],
+      "testEvidence": ["test/round4-qa-studio.test.ts", "test/knowledge-memory.test.mjs", "test/closure-claude-agent-context.test.ts"],
       "liveEvidence": "None",
-      "implementationStatus": "IMPLEMENTED",
+      "implementationStatus": "PARTIALLY_INTEGRATED",
       "confidenceLevel": "high",
       "classification": "LOCAL_EVIDENCE_ONLY",
-      "safePublicationWording": "Citation verification, pinned-chunk revocation purge, and explicit /remember approval are implemented and verified in local tests.",
-      "remainingConfirmation": "Live Knowledge/Memory UI acceptance",
-      "owner": "Claude / Codex"
+      "safePublicationWording": "Citation verification, pinned-chunk revocation purge, and explicit /remember approval are locally verified; current runtime prompts pass knowledge ID, title, and version metadata while remote excerpt re-fetch remains partially integrated.",
+      "remainingConfirmation": "Wire remote excerpt re-fetch and live revocation check",
+      "owner": "Integration Owner / Safety Reviewer"
     },
     {
       "claimId": "CLM-15",
       "exactWording": "Native Confluence live search and native PDF/DOCX/Excel binary uploads work out of the box in the current Forge manifest.",
       "relatedPrd": ["P10"],
-      "sourceFiles": ["manifest.yml", "docs/qa/results/retest/README.md"],
+      "sourceFiles": ["manifest.yml", "docs/CLOSURE_INTEGRATION_REVIEW.md"],
       "testEvidence": ["test/round4-qa-studio.test.ts"],
       "liveEvidence": "None",
       "implementationStatus": "PLANNED",
@@ -214,17 +215,17 @@
     },
     {
       "claimId": "CLM-16",
-      "exactWording": "Automated local verification passes (npm run check, npm run test:integration, and Round 4 QA retest: 137/137 executed cases passing, 0 failures; 43 live-site/live-model cases blocked).",
+      "exactWording": "On local baseline 42cab2e (codex/round-6-integration), 1,295 automated tests (365 Node, 860 Vitest, 70 Python) and 9 local browser verification suites pass; separately 342 submission package checks and 3 narration/caption variants pass. Historical official QA rollup: 169 passed, 0 failed, 11 blocked across prior builds.",
       "relatedPrd": ["P01", "P19"],
-      "sourceFiles": ["docs/qa/results/retest/README.md", "package.json"],
-      "testEvidence": ["docs/qa/results/retest/results.json"],
-      "liveEvidence": "4 of 137 executed were single-account dev smoke checks",
+      "sourceFiles": ["docs/CLOSURE_INTEGRATION_REVIEW.md", "package.json", "scripts/round5-rollup.mjs"],
+      "testEvidence": ["npm run check", "npm run test:integration", "node test/claude-ui-browser.mjs", "docs/submission-prep/gemini/validation/validate-package.mjs", "docs/submission-prep/gemini/validation/validate-narration.mjs"],
+      "liveEvidence": "Historical multi-build rollup: 169 passed, 0 failed, 11 blocked (not a frozen release certification)",
       "implementationStatus": "LOCALLY_VERIFIED",
       "confidenceLevel": "high",
       "classification": "READY_FOR_PUBLICATION",
-      "safePublicationWording": "Automated local verification passes with 137/137 executed Round 4 QA checks passing and 0 failures; 43 live-site and live-model checks remain tracked separately.",
+      "safePublicationWording": "On local baseline 42cab2e, 1,295 automated tests (365 Node, 860 Vitest, 70 Python) and 9 local browser verification suites pass; separately, 342 submission package checks and 3 narration/caption variants pass. The historical official QA rollup stands at 169 passed, 0 failed, and 11 blocked across prior builds and is not presented as a frozen release certification.",
       "remainingConfirmation": "Re-run on final frozen submission commit",
-      "owner": "Codex (Track A)"
+      "owner": "Integration Owner"
     },
     {
       "claimId": "CLM-17",
@@ -238,7 +239,7 @@
       "classification": "REMOVE_FROM_SUBMISSION",
       "safePublicationWording": "Do not publish. Never claim certifications, Marketplace approval, or production readiness.",
       "remainingConfirmation": "Confirm Runs on Atlassian egress disclosure only",
-      "owner": "User"
+      "owner": "Project Owner"
     },
     {
       "claimId": "CLM-18",
@@ -258,15 +259,15 @@
       "claimId": "CLM-19",
       "exactWording": "Reviewer installation link is verified on a second independent Jira Cloud site and ready for judging.",
       "relatedPrd": ["P01"],
-      "sourceFiles": ["docs/submission/RELEASE_CHECKLIST.md"],
+      "sourceFiles": ["docs/CLOSURE_INTEGRATION_REVIEW.md", "docs/submission/RELEASE_CHECKLIST.md"],
       "testEvidence": [],
-      "liveEvidence": "Pending (TC-A-M10, TC-A-T01 blocked)",
-      "implementationStatus": "RELEASE_GATED",
+      "liveEvidence": "Pending (two fresh independent site installs required)",
+      "implementationStatus": "REQUIRES_LIVE_VERIFICATION",
       "confidenceLevel": "high",
       "classification": "REQUIRES_LIVE_VERIFICATION",
-      "safePublicationWording": "Keep placeholder [CONFIRM FINAL INSTALLATION URL] until second-site fresh installation succeeds.",
-      "remainingConfirmation": "Complete fresh install on second independent Jira Cloud site",
-      "owner": "Codex / User"
+      "safePublicationWording": "Keep placeholder [CONFIRM FINAL INSTALLATION URL] until two fresh independent site installations succeed on the frozen build.",
+      "remainingConfirmation": "Complete fresh installs on two independent Jira Cloud sites",
+      "owner": "Integration Owner / Project Owner"
     },
     {
       "claimId": "CLM-20",
@@ -275,12 +276,26 @@
       "sourceFiles": ["manifest.yml"],
       "testEvidence": [],
       "liveEvidence": "None",
-      "implementationStatus": "NEEDS_CONFIRMATION",
+      "implementationStatus": "PLANNED",
       "confidenceLevel": "high",
-      "classification": "REQUIRES_LIVE_VERIFICATION",
-      "safePublicationWording": "Omit Rovo bonus-track claims unless Track B adopts, implements, and live-verifies Rovo modules.",
+      "classification": "REMOVE_FROM_SUBMISSION",
+      "safePublicationWording": "Omit Rovo bonus-track claims unless adopted, implemented, and live-verified.",
       "remainingConfirmation": "Final Rovo adopt vs. skip decision",
-      "owner": "Claude (Track B) / User"
+      "owner": "Safety Reviewer / Project Owner"
+    },
+    {
+      "claimId": "CLM-21",
+      "exactWording": "Proactive report scheduling automatically delivers recurring reports with live permission re-checks and fallback escalation.",
+      "relatedPrd": ["P08"],
+      "sourceFiles": ["src/forge/studio-reporting.ts", "src/forge/studio-report-delivery.ts"],
+      "testEvidence": ["test/studio-reporting.test.ts"],
+      "liveEvidence": "None",
+      "implementationStatus": "PARTIALLY_INTEGRATED",
+      "confidenceLevel": "high",
+      "classification": "PARTIALLY_INTEGRATED",
+      "safePublicationWording": "Reporting policies, preview, and ReportDelivery retry logic exist locally, while wiring to live events, scheduled re-evaluation, recipient permission re-checks, and idempotent delivery remains pending.",
+      "remainingConfirmation": "Wire ReportDelivery to live events, scheduler, and activity log",
+      "owner": "Integration Owner"
     }
   ]
 }
