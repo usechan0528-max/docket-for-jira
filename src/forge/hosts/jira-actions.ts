@@ -157,6 +157,21 @@ export class RevisionDispatchStore implements DispatchStore {
   }
 }
 
+import {trackPending,type PendingAction} from "../pending-actions.js";
+
+const pendingKey="jira-actions:pending";
+function remember(deps:JiraActionsHostDeps,caller:Caller,d:StoredDraft,remove=false){
+  return deps.revisions.transition<PendingAction[],void>(personal(caller),pendingKey,[],items=>({
+    state:trackPending(items,d,remove),result:undefined
+  }));
+}
+
+async function canRecover(deps:JiraActionsHostDeps,caller:Caller,d:StoredDraft){
+  const client=deps.jira.asUser({installationId:caller.installationId,accountId:caller.accountId});
+  const target=targetOf(d.payload);
+  return client && await client.readTarget(target) && await client.hasPermission(d.payload.kind,target)===true;
+}
+
 // ---- owner-private draft store ----
 
 /** A reviewed Jira change waiting for its owner's confirmation. Owner-only, personal scope. */
@@ -325,6 +340,7 @@ const schema = z.discriminatedUnion("action", [
     action: z.literal("draft"), idempotencyKey: ids.key, actionId: ids.id.optional(), expectedVersion: positive.optional(),
     payload: z.record(z.string(), z.unknown())
   }),
+  z.strictObject({ action: z.literal("pending") }),
   z.strictObject({ action: z.literal("get"), actionId: ids.id }),
   z.strictObject({ action: z.literal("preview"), actionId: ids.id }),
   z.strictObject({
@@ -360,6 +376,19 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
 
     switch (c.action) {
       case "draft": return saveDraft(deps, caller, c);
+      case "pending": {
+        const items=(await deps.revisions.read<PendingAction[]>(personal(caller),pendingKey))?.value ?? [];
+        const result=[];
+        for(const item of items){
+          const d=await readDraft(deps.revisions,caller,item.actionId);
+          if(!d || d.draftVersion!==item.draftVersion || d.payloadHash!==item.payloadHash) continue;
+          const sent=await dispatchOf(deps,caller,d.actionId,d.draftVersion);
+          if(!sent || sent.accountId!==caller.accountId || !["unknown","sending","succeeded"].includes(sent.status)) continue;
+          if(await canRecover(deps,caller,d))
+            result.push({actionId:d.actionId,draftVersion:d.draftVersion,kind:d.payload.kind,updatedAt:d.updatedAt});
+        }
+        return ok(result);
+      }
       case "get": {
         const d = await readDraft(deps.revisions, caller, c.actionId);
         return d ? ok(await draftView(deps, caller, d)) : fail("NOT_AVAILABLE");
@@ -384,11 +413,14 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
         }
         const ports = await actionDeps(deps, caller, targetOf(d.payload));
         if (!ports) return fail("NOT_AVAILABLE");
+        await remember(deps,caller,d);
         const result = await executeAction({
           caller: ctx, draft: toActionDraft(d),
           confirmation: { confirmed: true, payloadHash: c.payloadHash, draftVersion: c.draftVersion, idempotencyKey: c.idempotencyKey }
         }, ports);
         if (!result.ok) await releaseLock(deps, caller, d);
+        const sent=await dispatchOf(deps,caller,d.actionId,d.draftVersion);
+        if(!sent || !["unknown","sending"].includes(sent.status)) await remember(deps,caller,d,true);
         return result.ok ? ok(result.data) : fail(actionCode(result.code));
       }
       case "reconcile": {
@@ -397,7 +429,9 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
         if (c.draftVersion !== d.draftVersion) return fail("STALE_DRAFT");
         const ports = await actionDeps(deps, caller, targetOf(d.payload));
         if (!ports) return fail("NOT_AVAILABLE");
+        if(!await canRecover(deps,caller,d)) return fail("NOT_AVAILABLE");
         const result = await reconcileAction({ caller: ctx, actionId: c.actionId, draftVersion: c.draftVersion }, ports);
+        if(result.ok) await remember(deps,caller,d,true);
         return result.ok ? ok(result.data) : fail(actionCode(result.code));
       }
       case "requestApproval": {

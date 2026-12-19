@@ -190,7 +190,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
     if(routeName==="workspace.call" && global)
       return workspaceHost(workspaceDeps(store,caller),caller,input);
     if(routeName==="jira.actions" && global) {
-      const review=["draft","preview","reconcile","convertPreview","convertReconcile"];
+      const review=["pending","draft","preview","reconcile","convertPreview","convertReconcile"];
       const gated=["confirm","convertConfirm","requestApproval"];
       if(!review.includes(action) && !(FIRST_INTEGRATION_GATES.jiraWrites && gated.includes(action)))
         return fail("DISABLED");

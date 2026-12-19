@@ -275,7 +275,7 @@ function Conversion({item}:{item:Task}){
       </div>
     </form>
     {notice && <p role="status">{notice}</p>}
-    {pending!==undefined && <button type="button" onClick={()=>void submit(pending)}>Check Jira result</button>}
+    <button type="button" onClick={()=>void submit(pending ?? item.version)}>Check Jira result</button>
     {preview && preview.taskId===item.id && preview.taskVersion===item.version && <section aria-label="Jira preview" style={{overflowWrap:"anywhere"}}>
       <strong>Project {preview.projectId} · Issue type {preview.issueTypeId}</strong>
       <p>{preview.visibility.message}</p>
@@ -628,7 +628,28 @@ const jiraPreview=z.object({draft:jiraDraft,before:z.record(z.string(),z.unknown
 const changes={comment:["Comment text","body"],assignee:["Assignee account ID","accountId"],
   priority:["Priority ID","priorityId"],due_date:["Due date","dueDate"],transition:["Transition ID","transitionId"]} as const;
 
+const pendingChanges=z.array(z.object({actionId:z.string(),draftVersion:z.number().int().positive(),
+  kind:z.string(),updatedAt:z.string()}));
+
 function JiraChange(){
+  const [pending,setPending]=useState<z.infer<typeof pendingChanges>>([]);
+  async function recover(item?:typeof pending[number]){
+    if(lock.current) return;
+    lock.current=true;
+    setBusy(true);
+    setPending([]);
+    try{
+      if(item){
+        const {actionId,draftVersion}=item;
+        z.object({status:z.literal("succeeded")}).parse(await request("jira.actions",{action:"reconcile",actionId,draftVersion}));
+        setNotice("Jira change verified.");
+        if(review?.draft.actionId===actionId){setReview(undefined);setUnknown(false);}
+      }
+      setPending(pendingChanges.parse(await request("jira.actions",{action:"pending"})));
+    }catch{
+      setNotice("Unable to verify pending changes. Check again before posting.");
+    }finally{lock.current=false;setBusy(false);}
+  }
   const [kind,setKind]=useState<keyof typeof changes>("comment");
   const [review,setReview]=useState<z.infer<typeof jiraPreview>>();
   const [notice,setNotice]=useState("");
@@ -666,6 +687,10 @@ function JiraChange(){
   }
   return <details>
     <summary>Prepare a Jira change</summary>
+    <button type="button" disabled={busy} onClick={()=>void recover()}>Find pending changes</button>
+    {pending.map(item=><p key={item.actionId}>{item.kind} · {item.updatedAt} · Version {item.draftVersion}{" "}
+      <button type="button" disabled={busy} onClick={()=>void recover(item)}>Check posting result</button>
+    </p>)}
     <form onChange={()=>{setNotice("");setReview(undefined);}} onSubmit={async e=>{
       e.preventDefault();
       if(lock.current || unknown) return;
