@@ -35,7 +35,17 @@ export async function analyzeIssue(
   const { interpreter, budget } = deps;
   const sources = shareableSources(facts);
   const inputs = modelSources(sources);
-  const meta = { role: interpreter.role, modelVersion: interpreter.modelVersion };
+  let meta = { role: interpreter.role, modelVersion: interpreter.modelVersion };
+  // A rules-only invocation can replay a validated interpretation without reviving its model grant.
+  // Keep the original interpreter identity in the resulting fingerprint, never in the dispatch port.
+  if (meta.modelVersion === "disabled" && facts.complete && inputs.length && previous?.status === "current"
+      && previous.issueKey === facts.issueKey && previous.interpreter.role === meta.role
+      && previous.fingerprint === fingerprint(facts, inputs, previous.policyVersion, previous.interpreter)) {
+    const priorKey = fingerprint(facts, inputs, "instructions:" + (policy.instructionsVersion ?? policy.version),
+      previous.interpreter);
+    const prior = deps.cache?.get(priorKey);
+    if (prior && validateInterpretation(inputs, prior).length === 0) meta = previous.interpreter;
+  }
   const key = fingerprint(facts, inputs, policy.version, meta);
   // Interpretations depend only on sources and the free-text instructions, not on structured rules.
   const cacheKey = fingerprint(facts, inputs, "instructions:" + (policy.instructionsVersion ?? policy.version), meta);

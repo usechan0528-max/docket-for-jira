@@ -76,6 +76,35 @@ function world() {
 
 const tally = async (w: ReturnType<typeof world>, viewer = MINA) => (await w.call(viewer, { action: "completionCheck" }, PAY)).data.tally;
 
+test("M04 T05: preview and reverse a link-only rule after the live model grant expires",async()=>{
+  const w=world();
+  await w.start();
+  let attempts=0;
+  w.host.interpreter={...w.model,modelVersion:"disabled",interpret:async()=>{throw Error("No paid calls");}};
+  w.host.budget={...w.host.budget,reserve:()=>{attempts++;return {ok:false,reason:"BUDGET_HELD"};}};
+  const change=async (draft:unknown,baseVersion:number,fulfilled:number)=>{
+    const before=w.projectRows();
+    const preview=await w.call(MINA,{action:"policy.preview",draft});
+    expect(preview.ok).toBe(true);
+    expect(preview.data.issues.flatMap((i:any)=>i.changes.map((x:any)=>x.requestId))).toEqual([Q2]);
+    expect(w.projectRows()).toEqual(before);
+    const apply=await w.call(MINA,{action:"policy.publish",baseVersion,draft,previewToken:preview.data.previewToken});
+    expect(apply.data.version).toBe(baseVersion+1);
+    for(const issueId of [PAY,OPS])
+      expect((await w.call(MINA,{action:"analysis.analyzeNow",issueId})).ok).toBe(true);
+    expect(await tally(w)).toMatchObject({fulfilled,total:3});
+  };
+  await change({text:"",rules:{requireLinkFor:["QA"]}},1,1);
+  const restored=await w.call(MINA,{action:"policy.restore",version:1});
+  await change(restored.data.draft,2,2);
+  expect(attempts).toBe(0);
+  const preview=(text:string)=>w.call(MINA,{action:"policy.preview",draft:{text,rules:{}}});
+  expect(await preview("Updated instructions")).toMatchObject({code:"BUDGET_HELD"});
+  w.jira.addSource(PAY,{...C5,issueId:PAY});
+  expect(await preview("")).toMatchObject({code:"BUDGET_HELD"});
+  w.db.close();
+});
+
 test("M08 T08: copy on a fresh invocation checks requester, permission, current evidence and version",async()=>{
   const w=world();
   await w.start();

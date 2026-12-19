@@ -30,9 +30,11 @@ export function ProjectRules({version,call,refresh}:{version:number;call:Call;re
     setError("");
     setReview(undefined);
     try {await job();}
-    catch {
+    catch (cause) {
       setVersions([]);
-      setError("Rules unavailable or changed. Refresh settings and check your access before retrying.");
+      setError(cause instanceof Error && cause.message==="BUDGET_HELD"
+        ? "No current interpretation for this preview. Check model access and budget before retrying."
+        : "Rules unavailable or changed. Refresh settings and check your access before retrying.");
     } finally {setBusy(false);}
   }
   async function load() {
