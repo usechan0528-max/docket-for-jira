@@ -33,7 +33,7 @@ export function releaseConsentKey(t:ReleaseTask){
     t.teamId,t.projectId,t.issueId,t.taskId,t.rootTaskId])).digest("hex");
 }
 const personal=(t:ReleaseTask)=>({area:"personal" as const,installationId:t.installationId,ownerId:t.ownerAccountId});
-type Consent={revision:string;generation:number;expires:number};
+type Consent={revision:string;generation:number;expires:number|null;deadline?:number};
 
 export async function authorizeRelease(store:RevisionStore,task:ReleaseTask){
   const {installationId,projectId,issueId,ownerAccountId}=task;
@@ -43,7 +43,8 @@ export async function authorizeRelease(store:RevisionStore,task:ReleaseTask){
   const issue=await projectEvidence({installationId,projectId}).getIssue(issueId);
   if(!settings.enabled || settings.paused || issue.kind!=="facts" || issue.facts.issueKey!==task.issueKey ||
     !snapshotGrant(active,ownerAccountId,issue.facts,issue.labels)) return false;
-  const data={revision:revision(issue.facts),generation:settings.generation,expires:active.expires};
+  const data={revision:revision(issue.facts),generation:settings.generation,expires:active.expires,
+    deadline:active.expires ?? Date.now()+86400000};
   await store.transition<Consent|null,void>(personal(task),releaseConsentKey(task),null,()=>({state:data,result:undefined}));
   return true;
 }
@@ -58,10 +59,15 @@ export async function approvedReview(store:RevisionStore,task:ReleaseTask):Promi
   if(!raw && (!consent || consent.expires!==active?.expires)) return null;
   let p:z.infer<typeof config>;
   try{p=config.parse(raw?JSON.parse(raw):{installationId,accountId,teamId,projectId,issueId,
-    generation:consent?.generation,expiresAt:consent?.expires,externalTransfer:"anthropic",
+    generation:consent?.generation,expiresAt:consent?.expires ?? consent?.deadline,externalTransfer:"anthropic",
     model:"claude-haiku-4-5-20251001",inputRate:1,outputRate:5,maxInputTokens:16000,maxOutputTokens:3000,
     dailyCost:active?.judging?80000000:4000000,dailyCalls:active?.judging?80000:60,rootCost:124000,rootCalls:4});}catch{return null;}
-  const current=()=>process.env.DOCKET_REVIEW_GRANT===raw && Date.now()<p.expiresAt;
+  const current=()=>{
+    if(process.env.DOCKET_REVIEW_GRANT!==raw || Date.now()>=p.expiresAt) return false;
+    if(!consent) return true;
+    const live=activation(installationId,projectId);
+    return !!live?.reviews && live.expires===consent.expires && live.key===active?.key;
+  };
   if(!current() || installationId!==p.installationId || projectId!==p.projectId ||
      accountId!==p.accountId || teamId!==p.teamId || issueId!==p.issueId) return null;
   const records=new ProjectRecords(store,installationId,projectId);

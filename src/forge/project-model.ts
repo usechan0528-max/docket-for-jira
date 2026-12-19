@@ -3,7 +3,7 @@ import {createHash} from "node:crypto";
 import {z} from "zod";
 import {isDeepStrictEqual} from "node:util";
 import {quoteCost,type Meter} from "../domain/budget";
-import {advanceRun,admitted,expireRunning,initialLedger,type Gate,type Job,type Ledger} from "../domain/runs";
+import {advanceRun,admitted,expireRunning,initialLedger,runScopes,type Gate,type Job,type Ledger} from "../domain/runs";
 import type {BudgetPort,Interpreter,Interpretation,IssueAssessment,RequestCandidate,IssueFacts,ModelSource,RequestPolicy} from "../domain/requests/types";
 import {modelSources,shareableSources} from "../domain/requests/sources";
 import {validateInterpretation} from "../domain/requests/validate";
@@ -19,7 +19,7 @@ const grant=z.strictObject({
   externalTransfer:z.literal("anthropic"),currency:z.literal("USD"),
   model:z.string().regex(/^claude-[a-z0-9-]+$/),inputRate:positive,outputRate:positive,
   maxInputTokens:positive,maxOutputTokens:positive,calls:positive,cost:positive,
-  taskId:z.string().regex(/^[a-z0-9-]{1,60}$/).optional(),expiresAt:positive,sourceHashes:z.array(hash).min(1).max(64)
+  taskId:z.string().regex(/^[a-z0-9-]{1,60}$/).optional(),expiresAt:positive.nullable(),sourceHashes:z.array(hash).min(1).max(64)
 });
 const reject=():never=>{throw Error("PROJECT_MODEL_UNAVAILABLE")};
 const id=z.string().min(1).max(64);
@@ -124,7 +124,7 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
     g.issueKey===issueKey && g.accountHash===digest(accountId));
   const p=matches[0];
   if(!grants.some(g=>g.issueKey===issueKey)) return null;
-  if(!p || matches.length!==1 || p.expiresAt<=Date.now()) {
+  if(!p || matches.length!==1 || (p.expiresAt!==null && p.expiresAt<=Date.now())) {
     console.warn("Docket project scope unavailable",mode);
     return null;
   }
@@ -137,12 +137,18 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
   }
   const selected=selectModel("Standard",[{...p,mode:"Standard"}],[p.model],p.cost);
   if(!selected?.maxCost) return null;
-  const current=()=>(authorized ?? process.env.DOCKET_PROJECT_GRANTS)===raw && Date.now()<p.expiresAt;
+  const current=()=>{
+    if(p.expiresAt!==null) return (authorized ?? process.env.DOCKET_PROJECT_GRANTS)===raw && Date.now()<p.expiresAt;
+    if(!authorized || p.taskId) return false;
+    const live=activation(installationId,projectId);
+    return !!live?.reviews && live.expires===null && live.key===p.projectKey;
+  };
+  if(!current()) return null;
   const fixed=committedUnits(facts,sources,policy,previous);
   const binding=evidence(sources,fixed);
   const scope={area:"execution" as const,installationId};
   const issueTask="project:"+projectId+":"+issueId;
-  const root=p.taskId ? issueTask+":"+p.taskId : issueTask;
+  const originalRoot=p.taskId ? issueTask+":"+p.taskId : issueTask;
   const version=digest(JSON.stringify([installationId,projectId,issueId,policy.version,p.model,sources]));
   const callId=(authorized?"interpret:v2:":"interpret:")+version;
   let admittedLocally=false;
@@ -173,6 +179,14 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
       return reject();
     }
     const teamId="project:"+projectId;
+    const now=Date.now();
+    const prefix=issueTask+":snapshot:";
+    const prior=before.jobs.filter(j=>j.rootTaskId===originalRoot ||
+      (p.expiresAt===null && j.rootTaskId.startsWith(prefix)));
+    // Only a new approved revision can start another window. Never renew an existing job.
+    const live=prior.find(j=>j.deadline>now);
+    const root=p.expiresAt===null && prior.length ? live?.rootTaskId ?? prefix+version : originalRoot;
+    const deadline=p.expiresAt ?? Math.min(live?.deadline ?? Infinity,now+86400000);
     const gate:Gate={userId:accountId,area:{kind:"project",installationId,projectId},inputVersion:version,
       authorized:true,approvalValid:true,now:Date.now(),maxCost:selected.maxCost,
       limits:["installation","project:"+projectId,"team:"+teamId,"user:"+accountId,"agent:reviewer","root:"+root]
@@ -180,7 +194,7 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
     if(authorized) gate.limits.push(...judgingLimit(activation(installationId,projectId)));
     const job:Job={rootTaskId:root,taskId:root,runId:callId,agentRunId:callId,skillRunId:callId,
       callId,teamId,inputVersion:version,action:"project:interpret",kind:"model",target:"reviewer",path:["reviewer"],
-      sourceRefs:[issueId],stopEpoch:before.safety.stopEpoch,deadline:p.expiresAt};
+      sourceRefs:[issueId],stopEpoch:before.safety.stopEpoch,deadline};
     const issueAllowed=(state:Ledger)=>admitted(state,{...job,taskId:issueTask},gate.now,gate.area);
     await store.transition(scope,"ledger",initialLedger(),state=>{
       gate.now=Date.now();
@@ -202,14 +216,26 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
         return {...call,userId:accountId};
       });
       const bound={...state,safety:{...state.safety,calls}};
-      const queued=advanceRun(expireRunning(bound,gate.now),{type:"enqueue",job},gate);
-      return {state:advanceRun(queued,{type:"start",callId},gate),result:true};
+      // A later window must still debit the original issue and obey its local limits.
+      const limits=[...gate.limits];
+      if(root!==originalRoot && gate.area){
+        const scope="root:"+originalRoot;
+        const original=state.budget.calls.find(c=>c.scopes.includes(scope) && c.initialLimits);
+        limits.push({scope,period:"lifetime",calls:p.calls,cost:p.cost},...(original?.initialLimits ?? []));
+        for(const {ref,id} of runScopes(gate.area,{...job,rootTaskId:originalRoot,taskId:originalRoot})){
+          const limit=state.localLimits?.[ref];
+          if(id===originalRoot && limit) limits.push(limit);
+        }
+      }
+      const start={...gate,limits};
+      const queued=advanceRun(expireRunning(bound,gate.now),{type:"enqueue",job},start);
+      return {state:advanceRun(queued,{type:"start",callId},start),result:true};
     });
     let meter:Meter|undefined,answer:Interpretation|undefined,sent=false;
     try {
       if(!await recheck()) return reject();
       const live=(await store.read<Ledger>(scope,"ledger"))?.value;
-      if(!live || !current() || live.safety.stopped || live.safety.stopEpoch!==job.stopEpoch ||
+      if(!live || !current() || Date.now()>=job.deadline || live.safety.stopped || live.safety.stopEpoch!==job.stopEpoch ||
          !issueAllowed(live) || !admitted(live,job) || !live.jobs.some(j=>j.callId===callId && j.phase==="running")) return reject();
       sent=true;
       const rawAnswer=await reviewCompletion(selected,"qa",{sources:binding.rows},m=>{meter=m},fixed.size>0,authorized?projectId:undefined)

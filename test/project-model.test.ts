@@ -45,7 +45,62 @@ function fixture(){
   enable();
   return {store,scope,run,current,result,reply,ledger:async()=>(await store.read<Ledger>(scope,"ledger"))?.value};
 }
-afterEach(()=>{vi.unstubAllEnvs();vi.resetAllMocks()});
+afterEach(()=>{vi.useRealTimers();vi.unstubAllEnvs();vi.restoreAllMocks();vi.resetAllMocks()});
+
+async function persistentFixture(){
+  vi.useFakeTimers();
+  const fx=fixture();
+  const {store,current}=fx;
+  const api=await import("@forge/api");
+  vi.spyOn(api,"getAppContext").mockReturnValue({environmentType:"DEVELOPMENT"} as never);
+  vi.stubEnv("DOCKET_ACTIVATION",JSON.stringify([{installationId:"site",projectId:"10",key:"DVD",
+    persistentReviews:true,writes:0,guardian:true}]));
+  const f={...structuredClone(facts),issueKey:"DVD-65"};
+  const grant={...base,projectKey:"DVD",issueKey:f.issueKey,calls:3,expiresAt:null};
+  const run=async(rev:string,expiresAt:number|null=null,calls=3)=>{
+    f.sources[0]!.revision=rev;
+    const ports=projectInterpreter(store,"private-user",f,policy,current,false,undefined,JSON.stringify([{...grant,expiresAt,calls}]));
+    return ports && analyzeIssue(f,policy,{...ports,rootTaskId:"project:10:11"});
+  };
+  return {...fx,run};
+}
+
+test("persistent snapshots preserve deadlines, deduplication and lifetime spend across expired roots",async()=>{
+  const {run,ledger,store,current}=await persistentFixture();
+  const first=Date.now()+60000;
+  await run("1",first);
+  await run("2");
+  expect((await ledger())?.jobs.map(j=>j.deadline)).toEqual([first,first]);
+  vi.setSystemTime(first+1);
+  await run("2");
+  await run("3");
+  await run("4",null,60);
+  expect(sdk.chat).toHaveBeenCalledTimes(3);
+  const jobs=(await ledger())!.jobs;
+  expect(jobs[2]!.deadline).toBe(Date.now()+86400000);
+  expect(jobs[2]!.rootTaskId).not.toBe(jobs[0]!.rootTaskId);
+  vi.stubEnv("DOCKET_ACTIVATION","");
+  expect(await run("5")).toBeNull();
+  enable({expiresAt:null});
+  expect(projectInterpreter(store,"private-user",facts,policy,current)).toBeNull();
+});
+
+test("a persistent snapshot cannot dispatch after its job deadline",async()=>{
+  const {run,current}=await persistentFixture();
+  current.mockResolvedValueOnce(true).mockImplementationOnce(async()=>{
+    vi.setSystemTime(Date.now()+86400000);
+    return true;
+  });
+  expect((await run("1"))?.assessment.status).toBe("held");
+  expect(sdk.chat).not.toHaveBeenCalled();
+});
+
+test("revocation during a persistent review discards the answer but retains the charge",async()=>{
+  const {run,reply,ledger}=await persistentFixture();
+  sdk.chat.mockImplementationOnce(async()=>{vi.stubEnv("DOCKET_ACTIVATION","");return reply()});
+  expect((await run("1"))?.assessment.status).toBe("held");
+  expect((await ledger())?.budget.calls[0]?.actualCost).toBe(2200);
+});
 
 test("only an exact priced project grant can send the approved sanitized corpus",async()=>{
   const {run,ledger}=fixture();

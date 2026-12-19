@@ -315,10 +315,11 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       const changed=await store.transition<Snapshots,boolean>(records.project,consentResource,{},state=>({
         state:{...state,[issueKey]:{snapshot,revision:revisionId,generation:settings.generation}},
         result:state[issueKey]?.revision!==revisionId || state[issueKey]?.generation!==settings.generation ||
-          state[issueKey]?.snapshot.accountHash!==snapshot.accountHash}));
+          state[issueKey]?.snapshot.accountHash!==snapshot.accountHash ||
+          state[issueKey]?.snapshot.expiresAt!==snapshot.expiresAt}));
       if(changed && settings.mode==="automatic"){
         const event=queuedProjectEvent({eventType:"avi:jira:updated:issue",issue:{id:issue.id,fields:{project:{id:projectId}}},
-          timestamp:contentHash([revisionId,settings.generation,snapshot.accountHash])});
+          timestamp:contentHash([revisionId,settings.generation,snapshot.accountHash,snapshot.expiresAt])});
         if(event) await pushProject(event);
       }
       return ok({issueKey});
