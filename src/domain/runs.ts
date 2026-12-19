@@ -36,7 +36,9 @@ export interface Gate {
   appEvent?:boolean;
   safetyLimits?:SafetyInput["limits"];
 }
+export type LocalLimit=BudgetLimit & {version:number};
 export interface Ledger {
+  localLimits?:Record<string,LocalLimit>;
   controls?:ControlState;
   admissions?:{callId:string;enqueuedAt:number;area?:Area;delegationDepth?:number;depthLimit?:number}[];
   safety:ReturnType<typeof initialSafety>;
@@ -60,12 +62,22 @@ export function sameArea(state:Ledger,id:string,area?:Area) {
     : area===undefined;
 }
 
+export function runScopes(area:Area,job?:Job){
+  const key=scopeKey({kind:"area",area});
+  const ref=(kind:string,id:string)=>createHash("sha256").update(JSON.stringify([key,kind,id])).digest("hex");
+  const scopes=[{kind:"area",ref:ref("area",""),id:""}];
+  if(job) for(const [kind,id] of [["team",job.teamId],["agent",job.target],["task",job.taskId],["root",job.rootTaskId]] as const)
+    if(id) scopes.push({kind,ref:ref(kind,id),id});
+  return scopes;
+}
+
 export function admitted(state:Ledger,job:Job,enqueuedAt?:number,area?:Area) {
   if (!state.controls) return true;
   const saved=state.admissions?.find(a=>a.callId===job.callId);
   const at=saved?.enqueuedAt ?? enqueuedAt ?? 0;
   const scope=saved?.area ?? area;
   return Object.values(state.controls.scopes).every(control=>{
+    if(control.area && scope && scopeKey({kind:"area",area:control.area})!==scopeKey({kind:"area",area:scope})) return true;
     const target=control.target;
     // Installation stops already fence every submission by the durable safety epoch.
     if (target.kind==="installation") return true;
@@ -184,8 +196,13 @@ export function advanceRun(state:Ledger, event:Event, gate:Gate):Ledger {
   if (event.type!=="start" || job.phase!=="queued") throw Error("INVALID_TRANSITION");
   const start=check(state,job,gate,"start");
   if (!start.ok) throw Error(start.reason);
+  // Local ceilings are additive. They never replace the root or installation limits.
+  const local=gate.area ? runScopes(gate.area,job).flatMap(({ref})=>{
+    const limit=state.localLimits?.[ref];
+    return limit?[limit]:[];
+  }):[];
   const reserved=reserveCall(state.budget,{rootTaskId:job.rootTaskId,callId:job.callId,
-    limits:gate.limits,maxCost:gate.maxCost,now:gate.now,lowPriority:gate.lowPriority,guardian:job.kind==="guardian"});
+    limits:[...gate.limits,...local],maxCost:gate.maxCost,now:gate.now,lowPriority:gate.lowPriority,guardian:job.kind==="guardian"});
   if (!reserved.ok) throw Error(reserved.reason);
   return {...state,jobs:move("running"),safety:start.state,budget:reserved.state};
 }

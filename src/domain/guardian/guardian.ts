@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { modeRank } from "./policy.js";
 import { InMemoryGuardianStore } from "./store.js";
 import { triage } from "./triage.js";
@@ -125,7 +126,8 @@ export class Guardian {
     if (evidence.length === 0) return this.hold(event, "no_shareable_evidence");
 
     const key = JSON.stringify([areaKey(area), event.incidentId, event.version, event.evidenceVersion,
-      policy.version, permissionVersion]);
+      policy.version, permissionVersion, event.rootTaskId, event.taskId, event.teamId, event.agentId,
+      createHash("sha256").update(JSON.stringify([event.ruleId,event.ruleOutcome,route.signals,evidence,policy.mode,policy.sensitivity,policy.extraRules])).digest("hex")]);
     const pending = this.inFlight.get(key);
     if (pending) return pending;
     const work = this.run(event, policy, route.trigger, route.signals, evidence, permissionVersion, key)
