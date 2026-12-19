@@ -349,3 +349,19 @@ test("Guardian joins the project principal and reserves each distinct incident v
   }
   expect((await ledger())?.safety.calls.map(c=>c.userId)).toEqual(Array(3).fill("private-user"));
 });
+
+test("a second revision inside a live persistent window is analysed under the same window",async()=>{
+  const {run,ledger}=await persistentFixture();
+  const first=Date.now()+60000;
+  await run("1",first,60);
+  vi.setSystemTime(first+1);
+  await run("2",null,60);
+  vi.setSystemTime(Date.now()+120000);
+  let error:unknown;
+  const second=await run("3",null,60).catch(e=>{error=e;return null;});
+  expect([error instanceof Error?error.message:error,second?.assessment.status]).toEqual([undefined,"current"]);
+  expect(sdk.chat).toHaveBeenCalledTimes(3);
+  const jobs=(await ledger())!.jobs;
+  expect(jobs[2]!.rootTaskId).toBe(jobs[1]!.rootTaskId);
+  expect(jobs[2]!.deadline).toBe(jobs[1]!.deadline);
+});

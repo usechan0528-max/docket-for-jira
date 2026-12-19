@@ -173,7 +173,10 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
     if(!admittedLocally || !current() || input.issueKey!==issueKey || input.policyVersion!==policy.version ||
        !isDeepStrictEqual(input.sources,sources) || !await recheck()) return reject();
     const before=(await store.read<Ledger>(scope,"ledger"))?.value ?? initialLedger();
-    if(before.safety.stopped || before.jobs.some(j=>j.callId===callId)) return reject();
+    if(before.safety.stopped || before.jobs.some(j=>j.callId===callId)) {
+      console.warn("Docket project admission refused",mode,before.safety.stopped?"stopped":"duplicate");
+      return reject();
+    }
     if(!(await activeModels([p.model],authorized?projectId:undefined)).includes(p.model) || !current()){
       console.warn("Docket project model unavailable",mode);
       return reject();
@@ -196,12 +199,16 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
       callId,teamId,inputVersion:version,action:"project:interpret",kind:"model",target:"reviewer",path:["reviewer"],
       sourceRefs:[issueId],stopEpoch:before.safety.stopEpoch,deadline};
     const issueAllowed=(state:Ledger)=>admitted(state,{...job,taskId:issueTask},gate.now,gate.area);
+    // A refused admission must name its reason. Codes only, never ids or text.
+    const refuse=(reason:string):never=>{console.warn("Docket project admission refused",mode,reason);return reject();};
     await store.transition(scope,"ledger",initialLedger(),state=>{
       gate.now=Date.now();
-      if(!current() || !issueAllowed(state) || state.jobs.some(j=>j.callId===callId)) return reject();
+      if(!current()) return refuse("authorization");
+      if(!issueAllowed(state)) return refuse("issue_stopped");
+      if(state.jobs.some(j=>j.callId===callId)) return refuse("duplicate");
       // Another operator task may start only after the previous authorization has expired.
       if(state.jobs.some(j=>j.rootTaskId!==root && (j.rootTaskId===issueTask ||
-        j.rootTaskId.startsWith(issueTask+":")) && j.deadline>gate.now)) return reject();
+        j.rootTaskId.startsWith(issueTask+":")) && j.deadline>gate.now)) return refuse("other_window");
       // Older project jobs recorded the principal only on the matching budget reservation.
       // Backfill closed calls atomically, never reset their history or adopt ambiguous work.
       const calls=state.safety.calls.map(call=>{
@@ -230,6 +237,10 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
       const start={...gate,limits};
       const queued=advanceRun(expireRunning(bound,gate.now),{type:"enqueue",job},start);
       return {state:advanceRun(queued,{type:"start",callId},start),result:true};
+    }).catch(error=>{
+      const code=error instanceof Error && /^[A-Z_]{3,40}$/.test(error.message) ? error.message : "unknown";
+      if(code!=="PROJECT_MODEL_UNAVAILABLE") console.warn("Docket project admission refused",mode,code);
+      throw error;
     });
     let meter:Meter|undefined,answer:Interpretation|undefined,sent=false;
     try {
