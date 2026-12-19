@@ -10,12 +10,16 @@ export function stage(){
   const root=mkdtempSync(resolve(".forge/build-"));
   for(const file of ["manifest.yml","package.json","package-lock.json"])
     copyFileSync(file,join(root,file));
+  // Forge checks API calls even in unreachable branches. Stage a Jira-only reader by default.
+  const reader=join("forge","confluence-page.js");
+  const disabled=join("forge","confluence-page.disabled.js");
   for(const file of readdirSync("src",{recursive:true})){
     if(!file.endsWith(".ts") || file.endsWith(".d.ts")) continue;
     const emitted=file.slice(0,-3)+".js";
+    if(emitted===disabled) continue;
     const out=join(root,"src",emitted);
     mkdirSync(resolve(out,".."),{recursive:true});
-    copyFileSync(join("dist",emitted),out);
+    copyFileSync(join("dist",emitted===reader?disabled:emitted),out);
   }
   cpSync("ui/dist",join(root,"ui/dist"),{recursive:true,filter:path=>{
     const item=lstatSync(path);

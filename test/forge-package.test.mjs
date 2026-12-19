@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parse } from "yaml";
 import { stage } from "../scripts/forge-package.mjs";
+import { stage as stageJira } from "../scripts/forge-stage.mjs";
 
 test("Forge receives compiled handlers with resolvable NodeNext imports and the built UI", () => {
   const dir = stage();
@@ -29,5 +32,18 @@ test("only explicitly linked packages declare optional Confluence and interactiv
     assert.deepEqual(config.app.compatibility,enabled?{jira:{required:true},confluence:{required:false}}:undefined);
     assert.deepEqual(config.permissions.scopes["read:page:confluence"],enabled?{}:undefined);
     assert.equal(readFileSync(root+"/ui/dist/index.html","utf8").includes("data-confluence"),enabled);
+  }
+});
+
+test("Jira-only bundles exclude the Confluence API call and fail closed on stored page references", async()=>{
+  for(const [root,enabled] of [[stageJira(),false],[stage(),false],[stage(true),false],[stage(true,true),true]]){
+    const dir=join(root,"src","forge");
+    const readers=readdirSync(dir,{recursive:true}).filter(file=>
+      file.endsWith(".js") && readFileSync(join(dir,file),"utf8").includes("requestConfluence"));
+    assert.deepEqual(readers,enabled?["confluence-page.js"]:[]);
+    if(!enabled){
+      const reader=await import(pathToFileURL(join(dir,"confluence-page.js")).href);
+      assert.equal(await reader.readConfluencePage({},"123"),null);
+    }
   }
 });
