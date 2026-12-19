@@ -391,3 +391,28 @@ export function forgeJiraWorkPort(): JiraWorkPort {
     }
   };
 }
+
+/** Resolve user-visible options without exposing the rest of Jira's edit metadata. */
+export async function jiraChoices(issueId:string,kind:"priority"|"transition",projectId:string,key:string){
+  if(!NUMERIC.test(issueId)) return null;
+  const issue=await getJson(route`/rest/api/3/issue/${issueId}?fields=project`);
+  const project=obj(obj(issue?.fields)?.project);
+  if(project?.id!==projectId || project.key!==key) return null;
+  let raw:unknown=kind==="priority"
+    ? obj(obj((await getJson(route`/rest/api/3/issue/${issueId}/editmeta`))?.fields)?.priority)?.allowedValues
+    : (await getJson(route`/rest/api/3/issue/${issueId}/transitions`))?.transitions;
+  // Some team-managed projects omit priority from edit metadata. Display the
+  // site catalog as a reference only. Jira still enforces edits on this issue.
+  if(kind==="priority" && raw===undefined){
+    const response=await api.asUser().requestJira(route`/rest/api/3/priority`,{headers:{Accept:"application/json"}});
+    if(!response.ok) return null;
+    raw=await response.json();
+  }
+  if(!Array.isArray(raw)) return null;
+  return raw.slice(0,100).flatMap(value=>{
+    const item=obj(value);
+    const id=str(item?.id),name=str(item?.name),to=str(obj(item?.to)?.name);
+    if(!id || !NUMERIC.test(id) || !name || item?.isAvailable===false) return [];
+    return [{id,name:(to && name!==to ? name+" → "+to : name).slice(0,512)}];
+  });
+}

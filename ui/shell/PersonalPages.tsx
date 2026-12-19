@@ -712,6 +712,24 @@ const pendingChanges=z.array(z.object({actionId:z.string(),draftVersion:z.number
   kind:z.string(),updatedAt:z.string()}));
 
 function JiraChange(){
+  const [choices,setChoices]=useState<{id:string;name:string}[]>([]);
+  async function loadChoices(form:HTMLFormElement|null){
+    if(!form || lock.current || unknown) return;
+    const issueId=String(new FormData(form).get("issueId"));
+    if(!/^[1-9]\d{0,17}$/.test(issueId)){setNotice("Enter a Jira issue ID first.");return;}
+    lock.current=true;
+    setBusy(true);
+    setReview(undefined);
+    setChoices([]);
+    setNotice("");
+    try{
+      const items=z.array(z.object({id:z.string(),name:z.string()})).parse(
+        await request("jira.actions",{action:"choices",issueId,kind}));
+      setChoices(items);
+      if(!items.length) setNotice("No options available for this issue.");
+    }catch{setNotice("Options unavailable. Check issue access and project settings.");}
+    finally{lock.current=false;setBusy(false);}
+  }
   const [pending,setPending]=useState<z.infer<typeof pendingChanges>>([]);
   async function recover(item?:typeof pending[number]){
     if(lock.current) return;
@@ -781,7 +799,7 @@ function JiraChange(){
     {pending.map(item=><p key={item.actionId}>{item.kind} · {item.updatedAt} · Version {item.draftVersion}{" "}
       <button type="button" disabled={busy} onClick={()=>void recover(item)}>Check posting result</button>
     </p>)}
-    <form onChange={()=>{setNotice("");setReview(undefined);}} onSubmit={async e=>{
+    <form onChange={e=>{setNotice("");setReview(undefined);if((e.target as HTMLInputElement).name!=="value") setChoices([]);}} onSubmit={async e=>{
       e.preventDefault();
       if(lock.current || unknown) return;
       const values=new FormData(e.currentTarget);
@@ -808,6 +826,11 @@ function JiraChange(){
         </select></label>
         <label key={kind}>{label}{kind==="comment"?<textarea name="value" required/>:
           <input name="value" required type={kind==="due_date"?"date":"text"}/>}</label>
+        {(kind==="priority" || kind==="transition") && <>
+          <button type="button" onClick={e=>void loadChoices(e.currentTarget.form)}>Show available IDs</button>
+          {kind==="priority" && !!choices.length && <p>Jira may restrict which priorities can be applied to this issue.</p>}
+          {!!choices.length && <ul>{choices.map(choice=><li key={choice.id}>{choice.name} · {choice.id}</li>)}</ul>}
+        </>}
         <button type="submit">Preview change</button>
       </fieldset>
     </form>

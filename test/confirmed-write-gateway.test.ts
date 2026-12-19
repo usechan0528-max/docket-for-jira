@@ -42,3 +42,22 @@ test("the user gateway rechecks project identity and expiry before each Jira dis
     expect(requestJira.mock.calls.map(call=>call[1].method)).toEqual([undefined,undefined]);
   } finally {vi.useRealTimers();vi.unstubAllEnvs();}
 });
+
+test("choice lookup only returns named values for the current project and issue",async()=>{
+  const {jiraChoices}=await import("../src/forge/hosts/jira-write-forge");
+  const project={id:"33",key:"REL"};
+  const reply=(data:unknown)=>({ok:true,status:200,json:async()=>data});
+  requestJira.mockClear();
+  requestJira.mockResolvedValueOnce(reply({fields:{project}}));
+  expect(await jiraChoices("42","priority","34","REL")).toBeNull();
+  expect(requestJira).toHaveBeenCalledTimes(1);
+  requestJira.mockResolvedValueOnce(reply({fields:{project}})).mockResolvedValueOnce(reply({fields:{}}))
+    .mockResolvedValueOnce(reply([{id:"2",name:"High",secret:"omit"},{id:"bad",name:"Invalid"}]));
+  expect(await jiraChoices("42","priority","33","REL")).toEqual([{id:"2",name:"High"}]);
+  expect(requestJira.mock.lastCall?.[0]).toBe("/rest/api/3/priority");
+  requestJira.mockResolvedValueOnce(reply({fields:{project}})).mockResolvedValueOnce(reply({
+    transitions:[{id:"31",name:"Start",to:{name:"In progress"}},{id:"42",name:"Unavailable",isAvailable:false}]
+  }));
+  expect(await jiraChoices("42","transition","33","REL")).toEqual([{id:"31",name:"Start → In progress"}]);
+  expect(requestJira.mock.calls.every(call=>!call[1].method)).toBe(true);
+});
