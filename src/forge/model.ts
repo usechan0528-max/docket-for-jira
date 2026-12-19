@@ -169,6 +169,7 @@ export async function reviewCompletion(selection:ModelSelection,role:"qa"|"pm",i
     "Separate deliverables. Only use responderIds from this source's mentions, verbatim. One mention: single.",
     "No mention or author promise: unknown, []. Include the explicit version in each deliverable label. A promise never approves.",
     "QA results are answers. Record approvals and withdrawals separately. Link only to earlier requests.",
+    "A reply saying the requested item is not provided, missing or unavailable is acknowledgement, never fulfillment or rejection.",
     "Only listed fields. Omit nulls. A title alone is not a request. For a single source return claims: []. No inferred dates or identities.",
     "Each candidate has sourceId (source id), revision, unit (zero-based integer per source), quote,",
     "kind (approval, delivery, answer, action, promise or review), assignment (single, any, all, role or unknown),",
