@@ -2,6 +2,8 @@ import {snapshotGrant,revision,consentResource,type Snapshots} from "./snapshot-
 import {activation} from "./activation";
 import {contentHash} from "../domain/actions";
 import {guardianPreferences} from "./hosts/guardian-preferences";
+import {judgeModel} from "./judge-model";
+import {providers} from "./judging";
 import {scopeControls} from "./hosts/scope-controls";
 import {authorizedProject} from "./sol-project";
 import {pushProject} from "./project-queue";
@@ -396,11 +398,32 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
         command={action,issueId:issue.id};
       } else if(caller.issueId) command={action,issueId:caller.issueId};
     }
-    const manual=action==="analysis.analyzeNow" && (integrationEnabled(installationId) || process.env.DOCKET_SOL_PROJECT_GRANT)?await automaticGrant(store,installationId,projectId):null;
-    const scopedModel=manual?.accountId===accountId?manual?.model:undefined;
+    const choices=process.env.DOCKET_JUDGE_START?providers(getAppContext().environmentType):[];
+    const chosen=choices.find(id=>id===parsed.data.provider);
+    let judge:ReturnType<typeof judgeModel>|undefined;
+    if(action==="analysis.analyzeNow" && (choices.length || parsed.data.provider!==undefined)){
+      if(!chosen || moduleKey!=="docket-issue" || !caller.issueId || parsed.data.confirmTransfer!==true)return fail("CONFIRMATION_REQUIRED");
+      const fence=await projectFence(store,installationId,projectId);
+      if(!fence)return fail("STOPPED");
+      const records=new ProjectRecords(store,installationId,projectId);
+      const start=await records.settings(now);
+      judge=judgeModel(chosen,{installationId,projectId,cloudId:caller.cloudId,issueId:caller.issueId},
+        projectEvidence({installationId,projectId}),async()=>{
+          const live=await records.settings(now);
+          if(live.rev!==start.rev || (await projectFence(store,installationId,projectId))?.scoped!==fence.scoped)
+            throw Error("STOPPED");
+          return runtimeSettings(live.value);
+        });
+    }
+    const manual=!judge && action==="analysis.analyzeNow" && (integrationEnabled(installationId) || process.env.DOCKET_SOL_PROJECT_GRANT)?await automaticGrant(store,installationId,projectId):null;
+    const scopedModel=judge??(manual?.accountId===accountId?manual?.model:undefined);
     const result=await projectHost({...rulesOnly,...scopedModel,useProjectModel:!scopedModel,
       revisions:store,permissions:forgePermissions(accountId),
       jira:()=>projectEvidence({installationId,projectId})},caller,command);
+    if(judge?.held())return fail("BUDGET_HELD");
+    if(judge && result.ok && (result.data as {outcome:string}).outcome==="failed")return fail();
+    if(moduleKey==="docket-issue" && action==="completionCheck" && result.ok && choices.length)
+      return ok({...result.data as object,providers:choices});
     if(action==="settings.view" && result.ok && enabled?.reviews && moduleKey==="docket-project" && (result.data as {canEdit?:boolean}).canEdit)
       return ok({...result.data as object,reviewProject:enabled.key,judging:enabled.judging,...(testing?{testControls:true}:{})});
     if(action==="settings.view" && result.ok && testing && (result.data as {canEdit?:boolean}).canEdit)

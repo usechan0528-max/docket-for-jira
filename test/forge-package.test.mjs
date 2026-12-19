@@ -7,6 +7,27 @@ import { parse } from "yaml";
 import { stage } from "../scripts/forge-package.mjs";
 import { stage as stageJira } from "../scripts/forge-stage.mjs";
 
+test("judging packages only allow the two providers and the pinned Forge hub origin",async()=>{
+  const origin="https://budget.hello.atlassian-dev.net";
+  const dir=stage(false,false,false,origin);
+  const manifest=parse(readFileSync(join(dir,"manifest.yml"),"utf8"));
+  assert.deepEqual(manifest.permissions.external.fetch.backend.map(x=>x.address),
+    ["https://api.anthropic.com","https://api.openai.com",origin]);
+  assert.equal(manifest.permissions.scopes["write:jira-work"],undefined);
+  assert.throws(()=>stage(false,false,true,origin),/INVALID_JUDGE_ORIGIN/);
+  assert.throws(()=>stage(false,false,origin),/INVALID/);
+  assert.equal(manifest.modules.webtrigger[0].function,"judge-budget");
+  assert.ok(existsSync(join(dir,"src/judge.js")));
+  const {validate}=await import("@forge/manifest");
+  const previous=process.cwd();
+  try {
+    process.chdir(dir);
+    assert.equal((await validate()).success,true);
+  } finally {process.chdir(previous);}
+  assert.throws(()=>stage(false,false,false,"https://other.example.com"));
+  assert.throws(()=>stage(true,false,false,origin));
+});
+
 test("Forge receives compiled handlers with resolvable NodeNext imports and the built UI", () => {
   const dir = stage();
   const manifest = parse(readFileSync(dir + "/manifest.yml", "utf8"));

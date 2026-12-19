@@ -153,4 +153,4 @@ execute.py가 자동으로 처리하는 것:
 
 ## Docket for Jira
 
-PRODUCT_PLAN.md와 docs/를 읽고 npm run check를 실행한다. Claude 담당 시 --agent claude를 사용한다. 동일 체크아웃에서는 한 구현자만 작업한다. 작업 인계 시 phases/의 상태와 Git 커밋을 먼저 확인한다.
+PRODUCT_PLAN.md와 docs/를 읽고 변경 범위와 직접 관련된 테스트만 실행한다. Claude 담당 시 --agent claude를 사용한다. 동일 체크아웃에서는 한 구현자만 작업한다. 작업 인계 시 phases/의 상태와 Git 커밋을 먼저 확인한다.

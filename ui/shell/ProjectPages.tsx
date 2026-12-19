@@ -12,7 +12,7 @@ const request=z.object({id:z.string(),kind:z.string(),deliverable:z.string(),res
   state:z.string(),reasons:z.array(z.string()).optional(),replyLinked:z.boolean(),
   evidence:z.array(z.object({quote:z.string(),authorId:z.string().optional(),createdAt:z.string().optional(),
     relation:z.string().optional()})).optional()});
-const check=z.object({trial:z.boolean().optional(),label:z.string().optional(),phase:z.string().nullable().optional(),
+const check=z.object({providers:z.array(z.enum(["openai","claude"])).optional(),trial:z.boolean().optional(),label:z.string().optional(),phase:z.string().nullable().optional(),
   jiraStatus:z.object({name:z.string()}).optional(),sections:z.record(z.string(),z.array(request)).nullable().optional()});
 const counts=z.object({pending:z.number(),current:z.number(),stale:z.number(),held:z.number(),failed:z.number(),excluded:z.number()});
 const status=z.object({state:z.string(),reasons:z.array(z.string()),discovering:z.boolean().optional(),counts:counts.optional(),
@@ -158,7 +158,14 @@ export function IssueResult({issueKey}:{issueKey:string}) {
       <div><span>Docket assessment</span><strong>{data.label ?? data.phase ?? "No current assessment"}</strong></div>
     </div>}
     {rows.length > 0 && <Requests rows={rows}/>}
-    <button className="docket-primary" disabled={busy} onClick={()=>void run({action:"analysis.analyzeNow",issueKey})}>{analyzing && <BusySpinner />}Analyze now</button>
+    {data?.providers?.length ? <>
+      <p>By choosing a model, you agree to send shared issue text, unrestricted comments and project instructions to that provider for analysis. Results are shared with authorized project members.</p>
+      <div style={{display:"flex",flexWrap:"wrap",gap:8}}>
+        {data.providers.map(provider=><button key={provider} disabled={busy} onClick={()=>void run({
+          action:"analysis.analyzeNow",issueKey,provider,confirmTransfer:true
+        })}>Analyze with {provider==="openai"?"OpenAI":"Claude (Anthropic)"}</button>)}
+      </div>
+    </> : <button className="docket-primary" disabled={busy} onClick={()=>void run({action:"analysis.analyzeNow",issueKey})}>{analyzing && <BusySpinner />}Analyze now</button>}
     {data?.trial && <TrialCheck key={issueKey}/>}
   </>;
 }
