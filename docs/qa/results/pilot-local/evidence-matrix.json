@@ -1,0 +1,37 @@
+{
+  "schemaVersion": "1.0.0",
+  "productBuildBase": "9b378dc31a40b7bf04c13068633a84749c82f27e",
+  "pilotBranchBase": "53b5f71ef34775eb10f1e290f41b6fd1ed0a2f55",
+  "owner": "Gemini",
+  "sanitized": true,
+  "t09Status": "UNEXECUTED_EXCLUDED",
+  "simulatedChecks": [
+    { "id": "SIM-LANDMARK", "area": "Waiting On landmark 1200/960/768/480/320px Light/Dark", "siteAlias": "LOCAL-SYNTH", "status": "SIMULATED_PASS", "evidence": "test/pilot-gemini-waiting-on-landmark.mjs" },
+    { "id": "SIM-WITHDRAW", "area": "Permission withdrawal clears stale UI & cache", "siteAlias": "LOCAL-SYNTH", "status": "SIMULATED_PASS", "evidence": "test/pilot-gemini-waiting-on-landmark.mjs; test/pilot-gemini-safety-matrix.test.ts" },
+    { "id": "SIM-DEDUP", "area": "Duplicate prevention (coalescing + confirm idempotency)", "siteAlias": "LOCAL-SYNTH", "status": "SIMULATED_PASS", "evidence": "test/pilot-gemini-safety-matrix.test.ts" },
+    { "id": "SIM-STOP", "area": "Emergency Stop & late response drop", "siteAlias": "LOCAL-SYNTH", "status": "SIMULATED_PASS", "evidence": "test/pilot-gemini-safety-matrix.test.ts" },
+    { "id": "SIM-GUARDIAN", "area": "Guardian call counts (0 skipped, <=1 ambiguous per version)", "siteAlias": "LOCAL-SYNTH", "status": "SIMULATED_PASS", "evidence": "test/pilot-gemini-safety-matrix.test.ts" },
+    { "id": "SIM-PREFLIGHT", "area": "Offline activation preflight read-only gates", "siteAlias": "LOCAL-SYNTH", "status": "SIMULATED_PASS", "evidence": "scripts/activation-preflight.mjs" }
+  ],
+  "cases": [
+    { "id": "M01", "simulated": "SIMULATED_PASS", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "M02", "simulated": "SIMULATED_PASS", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "M03", "simulated": "SIMULATED_PASS", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "M04", "simulated": "SIMULATED_PASS", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "M05", "simulated": "SIMULATED_PASS", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "M06", "simulated": "SIMULATED_PASS", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "M07", "simulated": "SIMULATED_PASS", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "M08", "simulated": "SIMULATED_PASS", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "M09", "simulated": "SIMULATED_PASS", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "M10", "simulated": "SIMULATED_PASS", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "T01", "simulated": "UNEXECUTED_SITE", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "T02", "simulated": "SIMULATED_PASS", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "T03", "simulated": "SIMULATED_PASS", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "T04", "simulated": "SIMULATED_PASS", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "T05", "simulated": "SIMULATED_PASS", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "T06", "simulated": "UNEXECUTED_SITE", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "T07", "simulated": "SIMULATED_PASS", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "T08", "simulated": "SIMULATED_PASS", "siteDevA": "UNEXECUTED_SITE", "siteDevB": "UNEXECUTED_SITE" },
+    { "id": "T09", "simulated": "UNEXECUTED_EXCLUDED", "siteDevA": "UNEXECUTED_EXCLUDED", "siteDevB": "UNEXECUTED_EXCLUDED" }
+  ]
+}
