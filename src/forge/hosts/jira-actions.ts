@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import {trackPending,type PendingAction} from "../pending-actions.js";
 import { z } from "zod";
 import {
   checkPayload, contentHash, dispatchKey, executeAction, reconcileAction, targetOf,
@@ -156,8 +157,6 @@ export class RevisionDispatchStore implements DispatchStore {
     return row && "dispatchId" in row.record && row.record.dispatchId === dispatchId ? row.record : null;
   }
 }
-
-import {trackPending,type PendingAction} from "../pending-actions.js";
 
 const pendingKey="jira-actions:pending";
 function remember(deps:JiraActionsHostDeps,caller:Caller,d:StoredDraft,remove=false){
@@ -413,7 +412,12 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
         }
         const ports = await actionDeps(deps, caller, targetOf(d.payload));
         if (!ports) return fail("NOT_AVAILABLE");
-        await remember(deps,caller,d);
+        try {
+          await remember(deps,caller,d);
+        } catch(error) {
+          await releaseLock(deps,caller,d);
+          throw error;
+        }
         const result = await executeAction({
           caller: ctx, draft: toActionDraft(d),
           confirmation: { confirmed: true, payloadHash: c.payloadHash, draftVersion: c.draftVersion, idempotencyKey: c.idempotencyKey }

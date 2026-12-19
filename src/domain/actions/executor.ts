@@ -243,6 +243,8 @@ export async function reconcileAction(
   if (status === "blocked") return fail("NOT_AVAILABLE", "Nothing was sent for this change.");
   if (status === "sending") return fail("IN_PROGRESS");
 
+  if (record.actionId !== input.actionId || !await client.readTarget(record.target) ||
+      await client.hasPermission(record.kind, record.target) !== true) return fail("NOT_AVAILABLE");
   const found = await client.findDispatch(record.target, record.dispatchId);
   if (!found) return fail("NOT_AVAILABLE");
   if (!found.found) {
