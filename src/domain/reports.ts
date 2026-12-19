@@ -254,6 +254,8 @@ export interface ReportSubject {
   deliveries?: number;
   lastDeliveredAt?: number;
   lastDeliveredVersion?: number;
+  /** True once this incident was escalated to its owner. It is escalated once. */
+  escalated?: boolean;
 }
 export interface ReportRecipients {
   owner: string;
@@ -317,11 +319,17 @@ export function decideReport(settings: ReportingSettings, subject: ReportSubject
   const newer = subject.lastDeliveredVersion !== undefined && subject.version > subject.lastDeliveredVersion;
   if (repeats > 0 && !newer) {
     const elapsed = now - (subject.lastDeliveredAt ?? subject.createdAt);
-    if (repeats - 1 >= settings.reminder.max) return done('suppress','reminder_limit',{matchedConditionId});
-    if (settings.escalation.enabled && elapsed >= settings.escalation.afterMinutes*minute) { wanted = 'personal'; reason = 'escalated'; }
-    else if (settings.reminder.enabled && elapsed >= settings.reminder.afterMinutes*minute) reason = 'reminder';
-    else return done('suppress','duplicate',{matchedConditionId});
-    timing = 'immediate';
+    // Escalation counts from when the report was first raised, so reminders in between cannot postpone it,
+    // and it happens once. The reminder limit applies to reminders only.
+    if (settings.escalation.enabled && !subject.escalated && now - subject.createdAt >= settings.escalation.afterMinutes*minute) {
+      wanted = 'personal'; reason = 'escalated'; timing = 'immediate';
+    } else if (settings.reminder.enabled) {
+      if (repeats - 1 >= settings.reminder.max) return done('suppress','reminder_limit',{matchedConditionId});
+      if (elapsed < settings.reminder.afterMinutes*minute) return done('suppress','duplicate',{matchedConditionId});
+      reason = 'reminder'; timing = 'immediate';
+    }
+    // Without reminders, the same report raised again is dropped inside the duplicate window and sent as usual after it.
+    else if (elapsed < settings.duplicateWindowMinutes*minute) return done('suppress','duplicate',{matchedConditionId});
   }
   if (wanted === 'activity_only') return done('activity_only',reason,{matchedConditionId});
 

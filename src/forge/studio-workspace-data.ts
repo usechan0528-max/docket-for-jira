@@ -660,7 +660,9 @@ export class StudioWorkspaceDataStore {
     const normalized = normalizePersonalScope(scope);
     const weekKey = isoWeekKeyUtc(this.nowMs());
     await this.transition<PersistedCoachState, null>(normalized.storageScope, RESOURCE_COACH_STATE, defaultCoachState(weekKey),
-      (current) => ({ state: { ...defaultCoachState(weekKey), reportSeq: current.reportSeq }, result: null }));
+      // The weekly count is kept too, so turning consent off and on does not reset the limit.
+      (current) => ({ state: { ...defaultCoachState(weekKey), reportSeq: current.reportSeq,
+        suggestionsThisWeek: current.weekKey === weekKey ? current.suggestionsThisWeek : 0 }, result: null }));
   }
 
   async registerCoachSchedule(

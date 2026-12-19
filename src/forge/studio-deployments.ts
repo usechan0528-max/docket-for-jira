@@ -1202,7 +1202,7 @@ export class StudioDeploymentStore {
     }
 
     const allocation = allocateAssignmentId(scope, prevState.assignmentEpoch, prevState.usedAssignmentIds);
-    const record = this.buildNewRecord(
+    const built = this.buildNewRecord(
       actor,
       scope,
       teamVersion,
@@ -1211,6 +1211,11 @@ export class StudioDeploymentStore {
       options,
       previousDeploymentId
     );
+    // A paused AI leader stays paused through a redeploy. Only its owner resumes it.
+    const keepPaused = previous.deployment.leaderSuspended === true && built.deployment.leaderMode === "ai_leader" &&
+      built.deployment.leaderAgentId === previous.deployment.leaderAgentId;
+    const record: PersistedDeploymentRecord = !keepPaused ? built : { ...built, deployment: { ...built.deployment,
+      leaderSuspended: true, effectiveLeader: effectiveLeader({ ...built.deployment, leaderSuspended: true }) } };
 
     const nextDeployments = [...baseDeployments, record];
     const nextChannelDirectoryVersion = await publishTeamChannels(

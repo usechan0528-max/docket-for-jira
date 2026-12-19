@@ -5,6 +5,7 @@ import {
   normalizeDefinitionName, validateTeamDefinitionMembers,
   type LibraryScope, type StoredDefinition, type TeamDefinition, type TeamDefinitionMember, type TeamGroupDefinition
 } from "../domain/library";
+import { DEFAULT_LEADER_PRESET } from "../domain/routing/policies";
 import type { StudioDeploymentActor } from "./studio-deployments";
 import type { PersistedDefinitionCollection, TrackCPersistentHost } from "./track-c-host";
 
@@ -23,7 +24,7 @@ const AGENT_FIELDS = ["goal", "instructions", "reportTarget", "reportFormat"];
 const groupInput = z.strictObject({ name: id, roleDescription: z.string().trim().max(1000).optional(), members: z.array(id).max(15) });
 const PORTABLE_SCHEMA = "docket.definition.v1";
 /** Credential-like text never leaves or enters a library through a file. */
-const CREDENTIAL_TEXT = /(?:\b(?:authorization|password|passwd|api[-_ ]?key|secret|token)\s*[:=]|\bbearer\s+\S+|-----BEGIN .*PRIVATE KEY-----|\b(?:sk-|ghp_|github_pat_|ATATT3xFfGF0)|https?:\/\/[^/\s]+:[^/\s]+@)/i;
+const CREDENTIAL_TEXT = /(?:\b(?:authorization|password|passwd|api[-_ ]?key|secret|token)\s*[:=]\s*["']?[A-Za-z0-9+\/_.~-]{6,}|\bbearer\s+\S+|-----BEGIN .*PRIVATE KEY-----|\b(?:sk-|ghp_|github_pat_|ATATT3xFfGF0)|https?:\/\/[^/\s]+:[^/\s]+@)/i;
 /** IDs that name an agent saved in one library. They mean nothing, or something else, in another. */
 const LOCAL_AGENT_ID = /^agent-/;
 
@@ -230,7 +231,12 @@ export async function definitionJourney(host: TrackCPersistentHost, scope: Libra
             skills: [...new Set(base.skills)].filter(skill => BASE_SKILLS_BY_NAME.has(skill)).slice(0, MAX_SKILLS_PER_AGENT),
             goal: base.goal.slice(0, 4000), instructions: base.instructions.slice(0, 8000) };
         } else {
-          created = withoutLocalAgents({ ...base, purpose: base.purpose.slice(0, 4000) }, state);
+          // A file decides who is in the team and how it is grouped, nothing else. Consent rules come from
+          // each member's role, the leader's authority is the default, and procedures written into the file are dropped.
+          const team = withoutLocalAgents({ ...base, purpose: base.purpose.slice(0, 4000) }, state);
+          if (team.groups.length > 15) deny();
+          created = { ...team, leaderPreset: DEFAULT_LEADER_PRESET, extraProcedures: [],
+            members: team.members.map(member => ({ ...member, requiresConsent: member.roleId === "Work Coach" })) };
           checkTeam(created);
         }
         if (nameTaken(state, created.kind, created.normalizedName)) throw Error("DUPLICATE_NAME");

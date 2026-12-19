@@ -57,8 +57,9 @@ export async function assembleAgentContext(host: TrackCPersistentHost, scope: Li
 
   const baseSkills = [...new Set(published.skills)].slice(0, MAX_SKILLS_PER_AGENT);
   const mounted = new Set(await host.skills.getMountedSkills(scope, published.definitionId));
-  const skills = (await host.skills.listSkills(scope))
-    .filter(skill => mounted.has(skill.skillId) && skill.publishedVersion !== null && skill.status === "Active")
+  // A skill being edited keeps running in its published version, like the agent itself.
+  const skills = (await host.skills.listPublishedSkills(scope))
+    .filter(skill => mounted.has(skill.skillId))
     .slice(0, Math.max(0, MAX_SKILLS_PER_AGENT - baseSkills.length))
     .map(skill => ({ skillId: skill.skillId, name: skill.name, version: skill.version, kind: skill.kind, steps: [...skill.steps] }));
 

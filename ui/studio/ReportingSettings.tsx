@@ -267,7 +267,7 @@ export function ReportingSettingsPanel({ client, initial }: { readonly client: T
     <section aria-label="Reporting">
       {notice && <p role="status">{notice}</p>}
       <ReportingSettingsForm key={view.version} view={view} busy={state === "busy"}
-        onSave={settings => void run(() => client.saveReportingSettings!(view.version, settings), "Reporting settings saved. They apply to the next report.")}
+        onSave={settings => void run(() => client.saveReportingSettings!(view.version, settings), "Reporting settings saved.")}
         onSnooze={minutes => void run(() => client.snoozeReports!(view.version, minutes),
           minutes ? "Reports are snoozed. Critical reports still come through." : "Snooze ended.")} />
       {client.previewReport && (

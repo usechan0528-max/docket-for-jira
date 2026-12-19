@@ -53,6 +53,18 @@ const ctx = await assembleAgentContext(host, personalScope, actor, { agentId, pr
 - `TeamDeployment` 에 `leaderSuspended`, `effectiveLeader`(`"user" | "ai" | "none"`), `leaderChangedAt` 이 추가되었다. 승인 요청 라우팅은 `leaderMode` 대신 `effectiveLeader` 를 봐야 한다.
 - `studio-host.ts` 는 `LivePorts.pendingApprovals` 를 넘기지 않는다(승인 저장소가 Codex 소유). 연결하려면 `liveOperation(..., { reporting, pendingApprovals: deploymentId => 승인 호스트 조회 })` 로 넘긴다. 넘기지 않아도 승인은 삭제되거나 새 리더에게 상속되지 않는다. 승인 호스트는 `leaderChangedAt` 이전에 요청된 승인을 재검증 대상으로 처리하면 된다.
 
+**필수 패치 — `src/forge/rooms.ts:91`.** 지금은 리더 일시 중지가 저장만 되고 대화방 권한에는 반영되지 않는다. 화면은 "일시 중지 전에 요청된 승인은 다시 확인해야 한다"고 안내하므로 이 패치가 들어가야 문구가 사실이 된다.
+
+```ts
+import { effectiveLeader } from "../domain/deployments/types.js";
+const leaderId = effectiveLeader(dep) === "ai" && dep.leaderAgentId && selected.has(dep.leaderAgentId)
+  ? dep.leaderAgentId : undefined;
+```
+
+재배포는 같은 AI 리더가 유지되면 일시 중지 상태를 그대로 이어받는다.
+
+보고 정책도 같다. 1.2의 연결 전까지 저장된 보고 설정은 "Try a report" 미리보기에만 쓰인다. 상향 보고는 최초 발생 시각 기준으로 한 번만 일어나며, 전송 후 `ReportSubject.escalated = true` 를 넘겨야 한다.
+
 ### 1.5 Work Insights 데이터 (P15) — 작업 피드
 
 `src/forge/studio-feed.ts` 의 표본에는 `requestedAtMs`, `firstResponseAtMs`, `fulfilledAtMs`, `dependencyKey`, `aiAssisted` 값이 없다(피드 항목에 해당 필드가 없음). 따라서 실제 화면에서는 회신 대기·반복 병목·AI 지원 비교가 항상 "표본 없음"으로 나온다. `personalTaskFeed` 항목에 이 값이 추가되면 `studio-feed.ts` 한 곳에서 채우면 된다. 계산과 표시는 이미 구현되어 있다.
