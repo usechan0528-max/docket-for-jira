@@ -142,6 +142,7 @@ export class Guardian {
                     key: string): Promise<GuardianResult> {
     const area = event.area;
     const cached = await this.store.getDecision(area, key);
+    if (this.stopped(area)) return this.hold(event, "emergency_stop");
     if (cached) {
       this.counters.reused += 1;
       return { ruleOutcome: event.ruleOutcome,
@@ -152,6 +153,7 @@ export class Guardian {
     if (await this.store.attempts(area, event.incidentId, event.version, trigger) >= 1) {
       return this.hold(event, "review_limit");
     }
+    if (this.stopped(area)) return this.hold(event, "emergency_stop");
     if (this.running >= policy.limits.maxConcurrent) return this.hold(event, "concurrency_limit");
     // The slot is taken synchronously so concurrent incidents cannot both pass the check.
     this.running += 1;
@@ -185,6 +187,7 @@ export class Guardian {
     if (quote > policy.limits.maxCostPerReview) return this.hold(event, "over_review_cap");
 
     const callId = "guardian:" + JSON.stringify([areaKey(area), event.incidentId, event.version, trigger]);
+    if (this.stopped(area)) return this.hold(event, "emergency_stop");
     const reservation = budget.reserve({
       callId, rootTaskId: event.rootTaskId, area: structuredClone(area), maxCost: quote, now: clock.now(), guardian: true
     });

@@ -422,18 +422,22 @@ export class ProjectRuntime {
     | { ok: false; code: "STOPPED" | "BUDGET_HELD" }
   > {
     if (!this.enabled || this.paused) return { ok: false, code: "STOPPED" };
+    const generation = this.generation;
     const targets = [...this.issues.values()]
       .filter(issue => issue.phase === "current" && (!issueIds || issueIds.includes(issue.issueId)));
     const issues: Array<{ issueId: string; changes: Array<{ requestId: string; from: string; to: string; reasons: string[] }> }> = [];
     for (const issue of targets) {
+      if (!this.enabled || this.paused || generation !== this.generation) return { ok: false, code: "STOPPED" };
       const stored = await this.options.store.get(issue.issueId);
       const fetched = await this.options.jira.getIssue(issue.issueId);
-      if (!stored || fetched.kind !== "facts") continue;
+      if (!this.enabled || this.paused || generation !== this.generation) return { ok: false, code: "STOPPED" };
+      if (!stored || fetched.kind !== "facts" || fetched.facts.projectId !== this.options.projectId) continue;
       const result = await analyzeIssue(fetched.facts, policy, {
         interpreter: this.options.interpreter, budget: this.limitedBudget(),
         rootTaskId: `preview:${this.options.projectId}:${issue.issueId}`, cache: this.cacheFor(issue.issueId),
         ...(this.options.roles ? { roles: this.options.roles } : {})
       }, stored.assessment);
+      if (!this.enabled || this.paused || generation !== this.generation) return { ok: false, code: "STOPPED" };
       if (result.assessment.status === "held") {
         if (result.assessment.heldReason === "budget_unavailable") return { ok: false, code: "BUDGET_HELD" };
         continue;
