@@ -30,4 +30,4 @@
 
 ## Jira 검수
 
-security-audit 지침에 따라 기준 커밋, 변경 범위와 근거를 명시한다. 원문 권한 회수 시 파생 정보 노출, 승인과 수신 확인 혼동, 이중 게시, 모델 출력 신뢰 경계를 검토한다. 화면 변경은 design-taste-frontend와 docs/UI_GUIDE.md를 적용한다. npm run check 결과와 미검증 항목을 인계한다.
+security-audit 지침에 따라 기준 커밋, 변경 범위와 근거를 명시한다. 원문 권한 회수 시 파생 정보 노출, 승인과 수신 확인 혼동, 이중 게시, 모델 출력 신뢰 경계를 검토한다. 화면 변경은 design-taste-frontend와 docs/UI_GUIDE.md를 적용한다. 관련 테스트 결과와 미검증 항목을 인계한다.

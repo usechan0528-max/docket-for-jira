@@ -16,7 +16,9 @@ For implementation, confirm exclusive ownership from the assignment and handoff.
 If .harness.lock exists or another agent owns the step, stop before editing.
 Direct edits do not acquire the executor lock. Never start a nested executor.
 Use a codex/ branch containing the preceding changes. Write a failing test first,
-implement only the assigned step, then run its acceptance commands and npm run check.
+implement only the assigned step, then run only tests directly relevant to the change.
+Replace routine npm run check instructions in step briefs with targeted tests.
+Run the full suite only on explicit request or during the full regression step.
 Use fake Jira and model data. Do not expose credentials or bypass approval gates.
 Only mark a step completed with an English summary after all checks pass.
 Commit only the assigned changes with a Conventional Commit.
