@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { RevisionStore } from "../src/forge/storage";
 import { ProjectResultStore } from "../src/forge/project-results";
 import { projectHost, type ProjectHostDeps } from "../src/forge/hosts/project";
-import { projectEventHandler, type ProjectEventDeps } from "../src/forge/hosts/project-events";
+import { queuedProjectEvent, projectEventHandler, type ProjectEventDeps } from "../src/forge/hosts/project-events";
 import type { Caller } from "../src/forge/hosts/common";
 // @ts-expect-error untyped JS fixtures (no network, no real Jira or model)
 import { at, comment, C1, C2, C3, C5, JIN, MINA, SCRIPT, scriptedModel, fakeBudget } from "./fixtures/request-scenario.mjs";
@@ -235,4 +235,15 @@ test("invalid payloads are rejected and daily limits hold work instead of callin
   await w.reconcile();
   expect(w.model.calls.length).toBe(3);
   expect(await w.results()).toHaveLength(3);
+});
+
+test("project queue carries only routing IDs and a stable delivery digest",()=>{
+  const event={eventType:"avi:jira:commented:issue",issue:{id:"22",fields:{project:{id:"33"},description:"secret"}},
+    comment:{id:"44",body:"secret"},timestamp:123};
+  const body=queuedProjectEvent(event);
+  expect(body).toEqual({eventType:event.eventType,issue:{id:"22",fields:{project:{id:"33"}}},
+    timestamp:expect.stringMatching(/^jira:[0-9a-f]{32}$/)});
+  expect(queuedProjectEvent({...event,timestamp:124})).not.toEqual(body);
+  expect(queuedProjectEvent({...event,type:"reconcile"})).toBeNull();
+  expect(queuedProjectEvent({type:"reconcile"})).toBeNull();
 });
