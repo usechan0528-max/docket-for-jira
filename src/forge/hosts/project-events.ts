@@ -21,6 +21,7 @@ import { fencedStore, projectModels, ProjectRecords, runtimeSettings, type Parke
 export interface BackgroundGrant {
   accountId?: string;
   jira: ProjectJiraPort;
+  model?: { interpreter: Interpreter; budget: BudgetPort };
 }
 
 export interface ProjectEventDeps {
@@ -129,8 +130,8 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
 
   const cache = await records.cache();
   const runtime = ProjectRuntime.restore({
-    installationId: deps.installationId, projectId, jira: grant.jira, interpreter: deps.interpreter, budget: deps.budget,
-    modelFor: grant.accountId ? projectModels(records, settings.value, grant.accountId, grant.jira, deps.clock, true) : undefined,
+    installationId: deps.installationId, projectId, jira: grant.jira, interpreter: grant.model?.interpreter ?? deps.interpreter, budget: grant.model?.budget ?? deps.budget,
+    modelFor: !grant.model && grant.accountId ? projectModels(records, settings.value, grant.accountId, grant.jira, deps.clock, true) : undefined,
     clock: deps.clock, store: fencedStore(records, settings.value, deps.clock, { allowRemove: true }),
     ...(deps.signals ? { signals: deps.signals } : {})
   }, runtimeSettings(settings.value), tracking.value.runtime, cache.value);

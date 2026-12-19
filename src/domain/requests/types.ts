@@ -20,7 +20,7 @@ export interface SourceBlock {
 export interface SourceRecord {
   id: string;
   issueId: string;
-  kind: "description" | "comment";
+  kind: "description" | "comment" | "title";
   revision: string;
   authorId: AccountId;
   createdAt: string;

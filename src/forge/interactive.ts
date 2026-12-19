@@ -1,4 +1,10 @@
-import api, {route} from "@forge/api";
+import {authorizedProject} from "./sol-project";
+import {ALL_ROLES} from "../domain/library/catalog";
+import {projectEventHandler} from "./hosts/project-events";
+import {trialSender,trialPhases,trialResource,trialState,runRole,projectModel,type TrialLedger} from "./sol";
+import {transmit} from "./sol-transport";
+import {reserveAttempt,verifyAnalysis} from "./openai-check";
+import api, {route,getAppContext,fetch} from "@forge/api";
 import {randomUUID} from "node:crypto";
 import {z} from "zod";
 import {callerFrom,fail,guarded,ok,type Caller} from "./hosts/common";
@@ -83,7 +89,31 @@ export async function automaticGrant(store:RevisionStore,installationId:string,p
     return null;
   }
   const source=projectEvidence(scope,undefined,user,reader(user));
-  return {accountId,jira:{
+  const validate=async()=>{
+    await check();
+    if(!integrationEnabled(installationId))throw Error("DISABLED");
+    const settings=(await new ProjectRecords(store,installationId,projectId).settings(now)).value;
+    if(!settings.enabled || settings.paused || settings.mode!=="automatic")throw Error("STOPPED");
+    const res=await user().requestJira(route`/rest/api/3/issue/DEMO-1?fields=project,summary,status,creator`);
+    const item=res.ok && await res.json();
+    if(typeof item?.id!=="string" || !item.id || item.key!=="DEMO-1" || item.fields?.project?.id!==projectId ||
+       item.fields?.summary!=="Docket QA – Completion Check" || item.fields?.status?.name!=="미해결" ||
+       item.fields?.creator?.accountId!==accountId)throw Error("NOT_AVAILABLE");
+    return item.id as string;
+  };
+  const model=integrationEnabled(installationId)?
+    projectModel(trialSender(store,installationId,"Project",validate,transmit)):
+    authorizedProject(store,{installationId,projectId,accountId,generation},source,async()=>{
+      await check();
+      return runtimeSettings((await new ProjectRecords(store,installationId,projectId).settings(now)).value);
+    },async key=>{
+      if(!/^[A-Z][A-Z0-9_]*-[1-9]\d*$/.test(key))throw Error("NOT_AVAILABLE");
+      const response=await user().requestJira(route`/rest/api/3/issue/${key}?fields=project`);
+      const item=response.ok && await response.json();
+      if(item?.key!==key || item.fields?.project?.id!==projectId)throw Error("NOT_AVAILABLE");
+      return item.id;
+    });
+  return {model,validate,accountId,jira:{
     async listIssues(id:string,cursor:string|null) {
       await check();const page=await source.listIssues(id,cursor);await check();return page;
     },
@@ -152,11 +182,65 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
           (await new ProjectRecords(store,installationId,projectId).settings(now)).value).policy})},caller,input);
     }
     if(routeName!=="project.call") return fail();
+    if(["sol.sync","sol.role","sol.usage"].includes(action)){
+      if(!["docket-settings","docket-project"].includes(moduleKey) || !integrationEnabled(installationId) ||
+         !(await forgePermissions(accountId).project(accountId,projectId))?.admin) return fail();
+      const grant=await automaticGrant(store,installationId,projectId);
+      if(!grant || grant.accountId!==accountId) return fail();
+      await grant.validate();
+      if(action==="sol.role"){
+        const {role}=z.strictObject({action:z.literal("sol.role"),role:z.string()}).parse(input);
+        const run=await runRole(role,trialSender(store,installationId,role,grant.validate,transmit));
+        if(!run.output)return fail();
+        await grant.validate();
+        return ok({role,conclusion:run.output.conclusion});
+      }
+      if(action==="sol.sync"){
+        const [outcome]=await projectEventHandler({...rulesOnly,installationId,revisions:store,
+          backgroundGrant:async id=>id===projectId?grant:null},{type:"reconcile",projectId});
+        if(outcome?.outcome!=="processed")return fail();
+      }
+      const ledger=await store.read<TrialLedger>({area:"execution",installationId},trialResource);
+      const tracking=await new ProjectRecords(store,installationId,projectId).tracking();
+      return ok({...ledger?.value??trialState(),phases:trialPhases(tracking.value.runtime?.issues??[],await grant.validate())});
+    }
+    if(moduleKey==="docket-issue" && action==="openai.verify") {
+      if(!caller.issueId || !z.strictObject({action:z.literal("openai.verify")}).safeParse(input)
+        || !trialEnabled(installationId)) return fail();
+      const issueId=caller.issueId;
+      const result=await verifyAnalysis({projectId,issueId,
+        epoch:()=>epoch(store,installationId,projectId),
+        read:async()=>{
+          const res=await api.asUser().requestJira(route`/rest/api/3/issue/${issueId}?fields=summary,status,project,creator`);
+          const issue=res.ok && await res.json();
+          return issue?.fields?.creator?.accountId===accountId?issue:null;
+        },
+        reserve:()=>store.transition({area:"execution",installationId},"openai-qa-v1",{used:0},
+          state=>({state:{used:reserveAttempt(state.used)},result:true})),
+        send:async body=>{
+          const res=await fetch("https://api.openai.com/v1/responses",{method:"POST",redirect:"error",
+            signal:AbortSignal.timeout(15000),headers:{"Content-Type":"application/json",
+              Authorization:"Bearer "+process.env.OPENAI_API_KEY},body:JSON.stringify(body)});
+          if(!res.ok){
+            const code=await res.json().then((v:any)=>v?.error?.code).catch(()=>null);
+            console.warn("OpenAI trial status",res.status,["insufficient_quota","model_not_found","invalid_api_key",
+              "rate_limit_exceeded"].includes(code)?code:"request_failed");
+            throw Error("NOT_AVAILABLE");
+          }
+          return res.json();
+        }});
+      return ok(result);
+    }
     if(moduleKey==="docket-issue" && (!caller.issueId || !["completionCheck","analysis.analyzeNow"].includes(action) ||
       (parsed.data.issueId!==undefined && parsed.data.issueId!==caller.issueId))) return fail();
     if(action==="background.set" && moduleKey!=="docket-issue") {
       const change=z.strictObject({action:z.literal("background.set"),enabled:z.boolean()}).parse(input);
-      return await authorizeBackground(store,context,change.enabled)?ok({enabled:change.enabled}):fail();
+      if(!await authorizeBackground(store,context,change.enabled))return fail();
+      if(change.enabled && (integrationEnabled(installationId) || process.env.DOCKET_SOL_PROJECT_GRANT)){
+        await projectEventHandler({...rulesOnly,installationId,revisions:store,
+          backgroundGrant:id=>automaticGrant(store,installationId,id)},{type:"reconcile",projectId});
+      }
+      return ok({enabled:change.enabled});
     }
     let command=input;
     if(action==="analysis.analyzeNow" || action==="completionCheck") {
@@ -171,7 +255,25 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
         command={action,issueId:issue.id};
       } else if(caller.issueId) command={action,issueId:caller.issueId};
     }
-    return projectHost({...rulesOnly,useProjectModel:true,revisions:store,permissions:forgePermissions(accountId),
+    const manual=action==="analysis.analyzeNow" && (integrationEnabled(installationId) || process.env.DOCKET_SOL_PROJECT_GRANT)?await automaticGrant(store,installationId,projectId):null;
+    const scopedModel=manual?.accountId===accountId?manual?.model:undefined;
+    const result=await projectHost({...rulesOnly,...scopedModel,useProjectModel:!scopedModel,
+      revisions:store,permissions:forgePermissions(accountId),
       jira:()=>projectEvidence({installationId,projectId})},caller,command);
+    if(action==="settings.view" && result.ok && integrationEnabled(installationId) &&
+        (context as {extension?:{project?:{key?:string}}}).extension?.project?.key==="DEMO")
+      return ok({...result.data as object,roles:ALL_ROLES.map(r=>r.id)});
+    if(moduleKey==="docket-issue" && action==="completionCheck" && parsed.data.issueKey==="DEMO-1"
+      && result.ok && trialEnabled(installationId)) return ok({...result.data as object,trial:true});
+    return result;
   });
+}
+
+function trialEnabled(installationId:string){
+  return !!process.env.OPENAI_API_KEY && process.env.OPENAI_QA_INSTALLATION===installationId
+    && getAppContext().environmentType.toLowerCase()==="development";
+}
+
+function integrationEnabled(installationId:string){
+  return trialEnabled(installationId) && Date.now()<Number(process.env.DOCKET_SOL_UNTIL);
 }

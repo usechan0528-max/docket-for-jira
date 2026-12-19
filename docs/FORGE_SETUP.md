@@ -9,15 +9,27 @@
 3. `manifest.yml`의 `app.id`가 자리표시자이고 팀 앱이 없을 때만 등록 담당자가 [register](https://developer.atlassian.com/platform/forge/cli-reference/register/)를 한 번 실행한다. `npm run forge -- register "Docket for Jira"` 이후 발급된 ID를 대조한다. 기존 앱이면 팀의 등록 ID와 기여자 권한을 확인하고 재등록하지 않는다.
 4. 승인된 개발 사이트 호스트로 예시를 바꾸고 아래 순서로 [배포](https://developer.atlassian.com/platform/forge/cli-reference/deploy/)와 [설치](https://developer.atlassian.com/platform/forge/cli-reference/install/)를 진행한다. 권한 요청을 검토하고 예상 밖 쓰기 권한이 있으면 중단한다.
 
-```sh
-npm run forge -- lint
-npm run forge -- deploy -e development
-npm run forge -- install -e development -p Jira -s example.atlassian.net
+Forge 번들러가 NodeNext의 명시적 `.js` 경로를 찾도록 빌드된 서버와 UI를 임시 디렉터리에 모아 배포한다. 아래 PowerShell 예시는 최초 설치용이다. 기존 설치는 배포 후 `forge install list -e development`에서 업그레이드 필요 여부를 확인한다.
+
+```powershell
+npm.cmd run check
+if ($LASTEXITCODE) { throw 'Build or checks failed' }
+$forge = (Resolve-Path 'node_modules/.bin/forge.cmd').Path
+$bundle = node scripts/forge-package.mjs
+if ($LASTEXITCODE -or !$bundle) { throw 'Packaging failed' }
+Push-Location -LiteralPath $bundle -ErrorAction Stop
+try {
+    & $forge deploy -e development --non-interactive
+    if ($LASTEXITCODE) { throw 'Deployment failed' }
+    & $forge install -e development -p Jira -s example.atlassian.net
+} finally {
+    Pop-Location
+}
 ```
 
 ## 스토리지와 실행 점검
 
-- 현재 매니페스트에는 `read:jira-work`와 `storage:app`이 있다. 백그라운드 사용자 조회를 위해 [Forge 권한 명세](https://developer.atlassian.com/platform/forge/manifest-reference/permissions/)에 따라 read:jira-work에만 allowImpersonation을 설정했다. Jira 쓰기 권한은 요청하지 않는다. 시간별 `migration-hourly`가 `docket_state` 테이블을 생성한 뒤 저장을 확인한다. 재실행 시 기존 데이터가 유지되어야 한다.
+- 현재 매니페스트에는 `read:jira-work`와 `storage:app`이 있다. 백그라운드 사용자 조회를 위해 [Forge 권한 명세](https://developer.atlassian.com/platform/forge/manifest-reference/permissions/)에 따라 read:jira-work에만 allowImpersonation을 설정했다. Jira 쓰기 권한은 요청하지 않는다. 시간별 `migration-hourly` 실행 전에 읽기에서 `SQL_EXECUTION_ERROR`가 발생하면 `CREATE TABLE IF NOT EXISTS`를 실행하고 한 번만 다시 읽는다. 재실행 시 기존 데이터가 유지되어야 한다.
 - 프로젝트의 Private release team에서 개인 팀을 만든다. 재접속 및 다른 사용자로 조회했을 때 소유자만 대화를 볼 수 있어야 한다. 전역 Studio에서 개인 정의를 저장·게시한 뒤 다른 사용자 및 프로젝트 목록과 분리되는지 확인한다.
 - `docket-runs`에 같은 호출을 두 번 전달해 중복 실행이 없는지 확인한다. 현재 소비자는 오프라인 권한을 제공받지 못하면 `waiting-input`으로 보류한다. 재개 시에는 권한·승인·입력 버전·정지 세대와 예산을 다시 확인한다.
 
@@ -25,9 +37,10 @@ npm run forge -- install -e development -p Jira -s example.atlassian.net
 
 ## 모델 호출 전 점검
 
-- [LLM 모듈](https://developer.atlassian.com/platform/forge/manifest-reference/modules/llm/)의 허용 모델군과 설치 버전을 비교한다. 모듈이 없으면 미구성으로 기록한다. 모듈 추가는 주요 버전 변경이므로 등록·설치 점검과 구분한다.
-- [가격표](https://developer.atlassian.com/platform/forge/runtime-reference/forge-llms-api-pricing/)에서 대상 앱의 단가와 환경 간 공유 한도를 확인한다. 토큰 사용은 과금되므로 이 단계에서 추론 요청을 보내지 않는다. 제한액을 무료 크레딧으로 간주하지 않는다.
-- 추후 실행 통제·예산·공통 분석을 연결하고 모듈을 설치한 뒤에만 서버에서 [SDK의 list()](https://developer.atlassian.com/platform/forge/runtime-reference/forge-llms-api-reference/)로 모델 목록과 단가를 대조한다. 목록 조회와 실제 추론 성공은 별도 항목이다. 권한 오류·빈 목록·429는 보류 사유로 기록한다. 유료 추론 가능 여부는 별도 시험 전까지 미검증으로 둔다.
+- 기본 패키지는 백엔드에서 Anthropic만 허용한다. Sol 사용 시 아래의 전용 패키징 절차로 개발 환경에 배포한다. Forge LLM 모듈은 사용하지 않는다. [OpenAI GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)의 모델 ID와 표준 가격을 확인한다. 입력 토큰당 2, 출력 토큰당 10 마이크로달러로 계산한다. 단가 불일치, 권한 부재, 중지, 한도 초과는 차단한다.
+- 일반 업무에서의 전송은 별도 승인이 필요하다. `DOCKET_SOL_GRANTS=enabled`와 서버 측 범위 정책이 함께 있어야 한다. 대화와 릴리스 검토의 계정·팀·대상·만료·예산은 각각 `DOCKET_MODEL_GRANT`, `DOCKET_REVIEW_GRANT`를 사용한다. [정책 형식](handoff/round-3-a-results.md)을 참고한다. 대기열 작업은 해당 실행의 저장된 권한과 원본 버전도 검사한다.
+- 프로젝트는 `DOCKET_SOL_PROJECT_GRANT`에 설치·프로젝트·읽기 승인 계정·설정 세대·만료·일일 한도를 지정한다. 필드는 `src/forge/sol-project.ts`의 grant를 따른다. 만료는 Unix 밀리초, 금액은 마이크로달러다. 관리자 설정에서 분석과 백그라운드 읽기를 허용한다. 프로젝트 접근, 원문과 정책을 다시 검사하고 일일 한도에서 최대 비용을 먼저 차감한다. 호출 실패도 한도에 포함한다.
+- 개발 검증은 위 일반 업무 권한과 분리한다. 대상 설치와 합성 입력이 정해진 경우에만 `DOCKET_SOL_UNTIL`에 시험 종료 시각을 Unix 밀리초로 설정한다. 관리자가 자동 분석과 백그라운드 읽기를 허용하면 최초 동기화를 실행한다. Check all roles는 합성 연습 문제로 역할별 응답과 근거를 검사한다. 20회 한도는 설치별로 영속 저장하며 화면 새로고침이나 재배포로 초기화하지 않는다. 검증 후 접근 철회, 분석 설정 복구, 임시 역할 제거, 종료 시각 변수 해제 후 재배포한다.
 
 ## 실사이트 확인표
 
@@ -41,3 +54,28 @@ npm run forge -- install -e development -p Jira -s example.atlassian.net
 | 이슈 패널 | 현재 이슈 문맥만 표시하고 패널 버튼이 없는 읽기 전용 계정은 프로젝트 상세에서 접근권을 재검사한다 | 미실시 |
 | 권한 회수·미설정 | 새로 조회하면 이전 이슈·분석·집계가 남지 않는다 | 미실시 |
 | 모델 사전 점검 | 구성 여부와 한도 근거를 남기고 추론 호출은 0건이다 | 미실시 |
+
+## 2026-12-19 개발 사이트 검증 기록
+
+개발 전용 사이트 한 곳에서 `9ccf865`에 해당하는 Forge development 2.3.0을 확인했다. 위 표는 최초 기준이며 아래는 이번 시험 범위다.
+
+- 일반 계정으로 전역 Overview와 My Tasks, Studio, Skills, Knowledge, Coach, Approval Inbox, Messenger, Waiting On을 확인했다. Skills에서 release 검색은 57개 중 2개였다. Compact view 저장 후 재진입 시 유지됐고 원래 보기로 복원했다.
+- DEMO의 임시 Administrators 역할로 두 경로에서 Agent Settings를 확인했다. 역할 제거 후 사용자·그룹 목록이 다시 비었고 새로고침 시 설정 접근이 차단됐다.
+- 프로젝트에서 합성 이슈 DEMO-1 조회 시 Jira 상태는 미해결, Docket은 No current assessment였다. Analyze now는 Project analysis is off. 안내를 표시했다. Jira 이슈 자체의 앱 메뉴에는 설치 링크만 보여 직접 패널은 미검증이다.
+- 유료 추론, 실제 Jira 쓰기 기능, 다른 계정 간 격리 검증은 수행하지 않았다. 로컬 `npm run test:integration`의 가짜 서비스 시험과 실사이트 결과를 구분한다.
+
+## 이슈 사이드바 및 OpenAI 개발 검증
+
+- development 2.4.0에서 이슈 상단 버튼이 없는 경우에도 오른쪽 Docket을 펼쳐 Completion Check를 확인했다. `jira:issueContext`와 `jira:issuePanel` 모두 서버의 `resolve-issue`를 사용한다. 일반 프로젝트의 Analyze now는 기존 설정과 실행 통제를 유지한다.
+- 기본 패키지는 백엔드에서 Anthropic만 허용한다. 별도 승인된 개발 시험만 `node scripts/forge-package.mjs --openai-trial`로 패키징한다. 이 패키지의 백엔드 외부 주소는 `https://api.openai.com` 한 곳이다. 설치 시 주요 버전 업그레이드가 필요하며 [Runs on Atlassian](https://developer.atlassian.com/platform/forge/runs-on-atlassian/) 자격을 기본 빌드와 구분한다.
+- Forge development 환경에서만 암호화한 `OPENAI_API_KEY`와 대상 설치 UUID `OPENAI_QA_INSTALLATION`을 사용한다. 키는 표준 입력으로 전달하고 셸 인수·소스·로그에 기록하지 않는다. 변경 후 재배포한다.
+- 합성 DEMO-1의 작성자가 이슈 패널에서 Check with OpenAI를 누른 경우에만 접근권·프로젝트·고정 제목과 상태를 다시 확인한다. 제목·상태 이외의 Jira 필드는 보내지 않는다. 설치 전체에서 최대 3회까지 SQL로 선점하고 실패해도 반환하지 않는다. 사용자가 다시 실행하기 전 자동 재시도하지 않는다.
+- GPT-6.2 Sol의 구조화 결과에서 허용된 분류만 화면에 표시한다. 공용 판정·댓글·상태 변경에 사용하지 않는다. Responses API의 store는 false다. [데이터 보관 정책](https://developers.openai.com/api/docs/guides/your-data/)에 따라 남용 모니터링 로그는 별도 적용된다.
+
+2026-12-19 development 3.1.0에서 이슈 사이드바로 GPT-6.2 Sol을 한 번 호출했다. 입력 128토큰·출력 23토큰으로 이행 근거 부족과 완료·승인 미확인을 표시했다. [표준 단가](https://developers.openai.com/api/docs/models/gpt-6.2-sol) 기준 추정액은 US$0.000486이다. Jira에 게시하거나 공용 분석을 켜지 않았다. 이 결과는 승인된 합성 입력 한 건의 연동 검증이며 일반 업무의 분석 품질 평가를 대신하지 않는다.
+
+### 2026-12-19 Sol 통합 시험
+
+- development 3.3.0에서 기본 11종과 Custom 1종의 합성 입력을 실사용자 Jira 화면에서 실행했다. 12종 모두 응답 형식과 근거 참조를 검증했다. 검증 화면은 실행 단위로 초기화된다. 사용자의 기존 개인 자료나 댓글은 보내지 않았다.
+- 초기 두 시도에는 사용량 응답이 없었고, 이후 한 번은 모델 응답이 도착했으나 프로젝트 결과가 failed였다. JSON 응답 지시와 제목만 있는 업무의 처리 기준을 수정했다. development 3.4.0에서 DEMO-1 자동 초기 수집 후 current, 미해결, No explicit requests를 확인했다. 재동기화 후에도 총 시도 16건, 프로젝트 사용량 응답 2건, 전체 입력 2,005토큰·출력 998토큰으로 변하지 않았다. 사용량이 확인된 요청만 표준가로 약 US$0.01399다.
+- 백그라운드 허용 철회, 자동 모드에서 분석 Off, 임시 프로젝트 관리자 역할 제거를 확인했다. 유료 서비스 청구서, 시간별 스케줄의 실제 발화, 새 댓글 이벤트, 사용자별 실데이터와 개별 배포 팀의 전 과정은 이 시험 범위에 포함되지 않았다.

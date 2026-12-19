@@ -1,3 +1,4 @@
+import { SOL, chat as solChat, list as solList, type Send } from "./sol-transport.js";
 import { chat, list } from "./anthropic";
 import { summaryInstructions } from "../domain/summary-instructions.js";
 import { z } from "zod";
@@ -17,8 +18,10 @@ export type ModelSelection = ModelPolicy & { maxCost: number };
 
 export async function activeModels(ids:readonly string[]): Promise<string[]> {
   try {
-    const { models } = await list(ids);
-    return models.filter(item => item.status === "active").map(item => item.model);
+    const otherIds=ids.filter(id=>id!==SOL);
+    const {models}=otherIds.length ? await list(otherIds) : {models:[]};
+    const solModels=ids.includes(SOL) ? (await solList()).models : [];
+    return [...models,...solModels].filter(item => item.status === "active").map(item => item.model);
   } catch {
     return [];
   }
@@ -68,15 +71,16 @@ interface ModelResult {
 
 /** Invoke only after the caller has reserved maxCost and revalidated access to all facts. */
 export async function callModel(selection: ModelSelection, facts: readonly {sourceId: string; text: string}[],
-  record?:(meter:Meter)=>void): Promise<ModelResult> {
+  record?:(meter:Meter)=>void, role?:string, send?:import("./sol-transport.js").Send): Promise<ModelResult> {
   const skip = { output: null, actualCost: 0 };
   const selected = selectModel(selection.mode, [selection], [selection.model], selection.maxCost);
   const parsed = factsSchema.safeParse(facts);
   if (!selected || selected.maxCost !== selection.maxCost || !parsed.success) return skip;
   const allowed = new Set(parsed.data.map(f => f.sourceId));
   if (allowed.size !== parsed.data.length) return skip;
+  const spec=role?(await import("../domain/library/catalog.js")).ALL_ROLES.find(r=>r.id===role):undefined;
   const messages = [
-    { role: "system" as const, content: summaryInstructions },
+    { role: "system" as const, content: spec ? summaryInstructions+" Role: "+spec.id+". "+spec.defaultInstructions : summaryInstructions },
     { role: "user" as const, content: JSON.stringify(parsed.data) }
   ];
   // Budget the full input ceiling; reject oversized serialized prompts before dispatch.
@@ -84,9 +88,9 @@ export async function callModel(selection: ModelSelection, facts: readonly {sour
 
   let actualCost: number | null = null;
   try {
-    const response = await chat({
+    const response = await dispatch({
       model: selected.model, messages, max_completion_tokens: selected.maxOutputTokens
-    });
+    },selected,send);
     // Metering survives malformed or truncated assistant output.
     const usage = usageSchema.safeParse(response.usage);
     if (!usage.success) return {actualCost,output:null};
@@ -130,7 +134,7 @@ export function modelAuthority(
     const authorized=structuredClone(facts);
     return {...gate,maxCost:selected.maxCost,execute:async(signal,record)=>{
       if (signal?.aborted || !grant.current()) return {cost:0,result:null};
-      const result=await callModel(selected,authorized,record);
+      const result=await callModel(selected,authorized,record,job.target);
       return {cost:result.actualCost,result:result.output};
     }};
   };
@@ -138,10 +142,12 @@ export function modelAuthority(
 
 // QA and PM use different domain validators in releaseReviewWorker. Never send tools.
 export async function reviewCompletion(selection:ModelSelection,role:"qa"|"pm",input:unknown,
-  record:(meter:Meter)=>void,hasFixedRequests=false):Promise<unknown>{
+  record:(meter:Meter)=>void,fixedOrSender:boolean|Send=false):Promise<unknown>{
   const selected=selectModel(selection.mode,[selection],[selection.model],selection.maxCost);
   const fail=():never=>{throw Error("REVIEW_UNAVAILABLE");};
   if(!selected || !selected.maxCost || selected.maxCost!==selection.maxCost) return fail();
+  const hasFixedRequests=fixedOrSender===true;
+  const send=typeof fixedOrSender==="function"?fixedOrSender:undefined;
   const instruction=role==="qa" ? [
     "Extract requests as JSON {candidates,claims}, both arrays. Quote exact substrings. No markdown.",
     ...(hasFixedRequests ? [
@@ -158,6 +164,8 @@ export async function reviewCompletion(selection:ModelSelection,role:"qa"|"pm",i
     "For a single source return claims: [] even if paragraphs describe a conversation.",
     "Use only listed fields. Omit optional fields instead of null. Copy contiguous quotes without ellipses.",
     "Use separate units for independently reportable checks. Never expand or paraphrase quoted text.",
+    "A title alone is not a request. Never treat the name of a check as an instruction, delivery or approval.",
+    "Without an explicit ask or response return exactly {\"candidates\":[],\"claims\":[]}.",
     "Each candidate has sourceId (source id), revision, unit (zero-based integer per source), quote,",
     "kind (approval, delivery, answer, action, promise or review), assignment (single, any, all, role or unknown),",
     "responderIds (array of account IDs) and deliverable (short English label).",
@@ -172,11 +180,17 @@ export async function reviewCompletion(selection:ModelSelection,role:"qa"|"pm",i
   ];
   if(Buffer.byteLength(JSON.stringify(messages),"utf8")>selected.maxInputTokens) return fail();
   try{
-    const result=await chat({model:selected.model,messages,max_completion_tokens:selected.maxOutputTokens});
+    const result=await dispatch({model:selected.model,messages,max_completion_tokens:selected.maxOutputTokens},selected,send);
     const usage=usageSchema.parse(result.usage);
     record({model:selected.model,inputTokens:usage.input_tokens,outputTokens:usage.output_tokens});
     if(usage.input_tokens>selected.maxInputTokens || usage.output_tokens>selected.maxOutputTokens) return fail();
     const content=responseSchema.parse(result).choices[0]!.message.content;
     return JSON.parse(typeof content==="string"?content:content.map(c=>c.text).join(""));
   }catch{return fail();}
+}
+
+function dispatch(input:Parameters<typeof chat>[0],selection:ModelSelection,send?:Send){
+  if(selection.model===SOL) return solChat(input,selection,send);
+  if(send) throw Error("INVALID_MODEL");
+  return chat(input);
 }

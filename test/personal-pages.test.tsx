@@ -95,3 +95,13 @@ test("the inbox shows only the current step of a sequential rule and no stale wa
   invoke.mockResolvedValueOnce({ok:true,data:{items:[{...request,status:"expired"}]}});
   expect(renderToStaticMarkup(<ApprovalList items={await loadApprovals()}/>)).not.toContain("Waiting on");
 });
+
+test("failure envelopes preserve safe host codes without successful response data", async()=>{
+  const {hostCall} = await import("../ui/shell/ProjectPages");
+  invoke.mockResolvedValueOnce({body:{ok:false,code:"DISABLED"}});
+  await expect(hostCall("project.call",{action:"analysis.analyzeNow"})).rejects.toThrow("DISABLED");
+  invoke.mockResolvedValueOnce({ok:false,code:"VERSION_CONFLICT"});
+  await expect(loadTasks()).rejects.toThrow("VERSION_CONFLICT");
+  invoke.mockResolvedValueOnce({ok:true});
+  await expect(hostCall("project.call",{action:"settings.view"})).rejects.toThrow();
+});

@@ -1,3 +1,4 @@
+import { readWithSchema } from "./bootstrap";
 import { getAppContext } from "@forge/api";
 import { InstallationStore } from "./installation-store";
 import { sql, type UpdateQueryResponse } from "@forge/sql";
@@ -8,8 +9,18 @@ import { schema, scopeKey, type DisplaySettings } from "./storage";
 export const revisions = new InstallationStore({
   dialect: "mysql",
   async read(query, args) {
-    const result = await sql.prepare<{version:number;body:string}>(query).bindParams(...args).execute();
-    return result.rows[0];
+    const readRow = async () => {
+      const result = await sql.prepare<{version:number;body:string}>(query).bindParams(...args).execute();
+      return result.rows[0];
+    };
+    try {
+      return await readWithSchema(readRow, () => sql.executeDDL(schema));
+    } catch (cause) {
+      const code = cause && typeof cause === "object" && "code" in cause ? cause.code : null;
+      const known = ["SQL_EXECUTION_ERROR", "APP_NOT_ENABLED", "INVALID_SQL_QUERY", "QUERY_TIMED_OUT"];
+      console.warn("Docket storage read failed", typeof code === "string" && known.includes(code) ? code : "UNKNOWN");
+      throw cause;
+    }
   },
   async write(query, args) {
     const result = await sql.prepare<UpdateQueryResponse>(query).bindParams(...args).execute();

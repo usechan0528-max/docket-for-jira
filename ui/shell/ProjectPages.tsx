@@ -1,3 +1,4 @@
+import { hostResult } from "./hostResult";
 import React,{useCallback,useEffect,useRef,useState} from "react";
 import {z} from "zod";
 import {StatusNote} from "../components/Workspace";
@@ -7,9 +8,9 @@ const request=z.object({id:z.string(),kind:z.string(),deliverable:z.string(),res
   issueKey:z.string().optional(),due:z.object({date:z.string(),kind:z.literal("explicit")}).nullish(),
   state:z.string(),reasons:z.array(z.string()).optional(),replyLinked:z.boolean(),
   evidence:z.array(z.object({quote:z.string(),authorId:z.string().optional(),createdAt:z.string().optional()})).optional()});
-const check=z.object({label:z.string().optional(),phase:z.string().nullable().optional(),
+const check=z.object({trial:z.boolean().optional(),label:z.string().optional(),phase:z.string().nullable().optional(),
   jiraStatus:z.object({name:z.string()}).optional(),sections:z.record(z.string(),z.array(request)).nullable().optional()});
-const settings=z.object({enabled:z.boolean(),paused:z.boolean(),version:z.number(),mode:z.string(),canEdit:z.boolean(),
+const settings=z.object({roles:z.array(z.string()).optional(),enabled:z.boolean(),paused:z.boolean(),version:z.number(),mode:z.string(),canEdit:z.boolean(),
   policyVersion:z.number().int().positive().optional()});
 const activity=z.object({items:z.array(z.object({change:z.string(),requestId:z.string(),at:z.string(),
   from:z.string(),to:z.string(),policyVersion:z.string()}))});
@@ -21,10 +22,7 @@ export async function hostCall(route:string,payload:Record<string,unknown>) {
   const {invoke}=await import("@forge/bridge");
   const raw=await invoke<unknown>(route,payload);
   const value=raw && typeof raw==="object" && "body" in raw?raw.body:raw;
-  const result=z.discriminatedUnion("ok",[
-    z.object({ok:z.literal(true),data:z.unknown()}),
-    z.object({ok:z.literal(false),code:z.string().optional()})
-  ]).parse(value);
+  const result=hostResult.parse(value);
   if(!result.ok) throw Error(result.code ?? "NOT_AVAILABLE");
   return result.data;
 }
@@ -76,16 +74,91 @@ export function Requests({rows,mine=false}:{rows:z.infer<typeof request>[];mine?
   </li>)}</ul>;
 }
 
+const trialResult=z.object({completed:z.literal(false),approvalEvidence:z.literal(false),
+  missing:z.enum(["acceptance_evidence","delivery_evidence","request_details"]),
+  input:z.number().int().positive(),output:z.number().int().positive()});
+
+function TrialCheck(){
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  async function verify(){
+    setBusy(true);
+    setMessage("");
+    try {
+      const r=trialResult.parse(await hostCall("project.call",{action:"openai.verify"}));
+      setMessage(`Completion and approval unconfirmed. Missing: ${r.missing.replaceAll("_"," ")}. GPT-6.2 Sol · ${r.input} input / ${r.output} output tokens.`);
+    } catch {
+      setMessage("Check unavailable. Verify issue access, API billing and the trial limit.");
+    } finally {setBusy(false);}
+  }
+  return <section aria-label="OpenAI development check">
+    <p>Send only the test title and status to OpenAI GPT-6.2 Sol. No Jira changes.</p>
+    <button disabled={busy} onClick={()=>void verify()}>Check with OpenAI</button>
+    <p role="status">{busy?"Checking with OpenAI…":message}</p>
+  </section>;
+}
+
 export function IssueResult({issueKey}:{issueKey:string}) {
   const {data,busy,run,feedback}=useProject(check,"completionCheck",issueKey);
   return <>{feedback}
     {data && <div className="check-summary">
       {data.jiraStatus && <div><span>Jira status</span><strong>{data.jiraStatus.name}</strong></div>}
-      {data.label && <div><span>Docket assessment</span><strong>{data.label}</strong></div>}
+      <div><span>Docket assessment</span><strong>{data.label ?? data.phase ?? "No current assessment"}</strong></div>
     </div>}
-    {data?.sections?<Requests rows={Object.values(data.sections).flat()}/>:data && <p>{data.phase ?? "No current assessment"}</p>}
+    {data?.sections && <Requests rows={Object.values(data.sections).flat()}/>}
     <button className="docket-primary" disabled={busy} onClick={()=>void run({action:"analysis.analyzeNow",issueKey})}>Analyze now</button>
+    {data?.trial && <TrialCheck key={issueKey}/>}
   </>;
+}
+
+const usageSchema=z.object({used:z.number(),phases:z.array(z.string()),calls:z.array(z.object({
+  role:z.string(),ok:z.boolean(),input:z.number(),output:z.number()
+}))});
+
+function SolVerification({roles}:{roles:string[]}){
+  const [busy,setBusy]=useState(false);
+  const [status,setStatus]=useState("");
+  const [report,setReport]=useState<z.infer<typeof usageSchema>>();
+  const [results,setResults]=useState<Record<string,string>>({});
+  const live=useRef(true);
+  useEffect(()=>{live.current=true;return ()=>{live.current=false;};},[]);
+  async function run(agents:boolean,usageOnly=false){
+    if(busy)return;
+    setBusy(true);
+    try{
+      if(agents){
+        const done={...results};
+        for(const role of roles){
+          if(!live.current)return;
+          if(done[role])continue;
+          setStatus("Checking "+role+"…");
+          const output=z.object({role:z.literal(role),conclusion:z.string()}).parse(
+            await hostCall("project.call",{action:"sol.role",role}));
+          done[role]=output.conclusion;
+          setResults({...done});
+        }
+      }
+      setStatus("Checking access…");
+      const usage=usageSchema.parse(await hostCall("project.call",{action:agents||usageOnly?"sol.usage":"sol.sync"}));
+      setReport(usage);
+      setStatus(agents?"Role checks complete.":usageOnly?"Usage refreshed.":"Project sync complete.");
+    }catch{setStatus("Check stopped. Verify background access and trial limits.");}
+    finally{setBusy(false);}
+  }
+  const calls=report?.calls.filter(c=>c.ok)??[];
+  return <section aria-label="Sol verification">
+    <h3>GPT-6.2 Sol · Development</h3>
+    <p>DEMO-1 title and status only. Role checks use a synthetic exercise. No Jira writes.</p>
+    <div className="docket-tools">
+      <button disabled={busy} onClick={()=>void run(false,true)}>Check usage</button>
+      <button disabled={busy} onClick={()=>void run(false)}>Sync project now</button>
+      <button disabled={busy || Object.keys(results).length===roles.length} onClick={()=>void run(true)}>Check all roles</button>
+    </div>
+    <p role="status">{status}</p>
+    {report && <p>Issue processing · {report.phases.join(", ")||"Pending"} · Project calls {calls.filter(c=>c.role==="Project").length} · Attempts {report.used}/20 · Input {calls.reduce((n,c)=>n+c.input,0)} · Output {calls.reduce((n,c)=>n+c.output,0)}</p>}
+    <p>Validated roles · {Object.keys(results).length}/{roles.length}</p>
+    {Object.entries(results).map(([role,conclusion])=><details key={role}><summary>{role}</summary><p>{conclusion}</p></details>)}
+  </section>;
 }
 
 export function ProjectSettings() {
@@ -108,6 +181,7 @@ export function ProjectSettings() {
       <button onClick={()=>void run({action:"background.set",enabled:false})}>Withdraw access</button>
     </div>
     {data.policyVersion && <ProjectRules key={data.policyVersion} version={data.policyVersion} call={hostCall} refresh={()=>void run()}/>}
+    {data.roles && data.enabled && !data.paused && data.mode==="automatic" && <SolVerification roles={data.roles}/>}
   </section>}
     {!busy && <button onClick={()=>void run()}>Refresh settings</button>}</>;
 }

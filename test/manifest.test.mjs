@@ -41,6 +41,22 @@ test("Only the backend may reach Anthropic and Forge billing is disabled",()=>{
   assert.deepEqual(permissions.external,{fetch:{backend:[{address:"https://api.anthropic.com"}]}});
 });
 
+test("issue sidebar uses the same issue-bound handler when the toolbar panel is hidden", () => {
+  const {modules} = parse(readFileSync("manifest.yml","utf8"));
+  const [panel] = modules["jira:issuePanel"];
+  const [sidebar] = modules["jira:issueContext"] ?? [];
+  assert.ok(sidebar);
+  assert.notEqual(sidebar.key, panel.key);
+  assert.equal(sidebar.resource, panel.resource);
+  assert.deepEqual(sidebar.resolver, panel.resolver);
+  assert.equal(sidebar.label, panel.title);
+});
+
+test("OpenAI deployments do not grant a secondary LLM provider",()=>{
+  const {modules}=parse(readFileSync("manifest.yml","utf8"));
+  assert.equal(modules.llm,undefined);
+});
+
 test("installation and upgrade initialize the SQL schema without waiting for the hourly repair",()=>{
   const {modules}=parse(readFileSync("manifest.yml","utf8"));
   const migration=modules.trigger.find(t=>t.function==="migrate-storage");

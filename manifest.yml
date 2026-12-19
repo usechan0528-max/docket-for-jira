@@ -24,6 +24,13 @@ modules:
       resource: shell
       resolver:
         function: resolve-issue
+  jira:issueContext:
+    - key: docket-issue-context
+      title: Docket
+      label: Completion Check
+      resource: shell
+      resolver:
+        function: resolve-issue
   sql:
     - key: docket-sql
       engine: mysql

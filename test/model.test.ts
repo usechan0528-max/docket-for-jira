@@ -151,3 +151,14 @@ test("offline execution binds one exact server job and drops a reply revoked dur
   expect(JSON.stringify(ledger)).not.toContain("Pending");
   expect(evidence).toHaveBeenCalledWith({installationId:"site",accountId:"owner",projectId:"1",issueId:"2"});
 });
+
+test("Sol discovery never queries Anthropic with an OpenAI model ID", async () => {
+  vi.stubEnv("DOCKET_SOL_GRANTS", "disabled");
+  try {
+    sdk.list.mockClear();
+    expect(await activeModels(["gpt-6.2-sol"])).toEqual([]);
+    expect(sdk.list).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

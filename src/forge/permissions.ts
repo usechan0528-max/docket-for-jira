@@ -26,10 +26,12 @@ export function forgePermissions(callerAccountId: string): PermissionPort {
     },
     async issue(accountId, issueId) {
       if (accountId !== callerAccountId || !NUMERIC.test(issueId)) return null;
-      const body = await json(route`/rest/api/3/issue/${issueId}?fields=project`);
+      const body = await json(route`/rest/api/3/issue/${issueId}?fields=project,status`);
       const projectId = body?.fields?.project?.id;
       if (body?.id !== issueId || typeof projectId !== "string" || typeof body.key !== "string") return null;
-      return { projectId, issueKey: body.key, browse: true };
+      const name = body.fields.status?.name;
+      return { projectId, issueKey: body.key, browse: true,
+        ...(typeof name === "string" && name.trim() ? {statusName:name} : {}) };
     }
   };
 }

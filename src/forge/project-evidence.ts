@@ -24,7 +24,7 @@ const listing = z.object({
 
 async function issueWithLabels(id: string, user: () => ReturnType<typeof api.asUser>) {
   const response = await user().requestJira(
-    route`/rest/api/3/issue/${id}?fields=project,description,creator,created,updated,status,labels`
+    route`/rest/api/3/issue/${id}?fields=project,description,creator,created,updated,status,labels,summary`
   );
   if ([401,403,404].includes(response.status)) return null;
   if (!response.ok) throw Error("SOURCE_INCOMPLETE");
@@ -105,7 +105,14 @@ export function projectEvidence(
       if (revoked) return { kind: "unavailable" };
       if (moved) return { kind: "moved", projectId: moved };
       if (!facts) throw Error("SOURCE_INCOMPLETE");
-      return { kind: "facts", labels, facts: { ...facts, sourceVersion: Date.parse(updated) } };
+      const {summary,creator,created}=first.data.fields;
+      // Keep the summary distinct from the description. Only a title-only issue needs this fallback.
+      const sources=facts.complete && !facts.sources.some(s=>s.blocks.some(b=>b.kind==="text" && b.text.trim())) &&
+        typeof summary==="string" && summary.trim() && typeof creator?.accountId==="string" && typeof created==="string"
+        ? [...facts.sources,{id:"title",kind:"title" as const,issueId,authorId:creator.accountId,createdAt:created,
+            revision:updated,visibility:"public" as const,mentions:[],references:[],blocks:[{kind:"text" as const,text:summary}]}]
+        : facts.sources;
+      return { kind: "facts", labels, facts: { ...facts,sources, sourceVersion: Date.parse(updated) } };
     }
   };
 }
