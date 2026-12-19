@@ -161,3 +161,64 @@ test("recovery cannot close or publish a stage after project access was withdraw
   expect(qa).not.toHaveBeenCalled();
   expect(pm).not.toHaveBeenCalled();
 });
+
+test("a parked review resumes once on request after model access is granted",async()=>{
+  const {store,queue,qa,pm,grant,ticket}=await setup();
+  expect(await consumeReview(store,"install",ticket)).toBe("parked");
+  const pushed:unknown[]=[];
+  const again=reviewQueue(store,actor,async(next,delay)=>{pushed.push([next,delay]);});
+  const release=new ReleaseTeamStore(store,actor);
+  const host=(payload:unknown)=>releaseReviewHost({store:()=>release,reader:()=>grant.reader,queue:again,
+    ids:{next:prefix=>prefix+"-id"},clock:{now:()=>new Date().toISOString()}},actor,payload);
+  expect(await host({action:"review.status",taskId:"task-id"})).toMatchObject({ok:true,data:{phase:"waiting",
+    task:{modelCalls:0},authorization:{teamId:"team",projectId:"123",issueId:"22"}}});
+  const [first,second]=await Promise.all([host({action:"review.resume",taskId:"task-id"}),
+    host({action:"review.resume",taskId:"task-id"})]);
+  expect(first).toMatchObject({ok:true,data:{phase:"working"}});
+  expect(second.ok).toBe(true);
+  expect(pushed).toEqual([[ticket,0]]);
+  expect(await queue.parked("install","task-id")).toBe(false);
+  expect(await consumeReview(store,"install",ticket,async()=>grant)).toBe("processed");
+  expect(qa).toHaveBeenCalledTimes(1);
+  expect(pm).toHaveBeenCalledTimes(1);
+  const done=await host({action:"review.resume",taskId:"task-id"});
+  expect(done).toMatchObject({ok:true,data:{phase:"done",task:{modelCalls:2}}});
+  expect(JSON.stringify(done)).not.toContain("authorization");
+  expect(pushed).toHaveLength(1);
+});
+
+test("a review parked in the middle of a stage is closed as interrupted after its lease, never re-run",async()=>{
+  const {store,grant,ticket,qa,pm}=await setup();
+  const release=new ReleaseTeamStore(store,actor);
+  let live=true;
+  qa.mockImplementationOnce(async()=>{live=false;throw Error("lost");});
+  await consumeReview(store,"install",ticket,async()=>({...grant,current:()=>live}));
+  expect(await release.getTask("install","task-id")).toMatchObject({state:"working",stages:{qa:{status:"running",attempts:1}}});
+  const pushed:[unknown,number][]=[];
+  const again=reviewQueue(store,actor,async(next,delay)=>{pushed.push([next,delay ?? 0]);});
+  expect(await again.resume("install","task-id")).toBe(true);
+  expect(await again.resume("install","task-id")).toBe(false);
+  expect(pushed).toHaveLength(1);
+  expect(pushed[0]![1]).toBeGreaterThan(0);
+  expect(await consumeReview(store,"install",ticket,async()=>grant)).toBe("skipped");
+  const now=Date.now();
+  vi.useFakeTimers({toFake:["Date"]});
+  vi.setSystemTime(now+245000);
+  try {
+    expect(await consumeReview(store,"install",ticket,async()=>grant)).toBe("processed");
+    expect(await release.getTask("install","task-id")).toMatchObject({state:"partial",
+      stages:{qa:{status:"failed",failure:"interrupted",retryable:true},pm:{status:"blocked"}}});
+    expect(qa).toHaveBeenCalledTimes(1);
+    expect(pm).not.toHaveBeenCalled();
+  } finally {vi.useRealTimers();}
+});
+
+test("a review parked before a stop stays parked when resumed",async()=>{
+  const {store,ticket}=await setup();
+  expect(await consumeReview(store,"install",ticket)).toBe("parked");
+  await executionControl(store,"install",async()=>true,{action:"stop",expectedEpoch:0});
+  await executionControl(store,"install",async()=>true,{action:"resume",expectedEpoch:1});
+  const pushed:unknown[]=[];
+  expect(await reviewQueue(store,actor,async next=>{pushed.push(next);}).resume("install","task-id")).toBe(false);
+  expect(pushed).toEqual([]);
+});

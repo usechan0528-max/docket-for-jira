@@ -57,6 +57,8 @@ export interface TaskView {
   stages: { qa: StageState; pm: StageState };
   actions: ("retry_qa" | "retry_pm")[];
   reportId: string | null;
+  /** External model calls made under this root task, retries and lost attempts included. */
+  modelCalls: number;
   version: number;
   createdAt: string;
   deduplicated: boolean;
@@ -76,6 +78,7 @@ export function taskView(task: ReleaseTask, deduplicated = false, issueVisible =
     stages: structuredClone(task.stages),
     actions,
     reportId: task.reportId ?? null,
+    modelCalls: task.modelCalls,
     version: task.version,
     createdAt: task.createdAt,
     deduplicated

@@ -1,7 +1,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
-import { ReleaseRoom, ReleasePanel, readReleaseData } from "../ui/messenger/ReleaseRoom";
+import { ReleaseRoom, ReleasePanel, ReviewStatus, readReleaseData } from "../ui/messenger/ReleaseRoom";
 
 const fresh = { team: { teamId: null, name: "Release Review Team", reportFormat: "brief", version: null }, messages: [] };
 const saved = {
@@ -48,4 +48,56 @@ test("denied, malformed or mismatched team snapshots fail closed", () => {
     { ok: true, data: { ...saved, messages: [{ id: "m", text: "secret", sender: "admin" }] } },
     { ok: true, data: { ...saved, team: { ...saved.team, version: null } } }
   ]) expect(readReleaseData(value)).toBeNull();
+});
+
+const partial = { phase: "partial", task: { taskId: "task-1", state: "partial", issueKey: "PAY-142", version: 4,
+  reportId: "report-1", modelCalls: 1, actions: ["retry_qa"],
+  stages: { qa: { status: "failed", attempts: 1, failure: "model_error", retryable: true }, pm: { status: "blocked", attempts: 0 } } } };
+
+test("a partly failed review shows each step, its attempts and a retry for the failed step only", () => {
+  const html = renderToStaticMarkup(<ReviewStatus data={partial} busy={false} onAction={vi.fn()} />);
+  expect(html).toContain("PAY-142 · Partly failed");
+  expect(html).toContain("The model did not respond");
+  expect(html).toContain("Attempts 1");
+  expect(html).toContain("Model calls in this review · 1");
+  expect(html).toContain("Retry QA check");
+  expect(html).not.toContain("Retry PM report");
+  expect(html).toContain("Open report");
+  expect(html).not.toContain("Check model access again");
+});
+
+test("a review waiting for model access offers one access check and working shows no retry", () => {
+  const waiting = { phase: "waiting", authorization: { teamId: "team-9", projectId: "10001", issueId: "10042" },
+    task: { ...partial.task, state: "working", actions: [], reportId: null, modelCalls: 0,
+      stages: { qa: { status: "pending", attempts: 0 }, pm: { status: "pending", attempts: 0 } } } };
+  const html = renderToStaticMarkup(<ReviewStatus data={waiting} busy={false} onAction={vi.fn()} />);
+  expect(html).toContain("Waiting for model access");
+  expect(html).toContain("Check model access again");
+  expect(html).toContain("Team team-9 · Project 10001 · Issue 10042");
+  expect(html).not.toMatch(/Retry|Open report/);
+  const working = renderToStaticMarkup(<ReviewStatus data={{ ...waiting, phase: "working", authorization: undefined }}
+    busy={false} onAction={vi.fn()} />);
+  expect(working).not.toMatch(/Check model access again|team-9|Retry/);
+});
+
+test("a report shows validated evidence with source links and never invents QA evidence", () => {
+  const item = { itemId: "i1", kind: "approval", deliverable: "Release approval", state: "waiting", link: "/browse/PAY-142",
+    question: null, citations: [{ quote: "<b>금요일 오전에 검토할게요.</b>", link: "/browse/PAY-142?focusedCommentId=10016",
+      authorId: "jin", createdAt: "2026-12-17T00:15:00.000Z", relation: "promise" }] };
+  const base = { reportId: "report-1", issueKey: "PAY-142", issueLink: "/browse/PAY-142", createdAt: "2026-12-17T01:00:00.000Z",
+    freshness: { status: "current", label: null } };
+  const done = renderToStaticMarkup(<ReviewStatus data={partial} busy={false} onAction={vi.fn()} report={{ ...base,
+    readiness: "not_ready", reasons: ["unresolved_requests"], summary: "One approval is still open.",
+    qa: { verdict: "pass", counts: { tests: 1, materials: 0 } }, unresolved: [item] }} />);
+  expect(done).toContain("PAY-142 · Not ready");
+  expect(done).toContain("QA verdict · pass · 1 test result(s)");
+  expect(done).toContain("&lt;b&gt;금요일 오전에 검토할게요.&lt;/b&gt;");
+  expect(done).toContain("Open source in Jira");
+  const failed = renderToStaticMarkup(<ReviewStatus data={partial} busy={false} onAction={vi.fn()} report={{ ...base,
+    readiness: "cannot_verify", reasons: ["qa_unavailable"], summary: null, qa: null, qaFailure: "model_error",
+    unresolved: [], freshness: { status: "stale", label: "Source changed · Run again" } }} />);
+  expect(failed).toContain("Cannot verify");
+  expect(failed).toContain("No QA result is available (the model did not respond), so no evidence is reported.");
+  expect(failed).toContain("Source changed · Run again");
+  expect(failed).not.toMatch(/QA verdict|Open source in Jira/);
 });

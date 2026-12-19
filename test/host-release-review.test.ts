@@ -141,7 +141,8 @@ function fakeQueue() {
     async push(job) { jobs.push(structuredClone(job)); },
     async park(job) { parked.add(`${job.installationId}:${job.taskId}`); },
     async unpark(job) { parked.delete(`${job.installationId}:${job.taskId}`); },
-    async parked(installationId, taskId) { return parked.has(`${installationId}:${taskId}`); }
+    async parked(installationId, taskId) { return parked.has(`${installationId}:${taskId}`); },
+    async resume() { return false; }
   };
   return { queue, jobs, parked };
 }

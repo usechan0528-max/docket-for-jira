@@ -174,7 +174,7 @@ async function existingTask(deps: ReleaseTeamDeps, ctx: CallerContext, taskId: s
     const now = deps.clock.now();
     return ok({ taskId, rootTaskId: taskId, state: "working", issueKey: null,
       stages: { qa: { status: "pending", attempts: 0 }, pm: { status: "pending", attempts: 0 } }, actions: [],
-      reportId: null, version: 0, createdAt: now, deduplicated });
+      reportId: null, modelCalls: 0, version: 0, createdAt: now, deduplicated });
   }
   return ok(taskView(task, deduplicated));
 }
