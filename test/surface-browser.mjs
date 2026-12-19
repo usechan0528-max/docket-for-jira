@@ -118,8 +118,13 @@ try {
           if(action==="completionCheck") return {ok:true,data:{label:"0/1 fulfilled",jiraStatus:{name:"Done"},sections:{waiting:[]}}};
           return {ok:false};
         }
-        if(name==="invoke" && args.functionKey==="release.review")
-          return {ok:true,data:{phase:"waiting",task:{taskId:"task-1",state:"working",issueKey:"PAY-42"}}};
+        if(name==="invoke" && args.functionKey==="release.review") {
+          if(window.revoked) return {ok:false,code:"NOT_AVAILABLE"};
+          if(args.payload.action==="report.open") return {ok:true,data:{reportId:"r",issueKey:"PAY-42",
+            issueLink:"/browse/PAY-42",readiness:"blocked",reasons:[],summary:"Private evidence",qa:null,
+            unresolved:[],createdAt:"2026-12-19",freshness:{status:"current",label:null}}};
+          return {ok:true,data:{phase:"waiting",task:{taskId:"task-1",state:"working",issueKey:"PAY-42",reportId:"r"}}};
+        }
         if(name==="invoke" && args.functionKey==="workspace.call")
           return {ok:true,data:{items:args.payload.action==="teams"?[]:[{id:"t1",title:"Check release plan",version:1,status:"open",dueDate:null,access:{mode:"none",teamIds:[]},trackedMinutes:0,checklist:[],timeEntries:[],timer:null}]}};
         if(name==="invoke" && args.functionKey==="approval.call") return {ok:true,data:{items:[],total:0}};
@@ -226,6 +231,13 @@ try {
   await page.getByLabel("Private team message").fill("Review this release");
   await button("Send message").click();
   await page.getByText("Review this release",{exact:true}).first().waitFor();
+  await button("Open report").click();
+  await page.getByText(/Private evidence/).waitFor();
+  await page.evaluate(()=>{window.revoked=true;});
+  await button("Open report").click();
+  await page.getByRole("alert").first().waitFor();
+  assert.doesNotMatch(await page.locator("body").textContent(),/Private evidence|Review this release|Open report/);
+  await button("Reload private team").waitFor();
   await button("Back to project").click();
   await button("Open Messenger").click();
   await page.getByText("No conversations available").waitFor();

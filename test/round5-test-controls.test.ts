@@ -240,6 +240,17 @@ test("T06: an invocation stops at its work deadline, saves what it analysed and 
   expect(capped.queued).toEqual([]);
 });
 
+test("read-only event delivery leaves unrelated backlog to reconciliation",async()=>{
+  const w=project(4);
+  await w.enable();
+  w.deps.guardianFor=()=>undefined;
+  w.deps.limits={maxAnalyses:0};
+  await w.consume({type:"reconcile",projectId:PROJECT});
+  delete w.deps.limits;
+  await w.consume(w.delivery("commented:issue",w.ids[0]!,2));
+  expect((await w.panel.view()).log.at(-1)).toMatchObject({attempts:1,pending:3});
+});
+
 test("M03: nothing is queued again when an invocation analysed nothing",async()=>{
   const w=project(3);
   await w.enable();
