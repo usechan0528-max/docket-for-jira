@@ -542,15 +542,18 @@ export function WaitingOn() {
   const [tab,select]=useState("others");
   const [open,setOpen]=useState<string>();
   const {data,busy,run,feedback}=useProject(waiting,"waitingOn","waitingOn",undefined,tab,zone);
-  if(open) return <><h2>Waiting On</h2><WaitingOnDetail key={open} requestId={open} onClose={()=>{setOpen(undefined);void run();}}/></>;
-  return <><h2>Waiting On</h2><div className="docket-tools">
+  return <main aria-labelledby="waiting-on-heading">
+    <h2 id="waiting-on-heading">Waiting On</h2>
+    {open ? <WaitingOnDetail key={open} requestId={open} onClose={()=>{setOpen(undefined);void run();}}/> : <>
+    <div className="docket-tools">
     {["others","me","team"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>select(t)}>{t==="others"?"Waiting on others":t==="me"?"Needs my reply":"Team requests"}</button>)}
     <button disabled={busy} onClick={()=>void run()}>Refresh requests</button></div>
     <DeadlineZone zone={zone} change={setZone}/>
     {feedback}{data && <div className="docket-reveal">{data.length?data.map(group=><section key={tab+group.accountId}>
       {group.accountId && <h3>{tab==="me"?"Requested by":"Waiting on"} {group.accountId}</h3>}
       <Requests rows={group.requests} mine={tab==="others"} onOpen={setOpen}/>
-    </section>):<StatusNote title="No visible requests">Check another tab or refresh after analysis.</StatusNote>}</div>}</>;
+    </section>):<StatusNote title="No visible requests">Check another tab or refresh after analysis.</StatusNote>}</div>}</>}
+  </main>;
 }
 
 const compared=z.object({row:activityRow,current:z.object({state:z.string(),deliverable:z.string()}).nullable()});
