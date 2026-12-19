@@ -314,6 +314,8 @@ const payload = z.discriminatedUnion("action", [
   z.object({ action: z.literal("policy.publish"), draft, baseVersion: ids.version, previewToken: z.string().min(1).max(200) }),
   z.object({ action: z.literal("policy.restore"), version: ids.version }),
   z.object({ action: z.literal("policy.history") }),
+  z.strictObject({ action: z.literal("followUp.preview"), requestId }),
+  z.strictObject({ action: z.literal("followUp.copy"), requestId, expectedVersion: ids.version }),
   z.object({ action: z.literal("report"), requestId, reason }),
   z.object({
     action: z.literal("correct"), requestId, decision: z.enum(["exclude", "restore", "set_waiting"]), reason,
@@ -549,6 +551,12 @@ async function act(deps: ProjectHostDeps, caller: Caller, input: Parsed, runtime
     }
     case "policy.history":
       return admin ? ok(service.policyHistory()) : fail();
+    case "followUp.preview":
+    case "followUp.copy": {
+      const draft = await service.followUpText(viewer, input.requestId,
+        input.action === "followUp.copy" ? input.expectedVersion : undefined);
+      return draft.ok ? ok({ text: draft.text, resultVersion: draft.resultVersion }) : failed(draft.code);
+    }
     case "report": {
       const result = await service.report(viewer, input);
       return result.ok ? ok(result) : failed(result.code);

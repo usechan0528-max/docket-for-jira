@@ -5,7 +5,7 @@ import { projectHost, PROJECT_RESOURCES, type ProjectHostDeps } from "../src/for
 import { projectEventHandler, type ProjectEventDeps } from "../src/forge/hosts/project-events";
 import type { Caller } from "../src/forge/hosts/common";
 // @ts-expect-error untyped JS fixtures (no network, no real Jira or model)
-import { at, C1, C2, C3, C4, ALEX, JIN, MINA, SCRIPT, scriptedModel, fakeBudget } from "./fixtures/request-scenario.mjs";
+import { at, C1, C2, C3, C4, C5, C6, ALEX, JIN, MINA, SCRIPT, scriptedModel, fakeBudget } from "./fixtures/request-scenario.mjs";
 // @ts-expect-error untyped JS fixtures
 import { fakeProjectJira, fakeClock } from "./fixtures/project-jira.mjs";
 
@@ -75,6 +75,60 @@ function world() {
 }
 
 const tally = async (w: ReturnType<typeof world>, viewer = MINA) => (await w.call(viewer, { action: "completionCheck" }, PAY)).data.tally;
+
+test("M08 T08: copy on a fresh invocation checks requester, permission, current evidence and version",async()=>{
+  const w=world();
+  await w.start();
+  const preview={action:"followUp.preview",requestId:Q3};
+  const before=w.projectRows();
+  expect((await w.call(JIN,preview)).ok).toBe(false);
+  const result=await w.call(MINA,preview);
+  expect(result.ok).toBe(true);
+  const copy={action:"followUp.copy",requestId:Q3,expectedVersion:result.data.resultVersion};
+  expect((await w.call(MINA,copy)).data.text).toEqual(result.data.text);
+  expect((await w.call(JIN,copy)).ok).toBe(false);
+  expect((await w.call(MINA,{...copy,expectedVersion:copy.expectedVersion+1})).ok).toBe(false);
+  expect((await w.call(MINA,{...copy,action:"followUp.post"})).ok).toBe(false);
+  expect(w.projectRows()).toEqual(before);
+  w.revoked.add(MINA+":"+PAY);
+  expect((await w.call(MINA,copy)).ok).toBe(false);
+  w.revoked.clear();
+  w.jira.addSource(PAY,{...C5,issueId:PAY});
+  expect((await w.call(MINA,copy)).ok).toBe(false);
+  await w.reconcile();
+  expect((await w.call(MINA,copy)).ok).toBe(false);
+  expect(await tally(w)).toMatchObject({fulfilled:3,waiting:0,review:0});
+  w.jira.addSource(PAY,{...C6,issueId:PAY});
+  await w.reconcile();
+  await w.reconcile();
+  expect(await tally(w)).toMatchObject({fulfilled:2,waiting:0,review:1});
+  const changes=(await w.call(MINA,{action:"activity"})).data.items.filter((x:any)=>x.requestId===Q3);
+  expect(changes.slice(0,2)).toMatchObject([
+    {change:"approval_withdrawn",from:"fulfilled",to:"needs_review",policyVersion:expect.any(String)},
+    {change:"fulfilled",from:"waiting",to:"fulfilled"}
+  ]);
+  expect(changes.filter((x:any)=>x.change==="approval_withdrawn")).toHaveLength(1);
+  expect((await w.call(MINA,copy)).ok).toBe(false);
+  expect((await w.call(MINA,preview)).ok).toBe(false);
+  expect(w.writes).toEqual([]);
+  w.db.close();
+});
+
+test("B020 M06: include the current issue key, source and only explicit due dates by responder",async()=>{
+  const w=world();
+  await w.start();
+  const inbox=async()=> (await w.call(JIN,{action:"waitingOn",tab:"me",timeZone:"Asia/Seoul"})).data;
+  const groups=await inbox();
+  expect(groups).toHaveLength(1);
+  expect(groups[0].accountId).toBe(MINA);
+  expect(groups[0].requests).toMatchObject([
+    {issueKey:OPS,due:{date:"2026-12-17"}},
+    {issueKey:PAY,id:Q3,due:null,replyLinked:true,evidence:expect.arrayContaining([expect.objectContaining({authorId:JIN})])}
+  ]);
+  w.revoked.add(JIN+":"+PAY);
+  expect((await inbox())[0].requests.map((r:any)=>r.issueKey)).toEqual([OPS]);
+  w.db.close();
+});
 
 test("rejects missing project context, missing browse permission and malformed payloads", async () => {
   const w = world();

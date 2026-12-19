@@ -1,14 +1,19 @@
 import React,{useCallback,useEffect,useRef,useState} from "react";
 import {z} from "zod";
 import {StatusNote} from "../components/Workspace";
+import {FollowUp,ProjectRules} from "./ProjectReviewControls";
 
 const request=z.object({id:z.string(),kind:z.string(),deliverable:z.string(),responderIds:z.array(z.string()),
-  state:z.string(),reasons:z.array(z.string()).optional(),replyLinked:z.boolean(),evidence:z.array(z.object({quote:z.string()})).optional()});
+  issueKey:z.string().optional(),due:z.object({date:z.string(),kind:z.literal("explicit")}).nullish(),
+  state:z.string(),reasons:z.array(z.string()).optional(),replyLinked:z.boolean(),
+  evidence:z.array(z.object({quote:z.string(),authorId:z.string().optional(),createdAt:z.string().optional()})).optional()});
 const check=z.object({label:z.string().optional(),phase:z.string().nullable().optional(),
   jiraStatus:z.object({name:z.string()}).optional(),sections:z.record(z.string(),z.array(request)).nullable().optional()});
-const settings=z.object({enabled:z.boolean(),paused:z.boolean(),version:z.number(),mode:z.string(),canEdit:z.boolean()});
-const activity=z.object({items:z.array(z.object({change:z.string(),requestId:z.string().optional(),at:z.string().optional()}))});
-const waiting=z.array(z.object({requests:z.array(request)}));
+const settings=z.object({enabled:z.boolean(),paused:z.boolean(),version:z.number(),mode:z.string(),canEdit:z.boolean(),
+  policyVersion:z.number().int().positive().optional()});
+const activity=z.object({items:z.array(z.object({change:z.string(),requestId:z.string(),at:z.string(),
+  from:z.string(),to:z.string(),policyVersion:z.string()}))});
+const waiting=z.array(z.object({accountId:z.string().optional(),requests:z.array(request)}));
 const messages:Record<string,string>={STOPPED:"Execution is stopped.",BUDGET_HELD:"Waiting for a model budget or authorization.",
   DISABLED:"Project analysis is off.",VERSION_CONFLICT:"Settings changed. Refresh before trying again."};
 
@@ -35,7 +40,8 @@ function useProject<T>(schema:z.ZodType<T>,action:string,key?:string,tab?:string
     setData(undefined);setError("");setBusy(true);setNotice("");
     try {
       if(mutation) await hostCall("project.call",mutation);
-      const result=schema.parse(await hostCall("project.call",{action,...(key?{issueKey:key}:{}),...(tab?{tab}:{})}));
+      const result=schema.parse(await hostCall("project.call",{action,...(key?{issueKey:key}:{}),
+        ...(tab?{tab,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}:{})}));
       if(ticket.current===current) {
         setData(result);
         if(mutation?.action==="background.set") setNotice(mutation.enabled?"Background access granted.":"Background access withdrawn.");
@@ -50,9 +56,10 @@ function useProject<T>(schema:z.ZodType<T>,action:string,key?:string,tab?:string
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}</>};
 }
 
-export function Requests({rows}:{rows:z.infer<typeof request>[]}) {
+export function Requests({rows,mine=false}:{rows:z.infer<typeof request>[];mine?:boolean}) {
   return <ul className="docket-list">{rows.map(r=><li key={r.id}>
-    <strong>{r.deliverable}</strong>
+    <strong>{r.issueKey && r.issueKey+" · "}{r.deliverable}</strong>
+    {r.due && <p>Due <time dateTime={r.due.date}>{r.due.date}</time></p>}
     <div className="request-meta">
       <span className="docket-scope">{r.state.replaceAll("_"," ")}</span>
       <span>{r.kind}</span><span>{r.replyLinked?"Reply linked":"No linked reply"}</span>
@@ -61,8 +68,11 @@ export function Requests({rows}:{rows:z.infer<typeof request>[]}) {
       <p>Approval withdrawn. Request a new review before proceeding.</p>}
     <p>Responders · {r.responderIds.join(", ") || "Unconfirmed"}</p>
     {!!r.evidence?.length && <details><summary>Evidence ({r.evidence.length})</summary>
-      {r.evidence.map((e,i)=><blockquote key={i}>{e.quote}</blockquote>)}
+      {r.evidence.map((e,i)=><blockquote key={i}>{e.quote}
+        {e.authorId && <footer>{e.authorId} {e.createdAt && <time dateTime={e.createdAt}>{e.createdAt}</time>}</footer>}
+      </blockquote>)}
     </details>}
+    {mine && r.state==="waiting" && r.responderIds.length===1 && <FollowUp requestId={r.id} call={hostCall}/>}
   </li>)}</ul>;
 }
 
@@ -97,6 +107,7 @@ export function ProjectSettings() {
       <button disabled={!data.enabled || data.paused} onClick={()=>void run({action:"background.set",enabled:true})}>Allow background reads</button>
       <button onClick={()=>void run({action:"background.set",enabled:false})}>Withdraw access</button>
     </div>
+    {data.policyVersion && <ProjectRules key={data.policyVersion} version={data.policyVersion} call={hostCall} refresh={()=>void run()}/>}
   </section>}
     {!busy && <button onClick={()=>void run()}>Refresh settings</button>}</>;
 }
@@ -104,17 +115,23 @@ export function ProjectSettings() {
 export function WaitingOn() {
   const [tab,select]=useState("others");
   const {data,busy,run,feedback}=useProject(waiting,"waitingOn",undefined,tab);
-  const rows=data?.flatMap(group=>group.requests);
   return <><h2>Waiting On</h2><div className="docket-tools">
     {["others","me","team"].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>select(t)}>{t==="others"?"Waiting on others":t==="me"?"Needs my reply":"Team requests"}</button>)}
     <button disabled={busy} onClick={()=>void run()}>Refresh requests</button></div>
-    {feedback}{rows && (rows.length?<Requests rows={rows}/>:<StatusNote title="No visible requests">Check another tab or refresh after analysis.</StatusNote>)}</>;
+    {feedback}{data && (data.length?data.map(group=><section key={tab+group.accountId}>
+      {group.accountId && <h3>{tab==="me"?"Requested by":"Waiting on"} {group.accountId}</h3>}
+      <Requests rows={group.requests} mine={tab==="others"}/>
+    </section>):<StatusNote title="No visible requests">Check another tab or refresh after analysis.</StatusNote>)}</>;
 }
 export function Activity() {
   const {data,busy,run,feedback}=useProject(activity,"activity");
   return <><h2>Agent Activity</h2>{feedback}
     {data?.items.length===0 && <p>No visible activity.</p>}
-    <ul className="docket-list">{data?.items.map((event,i)=><li key={i}>{event.change} · {event.requestId} {event.at}</li>)}</ul>
+    <ul className="docket-list">{data?.items.map((event,i)=><li key={i}>
+      <strong>{event.change.replaceAll("_"," ")}</strong> · {event.requestId}
+      <p>{event.from.replaceAll("_"," ")} → {event.to.replaceAll("_"," ")}</p>
+      <p><time dateTime={event.at}>{event.at}</time> · Rule {event.policyVersion}</p>
+    </li>)}</ul>
     <button disabled={busy} onClick={()=>void run()}>Refresh activity</button></>;
 }
 

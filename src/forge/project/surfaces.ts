@@ -216,7 +216,8 @@ export class ProjectReviewService {
   }
 
   async waitingOn(viewer: AccountId, tab: WaitingTab, options: { timeZone?: string } = {}): Promise<WaitingGroup[]> {
-    const requests = (await this.visibleAssessments(viewer)).flatMap(a => a.requests);
+    const requests = (await this.visibleAssessments(viewer)).flatMap(a =>
+      a.requests.map(request => ({ ...request, issueKey: a.issueKey })));
     return waitingOn(requests, viewer, tab, {
       now: this.options.clock(),
       ...(options.timeZone ? { timeZone: options.timeZone } : {}),
@@ -386,20 +387,32 @@ export class ProjectReviewService {
     return { ok: true, request, assessment: found.assessment, resultVersion };
   }
 
-  async followUpDraft(viewer: AccountId, requestId: string): Promise<
-    { ok: true; draft: { id: string; text: string; canCopy: true; canPost: false; resultVersion: number } } | Failure<"NOT_AVAILABLE" | "SOURCE_CHANGED">
+  /** Forge invocations do not share a draft cache. Rebuild from current authorized facts on copy. */
+  async followUpText(viewer: AccountId, requestId: string, expectedVersion?: number): Promise<
+    { ok: true; text: string; resultVersion: number; issueId: string } | Failure<"NOT_AVAILABLE" | "SOURCE_CHANGED">
   > {
     const check = await this.draftable(viewer, requestId);
     if (!check.ok) return check;
+    if (expectedVersion !== undefined && check.resultVersion !== expectedVersion)
+      return { ok: false, code: "SOURCE_CHANGED" };
     const { request, assessment } = check;
     const name = this.options.directory?.displayName(request.responderIds[0]!) ?? "Hi";
     const subject = request.target?.subject ?? `${assessment.issueKey} ${request.deliverable.toLowerCase()}`;
     const text = request.kind === "approval"
       ? `${name}, could you confirm whether you approve the ${subject}? If approval is pending, what still needs to happen?`
       : `${name}, could you share the ${request.deliverable.toLowerCase()} for ${assessment.issueKey}?`;
+    return {ok: true, text, issueId: assessment.issueId, resultVersion: check.resultVersion};
+  }
+
+  async followUpDraft(viewer: AccountId, requestId: string): Promise<
+    { ok: true; draft: { id: string; text: string; canCopy: true; canPost: false; resultVersion: number } } | Failure<"NOT_AVAILABLE" | "SOURCE_CHANGED">
+  > {
+    const result = await this.followUpText(viewer, requestId);
+    if (!result.ok) return result;
+    const {text, issueId, resultVersion} = result;
     const id = "draft-" + ++this.counter;
-    this.drafts.set(id, { id, ownerId: viewer, requestId, issueId: assessment.issueId, resultVersion: check.resultVersion, text });
-    return { ok: true, draft: { id, text, canCopy: true, canPost: false, resultVersion: check.resultVersion } };
+    this.drafts.set(id, { id, ownerId: viewer, requestId, issueId, resultVersion, text });
+    return { ok: true, draft: { id, text, canCopy: true, canPost: false, resultVersion } };
   }
 
   /** Re-checks source, result version and access before returning text for the clipboard. */

@@ -91,7 +91,23 @@ try {
         }
         if (name==="invoke" && args.functionKey==="project.call") {
           const {action}=args.payload;
-          if(action==="settings.view") return {ok:true,data:{enabled:false,paused:false,version:1,mode:"manual",canEdit:true}};
+          if(action==="settings.view") return {ok:true,data:{enabled:true,paused:false,version:1,mode:"manual",canEdit:true,policyVersion:window.ruleVersion??1}};
+          if(action==="policy.history") return {ok:true,data:[{number:1,draft:{text:"Keep existing instructions",rules:{requireLinkFor:["Security"]}}},
+            ...(window.ruleVersion===2?[{number:2,draft:window.lastDraft}]:[])]};
+          if(action==="policy.restore")return {ok:true,data:{draft:{text:"Keep existing instructions",rules:{requireLinkFor:["Security"]}}}};
+          if(action==="policy.preview"){
+            window.lastDraft=args.payload.draft;
+            return {ok:true,data:{previewToken:"token",issues:[{issueId:"31",changes:[{requestId:"31/C1#1",from:"fulfilled",to:"waiting"}]}]}};
+          }
+          if(action==="policy.publish"){
+            if(args.payload.previewToken!=="token" || args.payload.baseVersion!==1)return {ok:false};
+            window.ruleVersion=2;
+            return {ok:true,data:{version:2}};
+          }
+          if(action==="activity")return {ok:true,data:{items:[{change:"approval_withdrawn",requestId:"31/C1#2",from:"fulfilled",
+            to:"needs_review",policyVersion:"policy-2",at:"2026-12-19T05:00:00Z"}]}};
+          if(action==="followUp.preview")return {ok:true,data:{text:"Please review PAY-42.",resultVersion:2}};
+          if(action==="followUp.copy")return {ok:false,code:"STALE_DRAFT"};
           if(action==="waitingOn") return {ok:true,data:[{requests:[{id:"Q1",kind:"approval",deliverable:"Review package",responderIds:["QA"],state:"waiting",replyLinked:true}]}]};
           if(action==="analysis.analyzeNow") return {ok:false,code:"DISABLED"};
           if(action==="completionCheck") return {ok:true,data:{label:"0/1 fulfilled",jiraStatus:{name:"Done"},sections:{waiting:[]}}};
@@ -144,7 +160,19 @@ try {
   await button("Back to project").click();
   await button("Waiting On").click();
   await page.getByText("Review package",{exact:true}).waitFor();
+  await button("Preview follow-up").click();
+  await page.getByText("Please review PAY-42.").waitFor();
+  await button("Copy draft").click();
+  await page.getByText(/Draft unavailable/).waitFor();
+  assert.equal(await page.getByText("Please review PAY-42.").count(),0);
+  await button("Needs my reply").click();
+  await page.getByText("Review package",{exact:true}).waitFor();
+  assert.equal(await button("Preview follow-up").count(),0);
   await responsive("waiting");
+  await button("Back to project").click();
+  await button("Agent Activity").click();
+  await page.getByText(/fulfilled → needs review/).waitFor();
+  await page.getByText(/policy-2/).waitFor();
   await button("Back to project").click();
   await button("Private release team").click();
   await button("Create team").click();
@@ -179,6 +207,20 @@ try {
   assert.ok(await details.evaluate(node => document.activeElement === node));
   await button("Agent Settings").click();
   await heading("Agent Settings");
+  await button("Review rules").click();
+  await page.getByLabel("Require a report link for QA results").check();
+  assert.equal(await button("Apply rule").count(),0);
+  await button("Preview changes").click();
+  await page.getByText(/fulfilled → waiting/).waitFor();
+  await responsive("rule preview");
+  assert.deepEqual(await page.evaluate(()=>window.lastDraft),{text:"Keep existing instructions",rules:{requireLinkFor:["Security","QA"]}});
+  await button("Apply rule").click();
+  await page.getByText(/Project rules · v2/).waitFor();
+  await button("Review rules").click();
+  await button("Preview restore").click();
+  await page.getByText(/fulfilled → waiting/).waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.lastDraft.rules.requireLinkFor),["Security"]);
+  assert.equal(await page.evaluate(()=>window.ruleVersion),2);
   admin = false;
   await button("Back to project").click();
   await heading("Project AI Team");

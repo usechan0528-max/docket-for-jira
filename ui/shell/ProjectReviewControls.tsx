@@ -1,0 +1,124 @@
+import React, {useEffect, useRef, useState} from "react";
+import {z} from "zod";
+
+type Call = (route:string, input:Record<string,unknown>)=>Promise<unknown>;
+const draft = z.object({text:z.string(),rules:z.strictObject({requireLinkFor:z.array(z.string()).optional()})});
+const history = z.array(z.object({number:z.number().int(),draft}));
+const preview = z.object({
+  previewToken:z.string().min(1),
+  issues:z.array(z.object({issueId:z.string(),changes:z.array(z.object({
+    requestId:z.string(),from:z.string(),to:z.string()
+  }))}))
+});
+type Review = z.infer<typeof preview> & {draft:z.infer<typeof draft>; restore?:number};
+
+export function ProjectRules({version,call,refresh}:{version:number;call:Call;refresh:()=>void}) {
+  const [versions,setVersions]=useState<z.infer<typeof history>>([]);
+  const [checked,setChecked]=useState(false);
+  const [review,setReview]=useState<Review>();
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const current=versions.at(-1)?.draft;
+  const previous=versions.at(-2);
+  const isQA=(s:string)=>s.trim().toLowerCase()==="qa";
+  const links=current?.rules.requireLinkFor??[];
+  const changed=checked!==links.some(isQA);
+
+  async function run(job:()=>Promise<void>) {
+    if(busy) return;
+    setBusy(true);
+    setError("");
+    setReview(undefined);
+    try {await job();}
+    catch {
+      setVersions([]);
+      setError("Rules unavailable or changed. Refresh settings and check your access before retrying.");
+    } finally {setBusy(false);}
+  }
+  async function load() {
+    const list=history.parse(await call("project.call",{action:"policy.history"}));
+    const latest=list.at(-1);
+    if(!latest || latest.number!==version) throw Error("VERSION_CONFLICT");
+    setVersions(list);
+    setChecked(latest.draft.rules.requireLinkFor?.some(isQA)??false);
+  }
+  async function inspect(restore?:number) {
+    if(!current) return;
+    const keywords=links.filter(s=>!isQA(s));
+    if(checked) keywords.push("QA");
+    const next=restore===undefined
+      ? {text:current.text,rules:keywords.length?{requireLinkFor:keywords}:{}}
+      : z.object({draft}).parse(await call("project.call",{action:"policy.restore",version:restore})).draft;
+    const result=preview.parse(await call("project.call",{action:"policy.preview",draft:next}));
+    setReview({...result,draft:next,restore});
+  }
+  async function publish() {
+    if(!review) return;
+    const result=await call("project.call",{action:"policy.publish",draft:review.draft,
+      baseVersion:version,previewToken:review.previewToken});
+    z.object({version:z.literal(version+1)}).parse(result);
+    refresh();
+  }
+  return <>
+    <h3>Project rules · v{version}</h3>
+    {!current ? <button disabled={busy} onClick={()=>void run(load)}>Review rules</button> : <>
+      <label><input type="checkbox" disabled={busy} checked={checked}
+        onChange={e=>{setChecked(e.target.checked);setReview(undefined);}}/> Require a report link for QA results</label>
+      <div className="docket-tools">
+        <button disabled={busy||!changed} onClick={()=>void run(()=>inspect())}>Preview changes</button>
+        {previous && <button disabled={busy} onClick={()=>void run(()=>inspect(previous.number))}>Preview restore to v{previous.number}</button>}
+      </div>
+      {review && <section aria-label="Rule preview">
+        <h4>{review.restore ? "Restore all rules from v"+review.restore : "Proposed rule"}</h4>
+        <p>Report links required for {review.draft.rules.requireLinkFor?.join(", ")||"no categories"}.</p>
+        {review.draft.text && <blockquote>{review.draft.text}</blockquote>}
+        {!review.issues.some(i=>i.changes.length) && <p>No changes to visible requests.</p>}
+        <ul className="docket-list">{review.issues.flatMap(i=>i.changes.map(c=>
+          <li key={c.requestId}>{c.requestId} · {c.from.replaceAll("_"," ")} → {c.to.replaceAll("_"," ")}</li>))}</ul>
+        <p>Applying updates the project rule and schedules reassessment. Check background access afterwards.</p>
+        <div className="docket-tools">
+          <button className="docket-primary" disabled={busy} onClick={()=>void run(publish)}>
+            {review.restore ? "Restore rules" : "Apply rule"}
+          </button>
+          <button disabled={busy} onClick={()=>setReview(undefined)}>Cancel</button>
+        </div>
+      </section>}
+    </>}
+    {busy && <p role="status">Checking project rules…</p>}
+    {error && <p role="alert">{error}</p>}
+  </>;
+}
+
+const followUp=z.object({text:z.string().min(1),resultVersion:z.number().int()});
+
+export function FollowUp({requestId,call}:{requestId:string;call:Call}) {
+  const [value,setValue]=useState<z.infer<typeof followUp>>();
+  const [busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState("");
+  const turn=useRef(0);
+  useEffect(()=>()=>{turn.current++;},[requestId]);
+  async function run() {
+    if(busy) return;
+    const ticket=++turn.current;
+    setBusy(true);
+    setValue(undefined);
+    setNotice("");
+    try {
+      const result=followUp.parse(await call("project.call",value
+        ? {action:"followUp.copy",requestId,expectedVersion:value.resultVersion}
+        : {action:"followUp.preview",requestId}));
+      if(turn.current!==ticket) return;
+      if(!value) return setValue(result);
+      if(value.text!==result.text || value.resultVersion!==result.resultVersion) throw Error("STALE_DRAFT");
+      await navigator.clipboard.writeText(result.text);
+      setNotice("Draft copied. Nothing was posted.");
+    } catch {
+      setNotice("Draft unavailable. Refresh requests and check access or clipboard permissions.");
+    } finally {if(turn.current===ticket) setBusy(false);}
+  }
+  return <>
+    {value && <blockquote>{value.text}</blockquote>}
+    <button disabled={busy} onClick={()=>void run()}>{value?"Copy draft":"Preview follow-up"}</button>
+    {notice && <p role="status">{notice}</p>}
+  </>;
+}
