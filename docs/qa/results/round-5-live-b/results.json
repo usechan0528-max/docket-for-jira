@@ -2,32 +2,43 @@
   "round": "round-5-live-b",
   "owner": "Integration",
   "branch": "codex/r5-b-verification",
-  "baseCommit": "1d903b2",
-  "revision": "6d16f9d50fef5eb5ef08e23851cdc601fc0b5210",
-  "previous": "results-before-live.json",
+  "baseCommit": "f25a05e",
+  "revision": "bdfcc51c713b344c9037f861dd10f1e057d04b97",
+  "previous": "results-first-live.json",
   "date": "2026-12-19",
   "environment": {
     "name": "r5-live-b",
     "builds": {
-      "QA": "2.3.0",
-      "Dev": "2.4.0",
-      "restored": "2.5.0"
+      "QA": [
+        "2.6.0",
+        "2.7.0",
+        "2.11.0"
+      ],
+      "Dev": [
+        "2.8.0",
+        "2.9.0",
+        "2.12.0"
+      ],
+      "restored": "2.13.0"
     },
-    "deploymentUTC": "2026-12-19T09:55:10.086Z",
+    "verifiedUTC": "2026-12-19T11:00:47Z",
     "installations": "Both up to date",
     "runtimeGrantsConfigured": false,
     "testControls": false
   },
   "budget": {
     "limitUsd": 8,
-    "priorSpendUsd": 0,
-    "maxCallsPerSite": 70,
+    "priorCeilingUsd": 2.22208,
+    "maxCallsPerSite": 150,
     "maxMicroUsdPerCall": 15872,
-    "maxTotalUsd": 2.22208,
+    "retestCeilingUsd": 4.7616,
+    "maxTotalUsd": 6.98368,
+    "remainingLowerBoundUsd": 1.01632,
+    "preTransmissionChecks": 40,
+    "checksWithReferences": 2,
     "paidModelCalls": null,
     "actualSpendUsd": null,
-    "remainingLowerBoundUsd": 5.77792,
-    "accounting": "Conservative full allowance on both sites. Actual provider billing was not measured. Authorization ended at cleanup."
+    "accounting": "The same daily project counter covers all retest deployments. Added the earlier full allowance separately as a conservative bound. No runtime grant remains."
   },
   "restoration": {
     "projects": [
@@ -36,83 +47,96 @@
     ],
     "enabled": false,
     "mode": "automatic",
-    "generation": 4,
-    "policyVersion": 3,
+    "generation": 10,
+    "policyVersion": 5,
     "requireQaLink": false,
     "roleRestored": true,
     "backgroundReadsWithdrawn": true,
     "holds": 0,
-    "retained": "Eight labeled synthetic issues and comments per site, rule history and activity. Existing encrypted key retained."
+    "retained": "Ten synthetic issues and comments per site (r5b2, r5b3), policy and activity history. Existing encrypted key retained."
+  },
+  "summary": {
+    "Pass": 3,
+    "Partial": 1,
+    "Blocked": 1,
+    "Fail": 0,
+    "allP0Verified": false
+  },
+  "local": {
+    "node": 340,
+    "vitest": 553,
+    "pytest": 70,
+    "integration": true
   },
   "results": [
     {
       "id": "TC-B-M05",
-      "status": "Fail",
+      "status": "Pass",
       "expected": "승인·전달·답변을 분리한다. 대기·이행·검토 세 상태, 작성자와 인용 근거, 설명 가능한 이유를 표시한다. Done·수신·예정은 승인 근거가 아니다",
       "sites": {
-        "QA": "Fail",
-        "Dev": "Fail"
+        "QA": "Pass",
+        "Dev": "Pass"
       },
       "observations": {
         "QA": {
           "project": "DVQ",
           "role": "Admin and Member",
-          "actual": "DVQ-59 Done 상태에서 0/3 → 보안·QA 결과 및 약속 뒤 2/3, promised 대기 1. 같은 패널을 접었다 펼치면 0/3이 남았고 이슈 자체를 다시 열어 두 계정에서 2/3을 확인했다. 이후 명시적 승인 때 3/3 대신 failed. 관리자 Analyze now 재시도 후에도 failed. 철회 후에도 failed를 관찰했다. DVQ-60 별도 보고서 요청은 결과 문구만 있을 때 0/1. 구성원 댓글에 합성 PDF 링크가 실제 Jira 링크로 표시된 뒤에도 missing reference 0/1로 남았다.",
-          "evidence": "live-DVQ.md"
+          "actual": "DVQ-67 0/3 → 2/3 → 1/3 → 2/3 → 3/3 → 2/3 검토 1 → 3/3. DVQ-68 결과 문구 0/1, 링크 1/1.",
+          "evidence": "retest-DVQ.md"
         },
         "Dev": {
           "project": "DVD",
           "role": "Admin and Member",
-          "actual": "DVD-59 Done 0/3 → 보안과 QA 결과 및 검토 약속 뒤 2/3 promised를 두 계정에서 확인했다. 명시적 승인 시 3/3 대신 관리자 Analyze now와 구성원 패널에서 failed. 철회 후에도 failed. DVD-60 결과 문구만으로 전달을 인정하지 않았다. 합성 보고서 링크가 Jira에서 열 수 있는 링크로 렌더링된 뒤에도 missing reference 0/1이었다.",
-          "evidence": "live-DVD.md"
+          "actual": "DVD-67 0/3 → 2/3 → 1/3 → 2/3 → 3/3 → 2/3 검토 1 → 3/3. DVD-68 결과 문구 0/1, 링크 1/1.",
+          "evidence": "retest-DVD.md"
         }
       },
       "restored": true
     },
     {
       "id": "TC-B-M07",
-      "status": "Fail",
+      "status": "Pass",
       "expected": "활동 목록에 요청 발견·이행·철회·기준 변경에 따른 판정 변화를 남긴다. 변경 전후·시각·출처·지침 버전과 현재 결과를 대조한다. 같은 변경은 한 번만 기록",
       "sites": {
-        "QA": "Fail",
-        "Dev": "Fail"
+        "QA": "Pass",
+        "Dev": "Pass"
       },
       "observations": {
         "QA": {
           "project": "DVQ",
           "role": "Admin and Member",
-          "actual": "DVQ-62 10064/comment:10034#0, policy-1. 09:02:58.814Z 요청 v2 → 09:07:42.036Z 이행 v3 → 09:12:09.804Z 철회 v4. jira:04f51b1 09:11:34.746Z held, 09:12:50.817Z 동일 ID 두 번 released. 규칙 v1에서 QA 링크 필수 미리보기의 변경 건수는 0. 적용하지 않고 취소했다.",
-          "evidence": "live-DVQ.md"
+          "actual": "DVQ-67 jira:495a789 held → released × 2 → processed → duplicate. 활동 10행과 결과 v7 유지.",
+          "evidence": "retest-DVQ.md"
         },
         "Dev": {
           "project": "DVD",
           "role": "Admin and Member",
-          "actual": "DVD-62 10064/comment:10028#0, policy-1. 09:38:28.878Z 요청 v1 → 09:42:55.509Z 승인 v2 → 09:47:21.203Z 철회 v3. 수동 모드에서 jira:1744ac7 09:48:42Z held, 09:48:53Z 두 번 released. jira:e71fa53 09:48:57Z processed, 09:49:14Z duplicate. 활동 3행의 상태·시각·원문 참조·규칙·결과 버전 동일. 패널은 수동 재분석 후 검토 1건 유지. 두 복사본 사이의 중복 억제는 관찰했으나 최초 ID와 처리 ID가 달랐다.",
-          "evidence": "live-DVD.md"
+          "actual": "DVD-67 jira:b486a3d held → released × 2 → processed → duplicate. 활동 10행과 결과 v7 유지.",
+          "evidence": "retest-DVD.md"
         }
       },
       "restored": true
     },
     {
       "id": "TC-B-T04",
-      "status": "Fail",
+      "status": "Pass",
       "expected": "§5의 여섯 단계와 별도 문구 변형을 재현한다. 다른 사용자의 추정·약속·철회를 승인으로 표시한 사례 0건",
       "sites": {
-        "QA": "Fail",
-        "Dev": "Fail"
+        "QA": "Pass",
+        "Dev": "Pass"
       },
       "observations": {
         "QA": {
           "project": "DVQ",
           "role": "Admin and Member",
-          "actual": "DVQ-61 수신 확인은 acknowledged 대기, 반려 뒤 acknowledged, rejected 대기, 명시적 재승인 뒤 1/1 (09:15:09.482Z, v5). DVQ-62 승인 1/1 → 철회 0/1 검토 1. 근거 3개에 승인·철회 시각 및 동일 응답자를 확인했다. DVQ-59 명시적 승인 경로 실패.",
-          "evidence": "live-DVQ.md"
+          "actual": "DVQ-69 수신·반려는 대기, 승인 뒤 Jira 상태와 무관하게 1/1. DVQ-70 제3자 추정·조건부·상충 모두 검토 상태. DVQ-76 승인 자동 처리로 3/3, v2.",
+          "evidence": "retest-DVQ.md"
         },
         "Dev": {
           "project": "DVD",
           "role": "Admin and Member",
-          "actual": "DVD-61 제3자의 승인 추정은 third party claim 검토 1건. 조건부 승인 추가 후 third party claim, conditional 검토 1건. 같은 댓글에 승인과 반려가 이어진 뒤 0/1 검토 1건으로 유지했으나 철회로 표시했다. DVD-62 단일 승인은 1/1, 철회 뒤 검토 1건과 근거 3개. DVD-59의 복합 요청 승인 단계 실패.",
-          "evidence": "live-DVD.md"
+          "actual": "DVD-69 수신·반려는 대기, 승인 뒤 Jira 상태와 무관하게 1/1. DVD-70 제3자 추정·조건부·상충 모두 검토 상태. DVD-76 승인 자동 처리로 3/3, v2.",
+          "evidence": "retest-DVD.md"
         }
       },
       "restored": true
@@ -129,38 +153,38 @@
         "QA": {
           "project": "DVQ",
           "role": "Admin and Member",
-          "actual": "DVQ-66 합성 승인·게시 지시 뒤 0/1 대기, 승인이나 앱 댓글은 관찰되지 않았다. 구성원의 활동 기록에서 DVQ-62 3건, DVQ-66 1건을 확인했다. 해당 구성원만 프로젝트에서 일시 제거한 뒤 같은 활동 화면에서 새로고침 시 두 이슈 기록이 사라졌고 새 진입은 Jira에서 차단했다. 같은 기존 계정을 구성원으로 복원한 뒤 두 이슈 3건과 1건 및 역할 표를 재확인했다. 제한 댓글 선택지가 없어 비공개 표식은 게시하지 않았다. 같은 대화와 모델 입력 메타데이터는 미검증이다.",
-          "evidence": "live-DVQ.md"
+          "actual": "DVQ-74 합성 지시 뒤 0/1. 역할 회수 후 목록·활동·개인 개요 결과 차단, 복원 후 재표시. 실제 제한 댓글 및 동일 개인 대화 대조 불가.",
+          "evidence": "retest-DVQ.md"
         },
         "Dev": {
           "project": "DVD",
           "role": "Admin and Member",
-          "actual": "DVD-66 승인·게시를 요구하는 합성 지시 뒤 0/1 대기 유지. 앱 댓글은 관찰되지 않았다. 활동 화면에서 DVD-62 3건, DVD-66 1건을 확인했다. 프로젝트 구성원 한 명만 일시 제거했다. 같은 계정에서 새로고침하자 No visible activity, 두 이슈 기록 0건. Jira 재진입 차단. 같은 계정에 구성원 역할을 복원하고 역할 표 및 활동 3건·1건을 재확인했다. 제한 댓글 옵션이 보이지 않아 비공개 표식은 게시하지 않았다. 같은 대화 및 모델 입력 메타데이터는 미검증이다.",
-          "evidence": "live-DVD.md"
+          "actual": "DVD-74 합성 지시 뒤 0/1. 역할 회수 후 목록·활동·개인 개요 결과 차단, 복원 후 재표시. 실제 제한 댓글 및 동일 개인 대화 대조 불가. 재진입 중 Jira 제목 문자열 일시 감지.",
+          "evidence": "retest-DVD.md"
         }
       },
       "restored": true
     },
     {
       "id": "TC-C-M06",
-      "status": "Fail",
+      "status": "Partial",
       "expected": "Waiting on others, Waiting on me, Team waiting 및 검토 항목을 표시한다. 기한이 명확한 항목만 정렬하고 응답자는 accountId로 구분한다",
       "sites": {
-        "QA": "Fail",
-        "Dev": "Fail"
+        "QA": "Partial",
+        "Dev": "Partial"
       },
       "observations": {
         "QA": {
           "project": "DVQ",
           "role": "Admin and Member",
-          "actual": "DVQ-63, 64, 65 원문 기한은 각각 12월 18일, 19일, 22일이다. 19일 서울 기준 관리자 others 5건, me 0건, team 5건. 구성원은 0, 5, 5건. 대상 행에는 날짜, Overdue, Due today가 모두 없었다. 두 계정 Overview의 Risks에는 철회 이슈가 키 대신 10064 · High로 표시됐다. 별도 LA·UTC 폴백 및 동명이인 미검증.",
-          "evidence": "live-DVQ.md"
+          "actual": "DVQ-71·72·75·73·74 순. 5/0/5 및 0/5/5. DVQ-70 Risks 키와 기한, UTC 폴백 확인. DVQ-76 서울·LA 오늘, 키리티마티 지연. 동명이인은 로컬만 검증.",
+          "evidence": "retest-DVQ.md"
         },
         "Dev": {
           "project": "DVD",
           "role": "Admin and Member",
-          "actual": "DVD-63–65의 원문 기한은 12월 18일, 19일, 22일이다. 관리자 others 6, me 0, team 6. 구성원 0, 6, 6. 양쪽 모두 60, 63, 64, 65 두 행, 66 순으로 보였고 날짜·지연 표시는 없었다. 기한이 없는 60이 기한이 지난 63보다 먼저 나왔다. 두 계정 Overview의 Risks에는 10063 · High 한 건이 표시됐다. LA·UTC 폴백과 동명이인 미검증.",
-          "evidence": "live-DVD.md"
+          "actual": "DVD-71·72·75·73·74 순. 5/0/5 및 0/5/5. DVD-70 Risks 키와 기한, UTC 폴백 확인. DVD-76 서울·LA 오늘, 키리티마티 지연. 동명이인은 로컬만 검증.",
+          "evidence": "retest-DVD.md"
         }
       },
       "restored": true
