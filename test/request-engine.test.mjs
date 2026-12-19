@@ -612,3 +612,56 @@ test('evaluateRequest is a pure function of the request, policy and ordered evid
   assert.equal(evaluateRequest(request, POLICY, [withdraw, approve]).state, 'needs_review', 'evidence is applied in time order');
   assert.equal(evaluateRequest(request, POLICY, []).state, 'waiting');
 });
+
+test('B-M05/T04: independent replies on a closed issue preserve the distinction between response and approval', async () => {
+  for (const [author, quote, relation, state, outcome, reason] of [
+    [JIN, 'Received the release packet.', 'acknowledgement', 'waiting', null, 'acknowledged'],
+    [JIN, '배포 요청을 반려합니다.', 'rejection', 'waiting', 'rejected', 'rejected'],
+    [ALEX, 'I think Jin signed off.', 'third_party_claim', 'needs_review', null, 'third_party_claim']
+  ]) {
+    const reply = comment('reply', 'PAY-142', '09:40', author, quote);
+    const script = { ...SCRIPT, reply: { claims: [{ request: { sourceId: 'C1', unit: 2 }, quote, relation }] } };
+    const { assessment } = await run(issue('PAY-142', 'done', [C1, reply]), script);
+    const approval = byId(assessment, Q3);
+    assert.equal(approval.state, state);
+    assert.equal(approval.outcome, outcome);
+    assert.equal(approval.replyLinked, author === JIN);
+    assert.equal(approval.fulfilledBy, null);
+    assert.ok(approval.reasons.includes(reason));
+    assert.equal(approval.evidence.at(-1).quote, quote);
+  }
+});
+
+test('B-T04: contradictory decisions in one reply require review regardless of model order', async () => {
+  const reply = comment('mixed', 'PAY-142', '09:40', JIN, 'Approved. Correction: rejected.');
+  const request = { sourceId: 'C1', unit: 2 };
+  const yes = { request, quote: 'Approved', relation: 'fulfillment', outcome: 'approved' };
+  for (const relation of ['rejection', 'fulfillment']) {
+    const no = { request, quote: 'rejected', relation, outcome: 'rejected' };
+    for (const claims of [[no, yes], [yes, no]]) {
+      const script = { ...SCRIPT, mixed: { claims } };
+      const { assessment } = await run(issue('PAY-142', 'done', [C1, reply]), script);
+      const approval = byId(assessment, Q3);
+      assert.equal(approval.state, 'needs_review');
+      assert.equal(approval.fulfilledBy, null);
+      assert.ok(approval.reasons.includes('conflicting_evidence'));
+      assert.equal(approval.outcome, 'rejected');
+      const later = await run(issue('PAY-142', 'done', [C1, reply, C5]), script);
+      assert.equal(byId(later.assessment, Q3).state, 'fulfilled');
+    }
+  }
+});
+
+test('B-T04: simultaneous rejection and approval cannot be resolved by source ID', async () => {
+  const request = { sourceId: 'C1', unit: 2 };
+  for (const id of ['A', 'Z']) {
+    const no = comment(id, 'PAY-142', '09:40', JIN, 'Release rejected.');
+    const yes = comment('M', 'PAY-142', '09:40', JIN, 'Release approved.');
+    const script = { ...SCRIPT,
+      [id]: { claims: [{ request, quote: 'Release rejected', relation: 'rejection' }] },
+      M: { claims: [{ request, quote: 'Release approved', relation: 'fulfillment', outcome: 'approved' }] }
+    };
+    const { assessment } = await run(issue('PAY-142', 'done', [C1, no, yes]), script);
+    assert.equal(byId(assessment, Q3).state, 'needs_review');
+  }
+});

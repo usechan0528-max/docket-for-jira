@@ -97,8 +97,16 @@ export function evaluateRequest(
     if (state !== "fulfilled") reasons.add(reason);
   };
 
-  const ordered = [...evidence].sort((a, b) =>
-    compareSources({ createdAt: a.createdAt, id: a.sourceId }, { createdAt: b.createdAt, id: b.sourceId }));
+  // Only a strictly later approval can resolve conflicting evidence. At equal
+  // times apply approvals first so rejection or withdrawal leaves review open.
+  const approves = (item: ClaimEvidence) => item.relation === "fulfillment" && item.outcome === "approved";
+  const ordered = [...evidence].sort((a, b) => {
+    if (request.kind === "approval" && Date.parse(a.createdAt) === Date.parse(b.createdAt)) {
+      const priority = Number(approves(b)) - Number(approves(a));
+      if (priority !== 0) return priority;
+    }
+    return compareSources({ createdAt: a.createdAt, id: a.sourceId }, { createdAt: b.createdAt, id: b.sourceId });
+  });
   for (const item of ordered) {
     if (!followsRequest(request, item)) continue;
     const thirdParty = item.relation === "third_party_claim";
@@ -311,7 +319,9 @@ export function assessRequests(
         dropped.push({ sourceId: source.id, requestId: request.id, reason: "precedes_request" });
         continue;
       }
-      const key = `${request.id}|${source.id}|${claim.relation}`;
+      // The model may encode both approval and rejection as fulfillment.
+      const decision = request.kind === "approval" && claim.relation === "fulfillment" ? claim.outcome : undefined;
+      const key = JSON.stringify([request.id, source.id, claim.relation, decision]);
       if (linked.has(key)) continue;
       linked.add(key);
       evidence.get(request.id)!.push(item);
