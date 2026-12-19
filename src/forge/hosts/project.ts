@@ -1,4 +1,5 @@
 import {projectInterpreter} from "../project-model";
+import {providers} from "../judging";
 import {isDeepStrictEqual} from "node:util";
 import {issueFingerprint, sanitisedText, shareableSources} from "../../domain/requests/sources";
 import {StudioWorkspaceDataStore} from "../studio-workspace-data";
@@ -113,8 +114,13 @@ export class ProjectRecords {
     return true;
   }
 
-  settings(clock: () => string, policy: RequestPolicy = DEFAULT_POLICY) {
-    return this.load<ProjectSettingsRecord>(this.project, PROJECT_RESOURCES.settings, () => defaultSettings(clock, policy));
+  async settings(clock: () => string, policy: RequestPolicy = DEFAULT_POLICY) {
+    const row=await this.load<ProjectSettingsRecord>(this.project, PROJECT_RESOURCES.settings, () => defaultSettings(clock, policy));
+    if(!row.stored && process.env.DOCKET_JUDGE_START && providers((await import("@forge/api")).getAppContext().environmentType).length){
+      row.value.enabled=true;
+      row.value.mode="manual";
+    }
+    return row;
   }
 
   tracking() {

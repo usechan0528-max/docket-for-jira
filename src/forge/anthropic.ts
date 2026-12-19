@@ -54,8 +54,13 @@ export async function chat(input:{model:string;messages:{role:string;content:str
   const opus=input.model==="claude-opus-5-5";
   const body=JSON.stringify({model:input.model,system:system.content,messages:[user],max_tokens:input.max_completion_tokens,
     ...(opus?{output_config:{effort:"low"}}:{})});
-  const result=envelope.safeParse(await request(input.model,body));
-  if(!result.success || result.data.model!==input.model) return unavailable();
+  return decodeClaude(input.model,await request(input.model,body));
+}
+
+export function decodeClaude(model:string,raw:unknown){
+  const opus=model==="claude-opus-5-5";
+  const result=envelope.safeParse(raw);
+  if(!result.success || result.data.model!==model) return unavailable();
   const {usage,stop_reason,content}=result.data;
   // Adaptive thinking is always enabled on Opus 5.5. Never forward reasoning or signatures.
   const visible=opus && Array.isArray(content)
