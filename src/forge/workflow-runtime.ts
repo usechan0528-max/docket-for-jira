@@ -1,4 +1,4 @@
-import {agentExecutionMessages,type AgentExecutionInput} from "./studio-agent-context";
+import {agentExecutionMessages,topicTerms,type AgentExecutionInput} from "./studio-agent-context";
 import {createHash} from "node:crypto";
 import {z} from "zod";
 import {activeModels,modelAuthority,selectModel} from "./model";
@@ -33,7 +33,9 @@ type RoomScope=NonNullable<Parameters<RuntimeProvider>[2]>;
  * the model is called and again before its result is kept.
  */
 export type AgentContextPort=(request:{actor:Parameters<RuntimeProvider>[0];scope:RoomScope;deploymentId:string;
-  agentId:string;rootTaskId:string})=>Promise<AgentExecutionInput|null>;
+  agentId:string;rootTaskId:string;
+  /** Terms from the authorized request text that rank knowledge excerpts. Fixed for one job. */
+  topic?:readonly string[]})=>Promise<AgentExecutionInput|null>;
 export interface WorkflowRuntimePorts {
   agentContext?:AgentContextPort;
   /** Proactive report delivery for events this run produces (P08). It spends no model budget. */
@@ -78,14 +80,19 @@ export function createWorkflowRuntime(ports:WorkflowRuntimePorts={}):RuntimeProv
         scope.area==="project"?"project:"+scope.projectId:"user:"+actor.accountId]
         .map(scope=>({scope,period:"day",cost:p.dailyCost,calls:p.dailyCalls}));
       limits.push({scope:"root:"+root,period:"lifetime",cost:p.rootCost,calls:p.rootCalls});
+      // Only the original request message ranks excerpts; earlier run outputs never steer retrieval.
+      const topic=topicTerms(String((facts[0] as {text?:unknown}).text ?? ""));
       const resolve=ports.agentContext && (()=>ports.agentContext!({actor,scope,deploymentId:job.teamId,
-        agentId:job.target,rootTaskId:root}));
+        agentId:job.target,rootTaskId:root,topic}));
       const context=resolve ? await resolve().catch(()=>null) : undefined;
       if(context===null || (context && !/^[a-f0-9]{64}$/.test(context.digest))) return null;
+      const agentPrompt=context ? agentExecutionMessages(context) : undefined;
+      // A payload that cannot fit the granted input ceiling is refused here: nothing is reserved or sent.
+      if(agentPrompt && Buffer.byteLength(JSON.stringify([agentPrompt.system,{facts,reference:agentPrompt.reference}]),"utf8")>
+        p.maxInputTokens) return null;
       const available=await activeModels([p.model]);
       const granted=await modelAuthority(async()=>({area,authorized:true,approvalValid:true,inputVersion:job.inputVersion,
-        facts,mode,policies,available,costLimit,limits,current,
-        agentPrompt:context ? agentExecutionMessages(context) : undefined}))(job);
+        facts,mode,policies,available,costLimit,limits,current,agentPrompt}))(job);
       if(!granted || !context || !resolve) return granted;
       const same=async()=>{ try { return (await resolve())?.digest===context.digest; } catch { return false; } };
       return {...granted,execute:async(signal,record)=>{
