@@ -186,3 +186,14 @@ describe("guardian host: gate open", () => {
     expect(deps.safety.submit).toHaveBeenCalledWith(expect.objectContaining({ action: "record" }));
   });
 });
+
+test("a stopped root prevents Guardian reservation for a child",async()=>{
+  const {store,deps,budget,reviewer}=setup(true);
+  const controls={installationId:INSTALL,revision:1,stopEpoch:1,scopes:{
+    opaque:{area,target:{kind:"task",taskId:"root-1"},state:"terminated",version:1,changedAt:NOW,stoppedAt:NOW,changedBy:"user"}
+  }};
+  await store.transition({area:"execution",installationId:INSTALL},"ledger",{controls},state=>({state,result:null}));
+  await guardianSubmit(deps,event());
+  expect(budget.reserve).not.toHaveBeenCalled();
+  expect(reviewer.review).not.toHaveBeenCalled();
+});

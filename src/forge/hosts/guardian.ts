@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
-  Guardian, handleGuardianConfigure, resolvePolicy, type Area, type CallerContext, type ConfigureData,
+  Guardian, triage, handleGuardianConfigure, resolvePolicy, type Area, type CallerContext, type ConfigureData,
   type EffectiveGuardianPolicy, type GuardianAccessPort, type GuardianBudgetPort, type GuardianDecision,
   type GuardianHealth, type GuardianMode, type GuardianOverride, type GuardianPolicyStore, type GuardianRecord,
   type GuardianResult, type GuardianReviewer, type GuardianStore, type GuardianSummary, type HandlerResult,
   type IncidentEvent, type InstallationGuardianPolicy, type SafetyEnginePort
 } from "../../domain/guardian/index.js";
-import { initialControlState, stopCheck, type ControlState } from "../../domain/safety-center/index.js";
+import { admit, initialControlState, stopCheck, type ControlState } from "../../domain/safety-center/index.js";
 import type { RevisionStore, Scope } from "../storage.js";
 import {
   command, fail, guarded, ids, ok, type Caller, type HostCode, type HostResult, type PermissionPort, type ReleaseGates
@@ -202,6 +202,11 @@ export async function guardianSubmit(deps: GuardianHostDeps, incident: IncidentE
   }
   const runtime = runtimeFor(deps, incident.area.installationId);
   runtime.controls = await readControls(deps.store, incident.area.installationId);
+  if (triage(incident,policy).route==="review" && [incident.taskId,incident.rootTaskId].some(taskId=>
+    !admit(runtime.controls,{area:incident.area,taskId,teamId:incident.teamId,agentId:incident.agentId,
+      enqueuedAt:deps.clock.now()}).ok)){
+    return {...effect,result:{ruleOutcome:incident.ruleOutcome,outcome:{kind:"human_review",reason:"emergency_stop"}}};
+  }
   return { ...effect, result: await runtime.guardian.reviewIncident(incident, policy) };
 }
 

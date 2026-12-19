@@ -55,8 +55,10 @@ export function windowStart(period: UsageLimit["period"], now: number): number {
   return date.setUTCHours(0, 0, 0, 0);
 }
 
-function priceOf(prices: readonly PriceEntry[], currency: string, model: string | null): PriceEntry | null {
-  return prices.find(p => p.model === model && p.currency === currency) ?? null;
+function priceOf(prices: readonly PriceEntry[], currency: string, model: string | null, at:number): PriceEntry | null {
+  return prices.filter(p => p.model === model && p.currency === currency && Date.parse(p.asOf)<=at &&
+    [p.inputRate,p.outputRate].every(rate=>Number.isSafeInteger(rate) && rate>=0))
+    .sort((a,b)=>Date.parse(b.asOf)-Date.parse(a.asOf))[0] ?? null;
 }
 
 /**
@@ -65,7 +67,7 @@ function priceOf(prices: readonly PriceEntry[], currency: string, model: string 
  */
 export function estimateOf(entry: UsageEntry, prices: readonly PriceEntry[], currency: string): number | null {
   if (entry.status !== "settled") return null;
-  const price = priceOf(prices, currency, entry.model);
+  const price = priceOf(prices, currency, entry.model, entry.startedAt);
   if (price && entry.inputTokens !== null && entry.outputTokens !== null) {
     return entry.inputTokens * price.inputRate + entry.outputTokens * price.outputRate;
   }

@@ -13,3 +13,10 @@ test('a changed shared revision cannot reuse an unchanged incident summary versi
   assert.equal(next.outcome.kind,'human_review');
   assert.equal(guardian.stats().modelCalls,1);
 });
+
+test('settled estimates use the effective model price on the call date', async () => {
+  const {estimateOf}=await import('../dist/domain/safety-center/index.js');
+  const entry={model:'local',status:'settled',startedAt:Date.parse('2026-12-02'),inputTokens:2,outputTokens:1};
+  const price={model:'local',currency:'USD',inputRate:1,outputRate:2,asOf:'2026-12-01'};
+  assert.equal(estimateOf(entry,[{...price,inputRate:9,asOf:'2026-12-03'},price],'USD'),4);
+});
