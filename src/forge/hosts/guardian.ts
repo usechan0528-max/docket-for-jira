@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
-  Guardian, triage, handleGuardianConfigure, resolvePolicy, type Area, type CallerContext, type ConfigureData,
+  Guardian, areaKey, triage, handleGuardianConfigure, resolvePolicy, type Area, type CallerContext, type ConfigureData,
   type EffectiveGuardianPolicy, type GuardianAccessPort, type GuardianBudgetPort, type GuardianDecision,
   type GuardianHealth, type GuardianMode, type GuardianOverride, type GuardianPolicyStore, type GuardianRecord,
   type GuardianResult, type GuardianReviewer, type GuardianStore, type GuardianSummary, type HandlerResult,
   type IncidentEvent, type InstallationGuardianPolicy, type SafetyEnginePort
 } from "../../domain/guardian/index.js";
-import { admit, initialControlState, stopCheck, type ControlState } from "../../domain/safety-center/index.js";
+import { admit, enclosingTargets, scopeKey, initialControlState, stopCheck, type ControlState } from "../../domain/safety-center/index.js";
 import type { RevisionStore, Scope } from "../storage.js";
 import {
   command, fail, guarded, ids, ok, type Caller, type HostCode, type HostResult, type PermissionPort, type ReleaseGates
@@ -229,13 +229,36 @@ export async function guardianSubmit(deps: GuardianHostDeps, incident: IncidentE
     return { ...effect, result: { ruleOutcome: incident.ruleOutcome, outcome: { kind: "skipped", reason: "guardian_off" } } };
   }
   const runtime = runtimeFor(deps, incident.area.installationId);
-  runtime.controls = await readControls(deps.store, incident.area.installationId);
-  if (triage(incident,policy).route==="review" && [incident.taskId,incident.rootTaskId].some(taskId=>
-    !admit(runtime.controls,{area:incident.area,taskId,teamId:incident.teamId,agentId:incident.agentId,
-      enqueuedAt:deps.clock.now()}).ok)){
+  const initial = await readControls(deps.store, incident.area.installationId);
+  runtime.controls = initial;
+  const enqueuedAt=deps.clock.now();
+  const work=[incident.taskId,incident.rootTaskId].map(taskId=>({
+    area:incident.area,taskId,teamId:incident.teamId,agentId:incident.agentId,enqueuedAt
+  }));
+  // A stop followed by a resume invalidates old work, even when the final state is active.
+  // Ignore controls belonging to unrelated tasks or areas.
+  const targets=new Set(work.flatMap(enclosingTargets).map(scopeKey));
+  const version=(state:ControlState)=>digest(Object.entries(state.scopes)
+    .filter(([,c])=>(!c.area || areaKey(c.area)===areaKey(incident.area)) && targets.has(scopeKey(c.target)))
+    .map(([key,c])=>[key,c.version,c.state,c.stoppedAt]).sort());
+  const controlVersion=version(initial);
+  if (triage(incident,policy).route==="review" && work.some(w=>!admit(initial,w).ok)){
     return {...effect,result:{ruleOutcome:incident.ruleOutcome,outcome:{kind:"human_review",reason:"emergency_stop"}}};
   }
-  return { ...effect, result: await runtime.guardian.reviewIncident(incident, policy) };
+  return { ...effect, result: await runtime.guardian.reviewIncident(incident, policy, {
+    controlVersion,
+    async check(){
+      try {
+        const latest=await policiesFor(deps).effective(incident.area);
+        if(deps.gates.guardian!==true || latest.version!==policy.version || latest.mode!==policy.mode)
+          return "policy_mismatch";
+        const controls=await readControls(deps.store, incident.area.installationId);
+        if(controls.installationId!==incident.area.installationId ||
+          version(controls)!==controlVersion || work.some(w=>!admit(controls,w).ok)) return "emergency_stop";
+        return null;
+      } catch { return "access_unavailable"; }
+    }
+  }) };
 }
 
 /* ------------------------------------------------------------------ resolver host */

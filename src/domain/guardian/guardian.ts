@@ -10,6 +10,12 @@ import {
   type SafetyEnginePort
 } from "./types.js";
 
+/** Server-only guard bound to the original controls and policy of one incident. */
+interface ReviewGuard {
+  controlVersion:string;
+  check():Promise<HoldReason|null>;
+}
+
 export interface GuardianDeps {
   reviewer: GuardianReviewer;
   budget: GuardianBudgetPort;
@@ -102,7 +108,7 @@ export class Guardian {
   }
 
   /** Reviews one incident version under the effective policy of its area. */
-  reviewIncident(event: IncidentEvent, policy: EffectiveGuardianPolicy): Promise<GuardianResult> {
+  reviewIncident(event: IncidentEvent, policy: EffectiveGuardianPolicy, guard?:ReviewGuard): Promise<GuardianResult> {
     const ruleOutcome = event.ruleOutcome;
     const done = (outcome: GuardianOutcome): GuardianResult => ({ ruleOutcome, outcome });
     if (!event || !event.area || areaKey(event.area) !== areaKey(policy.area)) {
@@ -126,11 +132,11 @@ export class Guardian {
     if (evidence.length === 0) return this.hold(event, "no_shareable_evidence");
 
     const key = JSON.stringify([areaKey(area), event.incidentId, event.version, event.evidenceVersion,
-      policy.version, permissionVersion, event.rootTaskId, event.taskId, event.teamId, event.agentId,
+      policy.version, permissionVersion, ...(guard?.controlVersion ? [guard.controlVersion] : []), event.rootTaskId, event.taskId, event.teamId, event.agentId,
       createHash("sha256").update(JSON.stringify([event.ruleId,event.ruleOutcome,route.signals,evidence,policy.mode,policy.sensitivity,policy.extraRules])).digest("hex")]);
     const pending = this.inFlight.get(key);
     if (pending) return pending;
-    const work = this.run(event, policy, route.trigger, route.signals, evidence, permissionVersion, key)
+    const work = this.run(event, policy, route.trigger, route.signals, evidence, permissionVersion, key, guard)
       .finally(() => this.inFlight.delete(key));
     this.inFlight.set(key, work);
     return work;
@@ -138,10 +144,12 @@ export class Guardian {
 
   private async run(event: IncidentEvent, policy: EffectiveGuardianPolicy, trigger: "auto" | "explicit",
                     signals: IncidentSignal[], evidence: ReviewerInput["evidence"], permissionVersion: string,
-                    key: string): Promise<GuardianResult> {
+                    key: string, guard?:ReviewGuard): Promise<GuardianResult> {
     const area = event.area;
     const startEpoch = this.stopEpoch(area);
     const cached = await this.store.getDecision(area, key);
+    const denied=await guard?.check();
+    if(denied) return this.hold(event,denied);
     if (this.isStoppedSince(area, startEpoch)) return this.hold(event, "emergency_stop");
     if (this.readPermissionVersion(area, event) !== permissionVersion) return this.hold(event, "access_unavailable");
     if (cached) {
@@ -173,7 +181,7 @@ export class Guardian {
           return this.hold(event,"review_limit");
         if((await this.loadHealth()).isolated) return this.hold(event,"guardian_isolated");
       }
-      return await this.dispatch(event, policy, trigger, signals, evidence, permissionVersion, key, callId, startEpoch,
+      return await this.dispatch(event, policy, trigger, signals, evidence, permissionVersion, key, callId, startEpoch, guard,
         call=>{
           const held=release;
           release=null;
@@ -188,7 +196,7 @@ export class Guardian {
 
   private async dispatch(event: IncidentEvent, policy: EffectiveGuardianPolicy, trigger: "auto" | "explicit",
                          signals: IncidentSignal[], evidence: ReviewerInput["evidence"], permissionVersion: string,
-                         key: string, callId: string, startEpoch: number, holdUntil:(call:Promise<unknown>)=>void): Promise<GuardianResult> {
+                         key: string, callId: string, startEpoch: number, guard:ReviewGuard|undefined, holdUntil:(call:Promise<unknown>)=>void): Promise<GuardianResult> {
     const { reviewer, budget, clock } = this.deps;
     const area = event.area;
     const input: ReviewerInput = deepFreeze({
@@ -208,6 +216,8 @@ export class Guardian {
     if (!isCost(quote)) return this.hold(event, "unpriced");
     if (quote > policy.limits.maxCostPerReview) return this.hold(event, "over_review_cap");
 
+    const beforeReserve=await guard?.check();
+    if(beforeReserve) return this.hold(event,beforeReserve);
     if (this.isStoppedSince(area, startEpoch)) return this.hold(event, "emergency_stop");
     if (this.readPermissionVersion(area, event) !== permissionVersion) return this.hold(event, "access_unavailable");
     const reservation = budget.reserve({
@@ -219,6 +229,11 @@ export class Guardian {
     } catch {
       this.releaseBudget(callId);
       return this.hold(event, this.isStoppedSince(area, startEpoch) ? "emergency_stop" : "model_error");
+    }
+    const beforeCall=await guard?.check();
+    if(beforeCall){
+      this.releaseBudget(callId);
+      return this.hold(event,beforeCall);
     }
     if (this.isStoppedSince(area, startEpoch)) {
       this.releaseBudget(callId);
@@ -253,6 +268,8 @@ export class Guardian {
 
     const cost = isCost(response?.actualCost) ? response.actualCost : null;
     budget.settle(callId, cost);
+    const afterCall=await guard?.check();
+    if(afterCall) return this.hold(event,afterCall);
     // Responses that arrive after an Emergency Stop or permission/evidence revocation are discarded.
     if (this.isStoppedSince(area, startEpoch)) return this.hold(event, "emergency_stop");
     if (this.readPermissionVersion(area, event) !== permissionVersion) return this.hold(event, "access_unavailable");
@@ -276,6 +293,8 @@ export class Guardian {
     await this.checkWarningStorm(area, policy);
 
     let enforcement = { submitted: false, accepted: false } as { submitted: boolean; accepted: boolean; reason?: string };
+    const beforeEffect=await guard?.check();
+    if(beforeEffect) return this.hold(event,beforeEffect);
     if (recommendation !== "none") {
       if (this.isStoppedSince(area, startEpoch)) return this.hold(event, "emergency_stop");
       if (this.readPermissionVersion(area, event) !== permissionVersion) return this.hold(event, "access_unavailable");
