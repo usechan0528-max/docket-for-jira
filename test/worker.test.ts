@@ -105,7 +105,9 @@ test("trusted receipts reconcile lost responses once without reviving a failed p
   const {confirmBilling}=await import("../src/forge/execution");
   const confirm=(cost:number)=>confirmBilling(store,"site","one",async()=>cost);
   await confirm(1);
-  await confirm(1);
+  const before=await store.read({installationId:"site",area:"execution"},"ledger");
+  await Promise.all([confirm(1),confirm(1)]);
+  expect((await store.read({installationId:"site",area:"execution"},"ledger"))?.version).toBe(before?.version);
   await expect(confirm(2)).rejects.toThrow("ALREADY_CONFIRMED");
   const row=await store.read<any>({installationId:"site",area:"execution"},"ledger");
   expect(row?.value.budget.calls).toMatchObject([{actualCost:1,confirmedCost:1,status:"settled"}]);

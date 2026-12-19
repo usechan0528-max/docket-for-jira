@@ -7,11 +7,12 @@ const count=z.number().nonnegative();
 const period=z.object({
   calls:z.object({total:count,guardian:count}),
   tokens:z.object({input:count,output:count,unmeasuredCalls:count}),
-  durationMs:count,peakConcurrency:count,
+  durationMs:count,peakConcurrency:count,held:count,unresolved:count,
+  guardian:z.object({estimated:count,reserved:count}),
   cost:z.object({reserved:count,estimated:count,confirmed:count,unmeasuredCalls:count,unconfirmedCalls:count})
 });
 const response=z.object({ok:z.literal(true),data:z.object({
-  version:count,paused:z.boolean(),siteStopped:z.boolean(),guardian:z.enum(["off","unknown"]),
+  currency:z.string(),monthEnd:count.nullable(),version:count,paused:z.boolean(),siteStopped:z.boolean(),guardian:z.enum(["off","unknown"]),
   periods:z.object({day:period,week:period,month:period})
 })});
 type Status=z.infer<typeof response>["data"];
@@ -53,15 +54,19 @@ export function SafetyCenter(){
       <h3>Usage by period</h3>
       <p>Only ledger calls linked to this area are included. Periods start at midnight UTC. Weeks start on Monday.</p>
       {(["day","week","month"] as const).map(key=>{
-        const {calls,tokens,durationMs,peakConcurrency,cost}=status.periods[key];
+        const {calls,tokens,durationMs,peakConcurrency,cost,held,unresolved,guardian}=status.periods[key];
         return <section key={key}>
           <h4>{{day:"Today",week:"This week",month:"This month"}[key]}</h4>
           <p>{calls.total} calls including {calls.guardian} Guardian · Peak concurrency {peakConcurrency} · Recorded duration {durationMs} ms</p>
           <p>{tokens.input} input and {tokens.output} output tokens · {tokens.unmeasuredCalls} unmeasured calls</p>
-          <p>Reserved {cost.reserved} · Estimated {cost.unmeasuredCalls?"unknown":cost.estimated} · Billed {cost.unconfirmedCalls||cost.unmeasuredCalls?"unknown":cost.confirmed}</p>
+          <p>Reserved {cost.reserved} · Estimated {cost.estimated}{cost.unmeasuredCalls>0 && " (partial)"}
+            {" · "}Confirmed charges {cost.confirmed}{(cost.unconfirmedCalls>0 || unresolved>0) && " (partial)"}</p>
+          {unresolved>0 && <p>Awaiting reconciliation · {unresolved} calls · {held} held within reservations</p>}
+          {calls.guardian>0 && <p>Guardian share included above · {guardian.estimated} estimated · {guardian.reserved} reserved</p>}
         </section>;
       })}
-      <p>Amounts use ledger micro-units. Currency and unit prices are unavailable.</p>
+      <p>Amounts in ledger micro-units · Currency {status.currency} · Unit prices unavailable</p>
+      <p>Estimated month-end cost · {status.monthEnd??"Unavailable"}</p>
     </>}
   </section>;
 }

@@ -35,10 +35,12 @@ export async function confirmBilling(store:RevisionStore,installationId:string,c
   const amount=await receipt(installationId,callId);
   if (amount===null || !Number.isSafeInteger(amount) || amount<0) throw Error("INVALID_RECEIPT");
   const now=Date.now();
+  const replay=Symbol("already confirmed");
   await store.transition({installationId,area:"execution"},"ledger",initialLedger(),state=>{
     const call=state.budget.calls.find(c=>c.id===callId);
     if (!call || call.status==="reserved") throw Error("NOT_AVAILABLE");
     if (call.confirmedCost!==undefined && call.confirmedCost!==amount) throw Error("ALREADY_CONFIRMED");
+    if (!proof && call.confirmedCost===amount) throw replay;
     if (proof) {
       if (call.meter && call.meter.model!==proof.model) throw Error("INVALID_RECEIPT");
       if (call.evidence?.statementHash===proof.statementHash) throw Error("DUPLICATE_RECEIPT");
@@ -52,7 +54,7 @@ export async function confirmBilling(store:RevisionStore,installationId:string,c
       : call.evidence;
     const calls=settled.state.calls.map(c=>c.id===callId ? {...c,confirmedCost:amount,evidence} : c);
     return {state:{...state,budget:{calls}},result:undefined};
-  });
+  }).catch(error=>{if(error!==replay) throw error;});
 }
 
 type Replay={signature:string;data:unknown};

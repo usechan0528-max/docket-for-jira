@@ -16,15 +16,31 @@ function usage(state:Ledger,key:string){
   const areas=new Map(state.admissions?.map(a=>[a.callId,a.area]));
   const jobs=new Map(state.jobs.map(job=>[job.callId,job]));
   const entries:UsageEntry[]=[];
+  const currencies=new Set<string>();
+  if(process.env.DOCKET_CURRENCY) currencies.add(process.env.DOCKET_CURRENCY);
   for(const call of state.budget.calls){
     const area=areas.get(call.id),job=jobs.get(call.id);
     if(!area || !job || scopeKey({kind:"area",area})!==key) continue;
+    if(call.evidence) currencies.add(call.evidence.currency);
     entries.push({callId:call.id,area,kind:job.kind,rootTaskId:job.rootTaskId,
       model:call.meter?.model??null,inputTokens:call.meter?.inputTokens??null,outputTokens:call.meter?.outputTokens??null,
       startedAt:call.at,endedAt:call.endedAt??null,status:call.status,reservedCost:call.maxCost,
       settledCost:call.actualCost??null,confirmedCost:call.confirmedCost??null});
   }
-  return buildUsageView({entries,limits:[],prices:[],currency:"unknown",now:Date.now()}).periods;
+  const [unit]=currencies;
+  const currency=currencies.size===1 && unit && /^[A-Z]{3}$/.test(unit)?unit:"unknown";
+  const now=Date.now();
+  const view=buildUsageView({entries,limits:[],prices:[],currency,now});
+  function totals(period:keyof typeof view.periods){
+    const summary=view.periods[period];
+    const from=Date.parse(summary.from);
+    const unknown=entries.filter(e=>e.status==="unknown" && e.startedAt>=from && e.startedAt<=now);
+    return {...summary,held:unknown.reduce((sum,e)=>sum+e.reservedCost,0),unresolved:unknown.length};
+  }
+  const periods={day:totals("day"),week:totals("week"),month:totals("month")};
+  const monthEnd=currency==="unknown" || periods.month.cost.unmeasuredCalls ||
+    periods.month.cost.reserved ? null : view.forecast.monthEnd;
+  return {currency,monthEnd,periods};
 }
 
 // Area controls only affect admission. A resume cannot dispatch work or clear a wider stop.
@@ -44,7 +60,7 @@ export async function scopeControls(store:RevisionStore,caller:Caller,input:unkn
   const scope={area:"execution" as const,installationId};
   const snapshot=(state:Ledger)=>{
     const current=state.controls?.scopes[key];
-    return {periods:usage(state,key),paused:current?.state==="paused",version:current?.version??0,
+    return {...usage(state,key),paused:current?.state==="paused",version:current?.version??0,
       siteStopped:state.safety.stopped || !!state.controls && emergencyActive(state.controls),
       guardian:FIRST_INTEGRATION_GATES.guardian?"unknown":"off"};
   };
@@ -59,7 +75,7 @@ export async function scopeControls(store:RevisionStore,caller:Caller,input:unkn
     const pause=request.action==="pause";
     if((current?.version??0)!==request.expectedVersion || current?.state==="terminated" ||
        (current?.state==="paused")===pause) throw Error("VERSION_CONFLICT");
-    if(!pause && snapshot(state).siteStopped) throw Error("STOPPED");
+    if(!pause && (state.safety.stopped || !!state.controls && emergencyActive(state.controls))) throw Error("STOPPED");
     const now=Date.now();
     const change={target,version:request.expectedVersion+1,state:pause?"paused" as const:"active" as const,
       changedAt:now,changedBy:accountId,stoppedAt:pause?now:current?.stoppedAt??null};

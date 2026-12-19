@@ -257,9 +257,9 @@ try {
         }
         if(name==="invoke" && args.functionKey==="safety.scope"){
           const period={calls:{total:1,guardian:1},tokens:{input:10,output:5,unmeasuredCalls:0},
-            durationMs:25,peakConcurrency:1,cost:{reserved:20,estimated:0,confirmed:0,unmeasuredCalls:1,unconfirmedCalls:1}};
+            durationMs:25,peakConcurrency:1,held:20,unresolved:1,guardian:{estimated:0,reserved:20},cost:{reserved:20,estimated:0,confirmed:0,unmeasuredCalls:1,unconfirmedCalls:1}};
           return {ok:true,data:{paused:args.payload.action==="pause",version:1,siteStopped:false,
-            guardian:"off",periods:{day:period,week:period,month:period}}};
+            guardian:"off",currency:"USD",monthEnd:null,periods:{day:period,week:period,month:period}}};
         }
         if(name==="invoke" && args.functionKey==="jira.actions"){
           const {action,taskId,projectId,issueTypeId,mapping}=args.payload;
@@ -339,11 +339,14 @@ try {
   await button("Resume area").waitFor();
   await page.getByText("Guardian preferences",{exact:true}).click();
   const mode=page.getByLabel("Area review mode");
+  await mode.waitFor();
   assert.equal(await mode.locator("option").count(),3);
   await mode.selectOption("observe");
   await button("Save area mode").click();
   await page.getByText(/Configured: observe/).waitFor();
   await page.getByText(/Applied: off/).waitFor();
+  assert.equal(await page.getByText(/20 held within reservations/).count(),3);
+  await page.getByText(/Estimated month-end cost · Unavailable/).waitFor();
   await checkViewports("Safety Center");
   await button("Back to workspace").click();
   await page.getByRole("button",{name:"My Tasks",exact:true}).click();

@@ -521,3 +521,27 @@ test("Guardian preferences preserve installation ceilings, area isolation and th
   expect(await send(status,"project")).toMatchObject({ok:false});
   expect(await send({...local,installationVersion:2,expectedVersion:1,idempotencyKey:"forbidden"})).toMatchObject({ok:false});
 });
+
+test("usage separates held amounts, verified charges and Guardian share without forecasting incomplete costs",async()=>{
+  const {initialLedger}=await import("../src/domain/runs");
+  const {store,call}=fixture();
+  const now=Date.now();
+  const area={kind:"personal",installationId:"site",ownerAccountId:"me"};
+  const data={...initialLedger(),
+    admissions:["a","b","c"].map(callId=>({callId,area,enqueuedAt:now})),
+    jobs:["a","b","c"].map(callId=>({callId,rootTaskId:"private",kind:callId==="a"?"guardian":"model"})),
+    budget:{calls:[
+      {id:"a",status:"settled",at:now,maxCost:100,actualCost:55,confirmedCost:50,evidence:{currency:"USD"}},
+      {id:"b",status:"unknown",at:now,maxCost:20},
+      {id:"c",status:"reserved",at:now,maxCost:10}
+    ]}};
+  await store.transition({area:"execution",installationId:"site"},"ledger",data,state=>({state,result:null}));
+  const read=()=>call("global","safety.scope",{action:"status"});
+  try{
+    vi.stubEnv("DOCKET_CURRENCY","USD");
+    expect(await read()).toMatchObject({ok:true,data:{currency:"USD",monthEnd:null,periods:{day:{
+      held:20,unresolved:1,guardian:{estimated:55,calls:1},cost:{reserved:30,estimated:55,confirmed:50}}}}});
+    vi.stubEnv("DOCKET_CURRENCY","EUR");
+    expect(await read()).toMatchObject({ok:true,data:{currency:"unknown",monthEnd:null}});
+  }finally{vi.unstubAllEnvs();}
+});
