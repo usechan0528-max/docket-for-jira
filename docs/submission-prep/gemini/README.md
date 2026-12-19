@@ -2,7 +2,7 @@
 
 > **Owner**: Gemini (Submission Preparation & Product Documentation)
 > **Output Directory**: `docs/submission-prep/gemini/`
-> **Status**: Complete English draft package prepared from verified repository evidence (`manifest.yml`, `package.json`, `src/`, `ui/`, `docs/`, `docs/qa/results/retest/`). All unresolved live-site, model-provider, and competition-form items are explicitly marked with `[CONFIRM ...]` placeholders.
+> **Status**: Complete English draft package audited against local baseline `42cab2ea9bc91ee1817a07fc3f934c8265715607` (`codex/round-6-integration`) and `docs/CLOSURE_INTEGRATION_REVIEW.md`. All unresolved live-site, model-provider, and competition-form items are explicitly marked with `[CONFIRM ...]` placeholders.
 
 ---
 
@@ -11,7 +11,7 @@
 This package provides the complete, factually audited English submission suite for **Docket for Jira** (full target scope `P01`–`P19`):
 
 - **Zero Fabricated Evidence**: No invented customer testimonials, `T09` user-study metrics (explicitly excluded for Codegeist 2026), unverified model accuracy numbers, security certifications, or fabricated live screenshots.
-- **Honest Verification Boundaries**: Clearly separates `IMPLEMENTED` / `LOCALLY_VERIFIED` capabilities (including 137/137 executed Round 4 QA retest passes with 0 failures) from `RELEASE_GATED` (`write:jira-work`, Guardian activation) and `REQUIRES_LIVE_VERIFICATION` items (43 blocked live-site/live-model QA cases, fresh second-site installation).
+- **Honest Verification Boundaries**: Clearly separates **Implemented & Locally Verified** capabilities (on local baseline `42cab2e`: 1,295 automated tests across 365 Node, 860 Vitest, and 70 Python tests; 9 local browser verification suites; and separately 342 submission package checks plus 3 narration/caption variants) from **Partially Integrated** paths (e.g., proactive report delivery wiring, Work Insights `requestFacts`/`dueHistory`, full remote knowledge excerpt injection, non-`save_memory` team approvals), **Disabled by Release Controls** (`write:jira-work` comment/field/task-conversion writes, Guardian automated execution), and **Requires Live Verification** (historical official QA rollup: 169 passed, 0 failed, 11 blocked across prior builds — not a frozen release certification; two-site fresh installation and live model evaluation remain pending).
 - **Consistent Demo Scenario**: Uses one unified fictional project (`REL` — *Atlas Payments Release*, hero `Done` issue `REL-101`) across the Reviewer Guide, Demo Storyboards, Narration, SRT Captions, Screenshot Plan, and JSON Synthetic Data Blueprints.
 
 ---
@@ -33,8 +33,14 @@ This package provides the complete, factually audited English submission suite f
 | 11 | **Claims Verification Register** | [11-claims-register.md](./11-claims-register.md) · [claims-register.json](./claims-register.json) | Active Audit Register |
 | 12 | **Operational Submission Checklist** | [12-submission-checklist.md](./12-submission-checklist.md) | Active Release Tracker |
 | 13 | **Judge Questions & Answers (25 Q&As)** | [13-judge-questions.md](./13-judge-questions.md) | Publication-Ready Reference |
-| 14 | **Documentation Gap Review** | [14-documentation-gaps.md](./14-documentation-gaps.md) | Actionable Review for Codex/Claude/User |
-| 15 | **Local Validation Script** | [validation/validate-package.mjs](./validation/validate-package.mjs) | Local QA Verifier |
+| 14 | **Documentation Gap Review** | [14-documentation-gaps.md](./14-documentation-gaps.md) | Actionable Review for Integration/Safety/Owner |
+| 15 | **Final Editorial Review** | [15-final-editorial-review.md](./15-final-editorial-review.md) | Reconciled Against Baseline `42cab2e` |
+| 16 | **Editorial Change Log** | [16-editorial-change-log.md](./16-editorial-change-log.md) | Complete Applied Edit Audit |
+| 17 | **Local Demo Rehearsal (`REL-101`)** | [17-local-demo-rehearsal.md](./17-local-demo-rehearsal.md) | Local Synthetic Rehearsal Complete |
+| 18 | **Local Screenshot Asset Index (10 PNGs)** | [18-local-asset-index.md](./18-local-asset-index.md) · `assets/local-final/` | Local Synthetic Captures Only (Not Live Proof) |
+| 19 | **180-Second Primary Recording Sheet** | [19-recording-sheet.md](./19-recording-sheet.md) | Ready for Live Jira Cloud Recording |
+| 20 | **Submission Readiness Assessment** | [20-submission-readiness.md](./20-submission-readiness.md) | Categorized Readiness Gate Tracker |
+| 21 | **Local Validation Scripts** | [validation/validate-package.mjs](./validation/validate-package.mjs) · [validation/validate-narration.mjs](./validation/validate-narration.mjs) | Local QA Verifiers |
 
 ---
 
@@ -60,6 +66,6 @@ This package provides the complete, factually audited English submission suite f
 
 | Owner | Immediate Responsibilities |
 |---|---|
-| **Codex (Track A / Integration)** | Complete final integration merge (`P01`–`P19`), re-run `npm run check` & `npm run test:integration` on frozen commit, resolve `GAP-02`/`GAP-03`/`GAP-05`, verify fresh install on 2nd Jira Cloud site, provide `[CONFIRM FINAL BUILD VERSION]` and `[CONFIRM FINAL INSTALLATION URL]`. |
-| **Claude (Track B / Safety & Permissions)** | Complete live read-only permission/analysis gate (`M01`–`M10`, `T01`–`T08`), finalize Rovo adopt/skip decision, review `09-security-and-privacy.md` and `11-claims-register.md` against final integration branch (`docs/FINAL_PRD_AUDIT.md` if present there). |
+| **Integration Owner** | Complete remaining runtime wiring (`P05` Jira/batch approvals, `P08` `ReportDelivery` scheduler wiring, `P15` `requestFacts`/`dueHistory`, `P16`–`P17` unified limit enforcement), re-run `npm run check` & `npm run test:integration` on frozen commit, resolve `GAP-02`/`GAP-03`/`GAP-05`, verify fresh install on 2nd Jira Cloud site, and provide `[CONFIRM FINAL BUILD VERSION]` and `[CONFIRM FINAL INSTALLATION URL]`. |
+| **Safety & Permissions Reviewer** | Complete live read-only permission/analysis gate (`M01`–`M10`, `T01`–`T08`), verify multi-account restricted-comment exclusion and access revocation on live Jira Cloud, finalize Rovo adopt/skip decision, and review `09-security-and-privacy.md` and `11-claims-register.md` against the frozen release commit. |
 | **User (Project Owner & Submitter)** | Confirm `[CONFIRM MODEL PROVIDER]`, `[CONFIRM LICENSE]`, and `[CONFIRM SUBMISSION REQUIREMENTS]` in logged-in Devpost portal; seed synthetic `REL` sandbox; capture live Jira Cloud screenshots (`SS-01`–`SS-14`) and `< 5 min` YouTube demo video; give explicit final approval before any deployment, push, or Devpost submission. |

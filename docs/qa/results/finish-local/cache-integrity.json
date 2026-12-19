@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "1.0.0",
+  "baselineCommit": "42cab2ea9bc91ee1817a07fc3f934c8265715607",
+  "testFile": "test/finish-local-cache-integrity.test.ts",
+  "status": "PASS",
+  "summary": "All 10 independent cache-integrity tests pass on baseline 42cab2e. The prior in-flight eviction defect at >2,048 concurrent issues is confirmed resolved: 0 cache-induced nulls across 2,047, 2,048, 2,049, and 5,000 simultaneous issues, with idle retention capped cleanly at 2,048 completed entries.",
+  "scenarios": [
+    { "name": "2,047 simultaneous issues", "nullResults": 0, "preprocessCalls": 2047, "inferCalls": 0, "idleEvictionExpected": false, "status": "PASS" },
+    { "name": "2,048 simultaneous issues", "nullResults": 0, "preprocessCalls": 2048, "inferCalls": 0, "idleEvictionExpected": false, "status": "PASS" },
+    { "name": "2,049 simultaneous issues", "nullResults": 0, "preprocessCalls": 2049, "inferCalls": 0, "idleEvictionExpected": true, "status": "PASS" },
+    { "name": "5,000 simultaneous issues", "nullResults": 0, "preprocessCalls": 5000, "inferCalls": 0, "idleEvictionExpected": true, "status": "PASS" },
+    { "name": "Concurrent duplicate requests (250 unique x 4 = 1,000)", "nullResults": 0, "preprocessCalls": 250, "crossIdentityCorruption": 0, "status": "PASS" },
+    { "name": "Multiple permission scopes (project public/admin + personal A/B)", "nullResults": 0, "preprocessCalls": 4, "crossScopeReuse": 0, "status": "PASS" },
+    { "name": "Changed visibility mid-flight vs legitimate access denial", "legitimateDenials": 2, "cacheInducedNulls": 0, "unauthorizedResults": 0, "status": "PASS" },
+    { "name": "Explicit invalidation during processing", "staleResultReturnedNull": true, "freshResultPreserved": true, "preprocessCalls": 2, "status": "PASS" },
+    { "name": "Replacement of pending revision (rev-1 -> rev-2)", "staleRev1ReturnedNull": true, "rev2Cached": true, "preprocessCalls": 2, "status": "PASS" },
+    { "name": "Preprocessing failure and recovery", "failedAttemptReturnedNull": true, "recoverySucceeded": true, "cachePoisoned": false, "status": "PASS" }
+  ]
+}

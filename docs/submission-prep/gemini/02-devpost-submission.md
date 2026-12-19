@@ -35,8 +35,8 @@ Teams routinely mark Jira issues **Done** while security reviews, QA verificatio
 Docket for Jira is a native Atlassian Forge application with five Jira UI entry points (`jira:globalPage`, `jira:projectPage`, `jira:projectSettingsPage`, `jira:issuePanel`, and `jira:issueContext`):
 - **Completion Check & Waiting On (`P14`)**: Separates Jira workflow status, reply linkage, and request fulfillment. Surfaces unresolved requests with verbatim evidence quotes, distinguishes acknowledgment from explicit approval, detects approval withdrawals, and records every state change in **Agent Activity**.
 - **Personal & Shared Project AI Teams (`P01`–`P04`, `P06`–`P08`)**: Individuals build private AI teams in **AI Studio** (11 base roles, 9 team templates, max 15 AI members per team) and collaborate in **Messenger**; project admins govern one shared **Project AI Team** with versioned **Project instructions**. Personal and shared teams remain strictly isolated.
-- **Skills, Knowledge, Memory & Personal Workspace (`P09`–`P13`, `P15`)**: Includes 57 base skills, a visual Skill Builder, citation-verified Knowledge & explicit-approval Memory, **My Tasks** with AI-blocked private task controls, and opt-in **Work Insights / Work Coach**.
-- **Safety, Budget & Approval Controls (`P05`, `P16`–`P19`)**: Deterministic Safety Engine, root-task budget inheritance and atomic reservation, Emergency Stop, optional Event-driven Guardian oversight, and **Approval Inbox** human confirmation before any external write. *(Live Jira write scope `write:jira-work` and Guardian remain `RELEASE_GATED` pending final live-site read-only verification.)*
+- **Skills, Knowledge, Memory & Personal Workspace (`P09`–`P13`, `P15`)**: Includes 57 base skills, a visual Skill Builder, Knowledge source linking & explicit-approval Memory, **My Tasks** with AI-blocked private task controls and Jira conversion preview/reconcile, and opt-in **Work Insights / Work Coach** *(note: remote knowledge excerpt re-fetch and full Work Insights source timestamp ingestion remain partially integrated; live Jira task-conversion writes are disabled by release controls)*.
+- **Safety, Budget & Approval Controls (`P05`, `P16`–`P19`)**: Deterministic Safety Engine, root-task budget inheritance and atomic reservation, Emergency Stop, configurable Guardian preferences, and **Approval Inbox** human confirmation before external actions. *(Live Jira comment/field writes via `write:jira-work` and automated Guardian review execution remain disabled by release controls pending live-site read-only verification; positive team approvals currently cover user-executed `save_memory` locally.)*
 
 ### How We Built It
 Built on **Atlassian Forge** (`nodejs26.x`) with a **React + TypeScript + Vite** Custom UI using **Atlassian Design System** icons and tokens, **TanStack Query**, and **Zod** validation. Backend modules use `@forge/resolver`, **Forge SQL (MySQL)** with optimistic-concurrency revision storage (`RevisionStore`), **Forge Async Events** queues (`docket-projects`, `docket-workflows`, `docket-reviews`, `docket-runs`), lifecycle/Jira triggers, and scheduled triggers. Jira reads execute via `api.asUser()` with per-request permission revalidation and restricted-comment exclusion.
@@ -47,9 +47,9 @@ Built on **Atlassian Forge** (`nodejs26.x`) with a **React + TypeScript + Vite**
 3. **Honest Availability vs. Misleading Zeros**: Ensuring partial Jira feeds or callers with >50 projects render explicit **Unavailable** states instead of falsely displaying `0` open requests.
 
 ### Accomplishments We Are Proud Of
-- Full `P01`–`P19` domain architecture implemented and locally verified via automated Node, Vitest, Python harness, and Chromium browser suites (`npm run check` and `npm run test:integration`).
-- 137/137 executed Round 4 QA test cases passing locally/in smoke tests (`0` failures; live-site and live-model evaluation gates remain tracked separately).
-- Zero-trust handling of Jira content and model output: models never hold direct Jira posting authority.
+- Core `P01`–`P19` architecture implemented and locally verified on baseline `42cab2e` (`codex/round-6-integration`) with **1,295 automated tests passing** (365 Node tests, 860 Vitest tests, 70 Python tests) and **9 local browser verification suites** passing (`npm run check`, `npm run test:integration`, and `node test/claude-ui-browser.mjs`).
+- Separately, **342 submission package checks** and **3 narration/caption variants** pass local validation.
+- Zero-trust handling of Jira content and model output: models never hold direct Jira posting authority, and unverified live capabilities remain explicitly gated rather than overstated. *(The historical multi-build official QA rollup stands at 169 passed, 0 failed, 11 blocked and is not presented as a frozen release certification.)*
 
 ### What We Learned
 Treating AI output as untrusted candidate data—verified by deterministic server code against source IDs, versions, permissions, and human approvals—makes multi-agent workflows predictable and auditable inside enterprise tools like Jira.
@@ -87,10 +87,10 @@ Docket for Jira embeds an evidence-first completion engine and configurable mult
   - **Playground** preview executes zero operational writes, zero live delegations, and zero memory mutations.
 
 - **Knowledge, Memory & Personal Task Controls (`P10`–`P13`, `P15`)**:
-  - Reference sources are treated as untrusted data, never executable instructions; stale citations are flagged (`"Stale citation. Search again."`) and revoked pinned chunks are purged immediately.
+  - Reference sources are treated as untrusted data, never executable instructions; stale citations are flagged (`"Stale citation. Search again."`) and revoked pinned chunks are purged immediately. *(Current runtime prompts pass knowledge ID, title, and version metadata; full remote excerpt re-fetch and citation injection remain partially integrated.)*
   - Long-term memory requires explicit user approval (`/remember`) with strict scope selection (`project` vs `agent_common`, rejecting cross-project issue keys/emails in common memory) and supports `Run without memory`.
-  - **My Tasks** supports per-task AI access controls (`AI-blocked`, default team, specific team/agent); AI-blocked tasks are excluded from search, summaries, memory, and reports.
-  - **Work Insights & Coach** are strictly opt-in, display accessible 30-day comparison tables, cap coaching suggestions (`Balanced`, <= 3/week), perform zero auto-mutations, and exclude team rankings or manager auto-reports.
+  - **My Tasks** supports per-task AI access controls (`AI-blocked`, default team, specific team/agent); AI-blocked tasks are excluded from search, summaries, memory, and reports. Personal task conversion to Jira currently exposes `convertPreview` and `convertReconcile` only; live Jira write creation is disabled by release controls.
+  - **Work Insights & Coach** are strictly opt-in, display accessible 30-day comparison tables, cap coaching suggestions (`Balanced`, <= 3/week), perform zero auto-mutations, and exclude team rankings or manager auto-reports. *(Source completeness is partially integrated: `src/forge/studio-host.ts` does not yet pass `requestFacts`, and `dueHistory` persistence is pending, so unavailable metrics remain explicitly marked unverified.)*
 
 ### 3. Technical Architecture & Use of Atlassian Forge
 - **Runtime & Build**: Atlassian Forge (`nodejs26.x`), TypeScript, React 18, Vite, `@atlaskit/icon`, `@tanstack/react-query`, `zod`.
@@ -112,12 +112,12 @@ Docket for Jira embeds an evidence-first completion engine and configurable mult
 - **Personal vs. Shared Isolation**: Personal AI Teams and the Project Shared AI Team maintain separate conversations, memories, and task records and cannot auto-delegate to each other.
 - **Deterministic Safety Engine (`P16`)**: Enforces root-task ID propagation, delegation depth/branching limits, cycle detection, idempotency keys, and an installation/scope **Emergency Stop** that halts queued work, scheduled triggers, and Guardian, while blocking late responses from triggering follow-up actions.
 - **Atomic Usage & Budget Controls (`P17`)**: Independent call-count and monetary ceilings across installation, project, personal, team, agent, root-task, and Guardian sub-limits; reserves worst-case cost atomically before model execution and holds reservation on unknown billing outcomes until reconciliation.
-- **Optional Event-Driven Guardian (`P18`)**: Disabled by default (`Off`, `Observe`, `Alert`, `Intervene`, `Protect`). Never auto-invoked on normal operations, deterministic rule violations, or its own events; cannot approve actions, mutate permissions, or write directly to Jira.
+- **Optional Event-Driven Guardian (`P18`)**: Configurable preferences (`Off`, `Observe`, `Alert`, `Intervene`, `Protect`) are implemented and locally tested, while automated Guardian review execution remains **disabled by release controls** pending multi-instance concurrency, isolation, and cost-reconciliation verification. By design, Guardian is never auto-invoked on normal operations, deterministic rule violations, or its own events, and cannot approve actions, mutate permissions, or write directly to Jira.
 
 ### 5. Technical Challenges & Verification Status
 - **Challenge 1 — Avoiding Stale or Revoked Data Leakage**: Solved by tying every derived result, cache entry, and pinned knowledge chunk to installation/scope/access/source versions, plus interrupted-revocation recovery (`channel-commit.ts`) so failed revocations are retried before any channel restoration.
 - **Challenge 2 — Concurrency & Duplicate Events**: Solved via optimistic revision locking in `RevisionStore`, idempotency keys on queue consumers, and atomic budget reservation so two concurrent requests competing for a single remaining budget unit result in at most one reservation.
-- **Challenge 3 — Honest Verification Discipline**: Local regression tests (`npm run check`, `npm run test:integration`, and Round 4 QA retest: 137/137 executed cases passing across Node, Vitest, pytest, and Playwright Chromium harnesses) are explicitly separated from live-site certification. Final two-site live verification, live model quality evaluation (23 blocked TCs), and live UI acceptance remain tracked in our release checklist (`[CONFIRM LIVE VERIFICATION]`).
+- **Challenge 3 — Honest Verification Discipline**: Local regression tests on baseline `42cab2e` (**1,295 automated tests passing** across 365 Node, 860 Vitest, and 70 Python tests, plus **9 local browser verification suites**; separately **342 submission package checks** pass) are explicitly separated from live-site certification. The historical multi-build QA rollup (`169 passed, 0 failed, 11 blocked`) is not treated as a frozen release certification; two-site fresh installation, live multi-account verification, live model evaluation, and remaining runtime wiring (proactive report delivery, full Jira write/batch approvals, Work Insights source completeness) remain tracked in our release checklist (`[CONFIRM LIVE VERIFICATION]`).
 
 ### 6. Technologies Used
 `Atlassian Forge` · `Node.js 26` · `TypeScript` · `React 18` · `Vite` · `Atlassian Design System (@atlaskit/icon)` · `Forge SQL (MySQL)` · `Forge Async Events` · `Forge Scheduled & Product Triggers` · `TanStack Query` · `Zod` · `Vitest` · `Node Test Runner` · `Playwright` · `Python pytest` · `Anthropic Claude API` *(planned/grant-gated backend adapter)*
@@ -151,7 +151,7 @@ Because real work spans more than one ticket, Docket extends this evidence-first
 - **Built-in Guardrails**: Every read revalidates the current user's Jira permissions (`asUser()`). Restricted comments stay out of shared analysis. Personal teams never leak private notes to shared project teams. Every proposed write requires human confirmation in the **Approval Inbox**, and a deterministic **Safety Engine** with atomic **Usage & Budget** reservations and an **Emergency Stop** ensures AI stays fast, bounded, and accountable.
 
 ### Honest Status & Looking Ahead
-Docket's `P01`–`P19` architecture is implemented and verified locally across automated unit, integration, and Chromium browser test suites (with 137/137 executed Round 4 QA checks passing and 0 failures). Live two-site verification, authorized live model evaluation, and final reviewer installation packaging are tracked as explicit release gates (`[CONFIRM LIVE VERIFICATION]`, `[CONFIRM FINAL INSTALLATION URL]`). Note also that user-study usability testing (`T09`) was explicitly excluded for Codegeist 2026, so we report zero fabricated user metrics—only observable, verifiable engineering behavior.
+Docket's core architecture across `P01`–`P19` is implemented and locally verified on baseline `42cab2e` with **1,295 automated tests passing** (365 Node, 860 Vitest, 70 Python) and **9 local browser verification suites** passing, alongside **342 submission package checks** tracked separately. Not all `P01`–`P19` runtime paths are live-complete: actual Jira comment/field writes, live personal task conversion, and automated Guardian execution remain disabled by release controls, while proactive report scheduling delivery, remote knowledge excerpt injection, Work Insights source completeness (`requestFacts`/`dueHistory`), and broader team approval execution remain partially integrated. The historical official QA rollup stands at **169 passed, 0 failed, and 11 blocked** across prior builds and is not presented as a frozen release certification. Live two-site verification, authorized live model evaluation, and final reviewer installation packaging remain explicit release gates (`[CONFIRM LIVE VERIFICATION]`, `[CONFIRM FINAL INSTALLATION URL]`). User-study usability testing (`T09`) was explicitly excluded for Codegeist 2026, so we report zero fabricated user metrics—only observable, verifiable engineering behavior.
 
 ---
 
@@ -159,12 +159,12 @@ Docket's `P01`–`P19` architecture is implemented and verified locally across a
 
 | Placeholder | Required Confirmation | Owner |
 |---|---|---|
-| `[CONFIRM FINAL INSTALLATION URL]` | Frozen reviewer installation link verified on a second independent Jira Cloud site | Track A / User |
-| `[CONFIRM FINAL BUILD VERSION]` | Frozen Forge deployment version & Git commit SHA | Codex (Track A) |
-| `[CONFIRM FINAL APP ID]` | Verify `ari:cloud:ecosystem::app/60fb820c-42f0-4d80-81e2-486a7f08744f` is final submission App ID | User / Track A |
-| `[CONFIRM LIVE VERIFICATION]` | Completion of two-site read-only gate (`M01`–`M10`, `T01`–`T08`) and live UI acceptance | Codex / Claude |
-| `[CONFIRM MODEL PROVIDER]` | Final authorized production/submission model provider, egress note, and Runs on Atlassian disclosure | Codex / User |
-| `[CONFIRM ROVO ADOPTION DECISION]` | Adopt vs. skip Bonus Track (Best Agents / Rovo) | Claude (Track B) / User |
+| `[CONFIRM FINAL INSTALLATION URL]` | Frozen reviewer installation link verified on a second independent Jira Cloud site | Integration Owner / Project Owner |
+| `[CONFIRM FINAL BUILD VERSION]` | Frozen Forge deployment version & Git commit SHA | Integration Owner |
+| `[CONFIRM FINAL APP ID]` | Verify `ari:cloud:ecosystem::app/60fb820c-42f0-4d80-81e2-486a7f08744f` is final submission App ID | Project Owner / Integration Owner |
+| `[CONFIRM LIVE VERIFICATION]` | Completion of two-site read-only gate (`M01`–`M10`, `T01`–`T08`) and live UI acceptance | Integration Owner / Safety Reviewer |
+| `[CONFIRM MODEL PROVIDER]` | Final authorized production/submission model provider, egress note, and Runs on Atlassian disclosure | Integration Owner / Project Owner |
+| `[CONFIRM ROVO ADOPTION DECISION]` | Adopt vs. skip Bonus Track (Best Agents / Rovo) | Safety Reviewer / Project Owner |
 | `[CONFIRM LIVE DEMO VIDEO URL]` | Public YouTube video recorded on live Jira Cloud site | User |
 | `[CONFIRM PUBLIC/JUDGING REPOSITORY URL]` | Repository access link for judges | User |
 | `[CONFIRM SUBMISSION REQUIREMENTS]` | Final check against logged-in Codegeist 2026 Devpost form | User |

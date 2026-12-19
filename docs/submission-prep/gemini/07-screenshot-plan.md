@@ -148,7 +148,7 @@
 - **Suggested English Caption**: *Approval Inbox enforces human accountability—showing exact targets, final text, supporting evidence, and expiration before any external Jira write.*
 - **Accessibility Alt Text**: *Docket Approval Inbox displaying a proposed follow-up action for REL-101 with target details, draft body, evidence link, and human confirmation controls.*
 - **Sensitive Information to Exclude**: Real emails, tokens.
-- **Implementation Dependency**: `IMPLEMENTED` / `LOCALLY_VERIFIED` (`ui/shell/PersonalPages.tsx`); live write execution is `RELEASE_GATED`.
+- **Implementation Dependency**: `IMPLEMENTED` / `LOCALLY_VERIFIED` (`ui/shell/PersonalPages.tsx`); positive team approvals currently cover user-executed `save_memory` locally, while live Jira comment/field/task-conversion writes remain disabled by release controls.
 - **Can Be Captured Locally?**: Yes (mock fixture only).
 
 ### `SS-10` — Skill Library & Builder
@@ -180,7 +180,7 @@
 - **Suggested English Caption**: *Knowledge treats external sources as untrusted reference data with stale-citation checks, while Long-Term Memory requires explicit approval per item.*
 - **Accessibility Alt Text**: *Docket Knowledge and Memory view showing a connected Markdown checklist with citation verification and explicit memory approval controls.*
 - **Sensitive Information to Exclude**: Any real internal docs or PII.
-- **Implementation Dependency**: `IMPLEMENTED` / `LOCALLY_VERIFIED` (`ui/knowledge/KnowledgeMemoryView.tsx`).
+- **Implementation Dependency**: `IMPLEMENTED` / `LOCALLY_VERIFIED` (`ui/knowledge/KnowledgeMemoryView.tsx`); remote knowledge excerpt re-fetch remains partially integrated (current prompts pass ID, title, and version metadata).
 - **Can Be Captured Locally?**: Yes (mock fixture only).
 
 ### `SS-12` — Work Insights & Coach (Opt-In)
@@ -196,7 +196,7 @@
 - **Suggested English Caption**: *Opt-in Work Insights and Coach provide personal 30-day trend tables and bounded suggestions—never team rankings or manager auto-reports.*
 - **Accessibility Alt Text**: *Docket Work Insights and Coach interface showing an accessible 30-day comparison table and explicit consent management controls.*
 - **Sensitive Information to Exclude**: Real employee metrics or names.
-- **Implementation Dependency**: `IMPLEMENTED` / `LOCALLY_VERIFIED` (`ui/coach/CoachView.tsx`).
+- **Implementation Dependency**: `IMPLEMENTED` / `LOCALLY_VERIFIED` (`ui/coach/CoachView.tsx`); source completeness (`requestFacts` forwarding and `dueHistory` persistence) remains partially integrated so missing metrics display as unverified.
 - **Can Be Captured Locally?**: Yes (mock fixture only).
 
 ### `SS-13` — Safety & Execution Controls (Emergency Stop)
@@ -209,7 +209,7 @@
 - **Appearance**: Jira Light theme
 - **Exact Capture Steps**: Open **Apps -> Docket** as Jira Admin -> locate **Execution Control** panel -> capture clean active state.
 - **Areas to Crop**: Keep status badge, Emergency Stop button, and scope label visible.
-- **Suggested English Caption**: *Jira Administrators have a deterministic Emergency Stop that immediately halts queued runs, scheduled triggers, and optional Guardian checks.*
+- **Suggested English Caption**: *Jira Administrators have a deterministic Emergency Stop that immediately halts queued runs and scheduled triggers (automated Guardian execution remains disabled by release controls).*
 - **Accessibility Alt Text**: *Docket Execution Control panel displaying active installation status and Emergency Stop governance button.*
 - **Sensitive Information to Exclude**: Installation UUID if sensitive, admin emails.
 - **Implementation Dependency**: `IMPLEMENTED` / `LOCALLY_VERIFIED` (`ui/shell/ExecutionControl.tsx`).
@@ -266,4 +266,4 @@
   5. `SS-07` — AI Studio & zero-write Playground *(shows configurable AI teams)*
   6. `SS-09` + `SS-14` — Approval Inbox & Project Settings *(proves human governance & safety)*
 - **Secondary / README / Technical Gallery**: `SS-01`, `SS-06`, `SS-08`, `SS-10`, `SS-11`, `SS-12`, `SS-13`.
-- **Local Capture Rule**: Any future local mock-harness previews saved during development must go exclusively into `docs/submission-prep/gemini/assets/local/` with a visible `[LOCAL MOCK FIXTURE]` label and must **never** be uploaded to Devpost as live Jira screenshots.
+- **Local Capture Rule**: Local synthetic browser captures saved during independent verification go under `docs/submission-prep/gemini/assets/local-final/` (indexed in `18-local-asset-index.md`) and must **never** be uploaded to Devpost or presented as live Jira Cloud screenshots.
