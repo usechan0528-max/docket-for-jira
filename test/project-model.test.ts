@@ -148,3 +148,36 @@ test.each([true,false])("legacy project admission requires the same settled budg
   expect(state?.safety.calls[0]?.userId).toBe(matches?"private-user":undefined);
   expect(state?.budget.calls[0]?.actualCost).toBe(2200);
 });
+test("embedded Jira mentions are pseudonymized and evidence is restored locally",async()=>{
+  const {run,result}=fixture();
+  const body="@[private-peer] "+text;
+  enable({sourceHashes:[hash(body)]});
+  const input=structuredClone(facts);
+  input.sources[0]!.mentions=["private-peer"];
+  input.sources[0]!.blocks=[{kind:"text",text:body}];
+  Object.assign(result.candidates[0]!,{assignment:"single",responderIds:["u1"],quote:"@[u1] "+text});
+  const a=await run(input);
+  expect(JSON.stringify(sdk.chat.mock.calls)).not.toContain("private-peer");
+  expect(a?.assessment.status).toBe("current");
+  expect(JSON.stringify(a?.assessment)).toContain(body);
+});
+test("a fresh operator task retains the issue-level deduplication fence",async()=>{
+  const {run,ledger}=fixture();
+  enable({taskId:"paired-20261219"});
+  await run();
+  expect((await ledger())?.jobs[0]?.rootTaskId).toBe("project:10:11:paired-20261219");
+  enable({taskId:"another-task"});
+  await run();
+  expect(sdk.chat).toHaveBeenCalledTimes(1);
+});
+test("a new grant cannot extend an active task",async()=>{
+  const {run}=fixture();
+  await run();
+  enable({taskId:"paired-20261219"});
+  await run({...facts,sources:facts.sources.map(s=>({...s,revision:"new"}))});
+  expect(sdk.chat).toHaveBeenCalledTimes(1);
+});
+test("separate versions remain identifiable in project output",async()=>{
+  await fixture().run();
+  expect(sdk.chat.mock.calls[0]?.[0].messages[0].content).toContain("Include the explicit version in each deliverable label");
+});

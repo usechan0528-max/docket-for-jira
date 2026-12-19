@@ -242,6 +242,8 @@ test('Guardian only recommends; the Safety Engine decides and may refuse', async
 
 test('malformed or overreaching model output is rejected and counted as a failure', async () => {
   const outputs = [
+    { recommendation: 'write_jira', reason: 'Publish directly.', sourceIds: ['C1'] },
+    { recommendation: 'invoke_agent', reason: 'Delegate the approval.', sourceIds: ['C1'] },
     { recommendation: 'approve', reason: 'Approved.', sourceIds: ['C1'] },
     { recommendation: 'alert', reason: 'Cites restricted evidence.', sourceIds: ['C9'] },
     { recommendation: 'alert', reason: '', sourceIds: ['C1'] },

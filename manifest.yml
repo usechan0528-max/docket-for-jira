@@ -52,6 +52,9 @@ modules:
       function: migrate-storage
       interval: hour
   consumer:
+    - key: project-worker
+      queue: docket-projects
+      function: process-project
     - key: messenger-worker
       queue: docket-workflows
       function: process-workflow
@@ -66,6 +69,9 @@ modules:
       handler: workflow.consume
     - key: process-review
       handler: review.consume
+    - key: process-project
+      handler: analysis.consume
+      timeoutSeconds: 120
     - key: project-event
       handler: analysis.intake
     - key: project-sync

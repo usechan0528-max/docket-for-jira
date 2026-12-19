@@ -71,6 +71,15 @@ function eventId(event: z.output<typeof productEvent>): string {
   return "jira:" + createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
 }
 
+export function queuedProjectEvent(input:unknown) {
+  const parsed=productEvent.safeParse(input);
+  if(!parsed.success || parsed.data.type==="reconcile") return null;
+  const event=parsed.data;
+  const project=event.issue.fields?.project;
+  return {eventType:event.eventType,issue:{id:event.issue.id,...(project?{fields:{project:{id:project.id}}}:{})},
+    timestamp:eventId(event)};
+}
+
 /** Forge trigger entry for product events and the scheduled reconcile. */
 export async function projectEventHandler(deps: ProjectEventDeps, input: unknown): Promise<ProjectEventOutcome[]> {
   const reconcile = scheduled.safeParse(input);
