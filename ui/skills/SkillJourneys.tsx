@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "../components/Skeleton";
 import React, { useEffect, useState } from "react";
 import type {
   SharedSkillOffer, SkillMountView, SkillSubscriptionView, SkillSuggestionView, StoredSkillDefinition
@@ -27,7 +28,7 @@ function Section<T>({ label, title, data, empty, onRetry, children }: {
   return (
     <section className="skills-panel" aria-label={label}>
       <h3>{title}</h3>
-      {data.state === "loading" && <p role="status">Loading…</p>}
+      {data.state === "loading" && <LoadingSkeleton layout="inline">Loading {title}…</LoadingSkeleton>}
       {data.state === "error" && <div className="docket-error" role="alert">
         <p>This list is unavailable. Check your access and try again.</p>
         <button type="button" onClick={onRetry}>Retry</button>
@@ -196,7 +197,7 @@ export function SkillJourneys({ client, skills, onSkillSaved, onSkillRemoved, an
           <input id="skill-offer-project" inputMode="numeric" value={offerProject} onChange={e => setOfferProject(e.currentTarget.value)} />
           <button type="submit">Check</button>
         </form>
-        {offers.state === "loading" && <p role="status">Loading…</p>}
+        {offers.state === "loading" && <LoadingSkeleton layout="inline">Loading shared skills…</LoadingSkeleton>}
         {offers.state === "error" && <p className="docket-error" role="alert">Nothing is available here. Check your access to the project.</p>}
         {offers.state === "ready" && (offers.items.length === 0
           ? <p className="skills-muted">No skills are shared with you{isProject(offerProject) ? " through this project" : " directly"}.</p>

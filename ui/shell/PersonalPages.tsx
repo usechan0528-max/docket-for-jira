@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "../components/Skeleton";
 import { hostResult } from "./hostResult";
 import { WorkView,workSnapshot,type TaskLayout,type OrderChange } from "./WorkView";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -91,7 +92,7 @@ export async function loadPersonal(smartListId="") {
 }
 
 // Clear old items before every request and ignore responses after navigation.
-function usePage<T>(load:()=>Promise<T>) {
+function usePage<T>(load:()=>Promise<T>, label:string) {
   const [data,setData]=useState<T>();
   const [error,setError]=useState("");
   const serial=useRef(0);
@@ -123,7 +124,7 @@ function usePage<T>(load:()=>Promise<T>) {
   },[load]);
   useEffect(()=>{ void refresh(); return ()=>{ serial.current++; }; },[refresh]);
   return {data,refresh,notice:error ? <p role="alert">{error}</p> :
-    !data ? <p role="status">Loading…</p> : null};
+    !data ? <LoadingSkeleton layout="list">Loading {label}…</LoadingSkeleton> : null};
 }
 
 const listStyle={display:"grid",gap:"var(--inset)",padding:0,listStyle:"none",margin:0} as const;
@@ -361,7 +362,7 @@ function Suggestion({candidate,tasks,team,settingsVersion,onDecide}:{
 export function MyTasks() {
   const [smart,setSmart]=useState("");
   const load=useCallback(()=>loadPersonal(smart),[smart]);
-  const {data,refresh,notice}=usePage(load);
+  const {data,refresh,notice}=usePage(load, "tasks");
   const [filter,setFilter] = useState("all");
   const current=data?.work?.smartLists.find(list=>list.id===smart);
   const visible = data?.tasks.filter(task => filter === "all" || task.status === filter) ?? [];
@@ -459,7 +460,7 @@ export function ApprovalList({items}:{items:Approval[]}) {
   })}</ul>;
 }
 export function ApprovalInbox() {
-  const {data,refresh,notice}=usePage(loadApprovals);
+  const {data,refresh,notice}=usePage(loadApprovals, "approvals");
   return <>
     <header><h2>Approval Inbox</h2><button type="button" onClick={()=>void refresh()}>Refresh approvals</button></header>
     <p>Read only. Decisions and Jira changes are disabled.</p>

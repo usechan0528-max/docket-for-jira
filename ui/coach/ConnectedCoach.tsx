@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "../components/Skeleton";
 import React, { useEffect, useState } from "react";
 import type { InsightsResult } from "../../src/domain/insights/index";
 import {
@@ -61,7 +62,7 @@ export function ConnectedCoach({ density, client, initialState }: ConnectedCoach
     if (!initialState) void refresh();
   }, []);
 
-  if (status === "loading") return <p role="status">Loading Work Insights &amp; Coach…</p>;
+  if (status === "loading") return <LoadingSkeleton layout="Coach">Loading Work Insights &amp; Coach…</LoadingSkeleton>;
   if (status === "error") return <AccessError onRetry={() => void refresh()} />;
 
   return (

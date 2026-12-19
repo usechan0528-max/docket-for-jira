@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "../components/Skeleton";
 import React, { useEffect, useState } from "react";
 import type { KnowledgeConflict, RetrievedChunk, StoredKnowledgeSource } from "../../src/domain/knowledge/types";
 import type { LongTermMemoryEntry, MemoryAgent, MemoryProposal } from "../../src/domain/memory/types";
@@ -93,7 +94,7 @@ export function ConnectedKnowledgeMemory({
     if (!initialSources) void refresh();
   }, [scope]);
 
-  if (status === "loading") return <p role="status">Loading Knowledge &amp; Memory…</p>;
+  if (status === "loading") return <LoadingSkeleton layout="Knowledge">Loading Knowledge &amp; Memory…</LoadingSkeleton>;
   if (status === "error") return <AccessError onRetry={() => void refresh()} />;
 
   return (

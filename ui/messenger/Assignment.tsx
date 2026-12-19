@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "../components/Skeleton";
 import React,{useRef,useState} from "react";
 import {z} from "zod";
 import {Confirmation} from "../components/Workspace";
@@ -119,6 +120,6 @@ export function MessengerAssignments() {
         </Confirmation>}
       </div>
     </article>}
-    {notice && <p role="status">{notice}</p>}
+    {busy ? <LoadingSkeleton layout="inline">{notice}</LoadingSkeleton> : notice && <p role="status">{notice}</p>}
   </section>;
 }

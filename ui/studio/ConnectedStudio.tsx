@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "../components/Skeleton";
 import React, { useEffect, useState } from "react";
 import {
   ALL_ROLES,
@@ -90,7 +91,7 @@ export function ConnectedStudio({
     }
   }, [scope]);
 
-  if (status === "loading") return <p role="status">Loading Studio workspace…</p>;
+  if (status === "loading") return <LoadingSkeleton layout="Studio">Loading Studio workspace…</LoadingSkeleton>;
   if (status === "error") return <AccessError onRetry={() => void refresh()} />;
 
   return (

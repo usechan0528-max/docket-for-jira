@@ -1,0 +1,81 @@
+.docket-loading {
+  container-type: inline-size;
+  min-width: 0;
+  color: var(--ds-text-subtle, #44546f);
+}
+
+.docket-loading > p[role="status"] {
+  margin: 0 0 var(--ds-space-100, 8px);
+}
+
+.skeleton-content, .skeleton-grid, .skeleton-chat, .skeleton-card,
+.skeleton-list, .skeleton-copy {
+  display: grid;
+  min-width: 0;
+  gap: var(--inset, 16px);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.skeleton-card, .skeleton-copy {
+  gap: var(--gap, 8px);
+  align-content: start;
+}
+
+.skeleton-card {
+  padding: var(--inset, 16px);
+  border: 1px solid var(--ds-border, #dcdfe4);
+  border-radius: var(--ds-radius-medium, 6px);
+}
+
+.skeleton-block {
+  display: block;
+  height: 12px;
+  border-radius: var(--ds-radius-small, 4px);
+  background: var(--ds-background-neutral-hovered, #dcdfe4);
+}
+
+.skeleton-short { width: min(44%, 12rem); height: 16px; }
+.skeleton-card .skeleton-short { margin-bottom: var(--gap, 8px); }
+.skeleton-card .skeleton-line:last-child, .skeleton-row:nth-child(even) .skeleton-line { width: 72%; }
+.skeleton-chart { height: 7rem; }
+.skeleton-row {
+  display: grid;
+  align-items: center;
+  gap: var(--gap, 8px);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding-block: var(--ds-space-050, 4px);
+}
+.skeleton-avatar { width: 24px; height: 24px; border-radius: 50%; }
+.skeleton-badge { width: 3rem; height: 18px; }
+.skeleton-chat > :last-child { display: none; }
+
+@container (min-width: 768px) {
+  .skeleton-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 960px) {
+  .skeleton-chat { grid-template-columns: 20% minmax(0, 1fr); }
+}
+@container (min-width: 1200px) {
+  [data-skeleton="Overview"] .skeleton-grid, [data-skeleton="Studio"] .skeleton-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .skeleton-chat { grid-template-columns: 18% minmax(0, 1fr) 28%; }
+  .skeleton-chat > :last-child { display: grid; }
+}
+
+.docket-spinner {
+  display: inline-block;
+  width: .8em;
+  height: .8em;
+  margin-inline-end: .5em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton-content { animation: docket-pulse 1.6s ease-in-out infinite; }
+  .docket-spinner { animation: docket-spin .8s linear infinite; }
+}
+@keyframes docket-pulse { 50% { opacity: .55; } }
+@keyframes docket-spin { to { transform: rotate(1turn); } }

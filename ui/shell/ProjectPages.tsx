@@ -1,3 +1,4 @@
+import { BusySpinner, LoadingSkeleton } from "../components/Skeleton";
 import { hostResult } from "./hostResult";
 import React,{useCallback,useEffect,useRef,useState} from "react";
 import {z} from "zod";
@@ -31,14 +32,21 @@ export async function hostCall(route:string,payload:Record<string,unknown>) {
 function useProject<T>(schema:z.ZodType<T>,action:string,key?:string,tab?:string) {
   const [data,setData]=useState<T>();
   const [error,setError]=useState("");
-  const [busy,setBusy]=useState(true);
+  const [phase,setPhase]=useState<"loading" | "analysis" | "idle">("loading");
+  const busy = phase !== "idle";
+  const analyzing = phase === "analysis";
   const [notice,setNotice]=useState("");
   const ticket=useRef(0);
   const run=useCallback(async (mutation?:Record<string,unknown>)=>{
     const current=++ticket.current;
-    setData(undefined);setError("");setBusy(true);setNotice("");
+    setData(undefined);setError("");setNotice("");
+    setPhase(mutation?.action === "analysis.analyzeNow" ? "analysis" : "loading");
     try {
-      if(mutation) await hostCall("project.call",mutation);
+      if(mutation) {
+        await hostCall("project.call",mutation);
+        if(current!==ticket.current) return;
+        setPhase("loading");
+      }
       const result=schema.parse(await hostCall("project.call",{action,...(key?{issueKey:key}:{}),
         ...(tab?{tab,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}:{})}));
       if(ticket.current===current) {
@@ -48,10 +56,13 @@ function useProject<T>(schema:z.ZodType<T>,action:string,key?:string,tab?:string
     } catch(e) {
       if(current===ticket.current) setError(e instanceof Error && Object.hasOwn(messages,e.message)?
         messages[e.message]!:"No current result is available. Check configuration and access.");
-    } finally {if(current===ticket.current) setBusy(false);}
+    } finally {if(current===ticket.current) setPhase("idle");}
   },[schema,action,key,tab]);
   useEffect(()=>{void run();return ()=>{ticket.current++;};},[run]);
-  return {data,busy,run,feedback:<>{busy && <p role="status">{key?"Checking issue access…":"Checking access…"}</p>}
+  const layout = key || action === "settings.view" ? "panel" : "list";
+  return {data,busy,run,analyzing,feedback:<>{busy && (analyzing
+    ? <p role="status">Requesting issue analysis…</p>
+    : <LoadingSkeleton layout={layout}>{key?"Checking issue access…":"Checking access…"}</LoadingSkeleton>)}
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}</>};
 }
 
@@ -95,20 +106,20 @@ function TrialCheck(){
   }
   return <section aria-label="OpenAI development check">
     <p>Send only the test title and status to OpenAI GPT-6.2 Sol. No Jira changes.</p>
-    <button disabled={busy} onClick={()=>void verify()}>Check with OpenAI</button>
+    <button disabled={busy} onClick={()=>void verify()}>{busy && <BusySpinner />}Check with OpenAI</button>
     <p role="status">{busy?"Checking with OpenAI…":message}</p>
   </section>;
 }
 
 export function IssueResult({issueKey}:{issueKey:string}) {
-  const {data,busy,run,feedback}=useProject(check,"completionCheck",issueKey);
+  const {data,busy,run,feedback,analyzing}=useProject(check,"completionCheck",issueKey);
   return <>{feedback}
     {data && <div className="check-summary">
       {data.jiraStatus && <div><span>Jira status</span><strong>{data.jiraStatus.name}</strong></div>}
       <div><span>Docket assessment</span><strong>{data.label ?? data.phase ?? "No current assessment"}</strong></div>
     </div>}
     {data?.sections && <Requests rows={Object.values(data.sections).flat()}/>}
-    <button className="docket-primary" disabled={busy} onClick={()=>void run({action:"analysis.analyzeNow",issueKey})}>Analyze now</button>
+    <button className="docket-primary" disabled={busy} onClick={()=>void run({action:"analysis.analyzeNow",issueKey})}>{analyzing && <BusySpinner />}Analyze now</button>
     {data?.trial && <TrialCheck key={issueKey}/>}
   </>;
 }

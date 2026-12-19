@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "../components/Skeleton";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { MAX_NAME_LENGTH } from "../../src/domain/release-team/preset";
@@ -126,7 +127,7 @@ export function ReleaseRoom() {
 
   if (data) return <ReleasePanel key={JSON.stringify([data.team.teamId, data.team.version])}
     data={data} busy={busy} onSubmit={request} />;
-  if (busy) return <p role="status">Loading private release team…</p>;
+  if (busy) return <LoadingSkeleton layout="panel">Loading private release team…</LoadingSkeleton>;
   return (
     <div>
       <p role="alert">Unable to verify your private team. Reload to check the latest changes.</p>

@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "../components/Skeleton";
 import React, { useEffect, useState } from "react";
 import { BASE_SKILLS } from "../../src/domain/library/catalog";
 import type {SkillDraft,SkillPreview} from "../studio/trackCClient";
@@ -66,7 +67,7 @@ export function ConnectedSkills({ density, client, initialSkills }: ConnectedSki
     if (!initialSkills) void refresh();
   }, []);
 
-  if (status === "loading") return <p role="status">Loading Skill Library…</p>;
+  if (status === "loading") return <LoadingSkeleton layout="Skills">Loading Skill Library…</LoadingSkeleton>;
   if (status === "error") return <AccessError onRetry={() => void refresh()} />;
 
   const selected = storedSkills.find((s) => s.skillId === selectedSkillId);

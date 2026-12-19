@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "../components/Skeleton";
 import {assignmentText,type Assignment} from "./Assignment";
 import { invoke } from "@forge/bridge";
 import { useQueryClient } from "@tanstack/react-query";
@@ -104,7 +105,7 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
       <button type="button" onClick={() => void reload()}>Refresh conversations</button>
     </>
   );
-  if (snapshot === undefined) return <p role="status">Checking conversations…</p>;
+  if (snapshot === undefined) return <LoadingSkeleton layout="Messenger">Checking conversations…</LoadingSkeleton>;
   if (!snapshot?.rooms.length) return (
     <>
       <StatusNote title="No conversations available">
