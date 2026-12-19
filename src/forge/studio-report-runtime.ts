@@ -20,6 +20,8 @@ import { StudioReportingStore } from "./studio-reporting.js";
 type Area = Exclude<Scope, { area: "execution" }>;
 type Actor = { installationId: string; accountId: string };
 type Reference = Parameters<RoomGrant["canRead"]>[1];
+/** What a recipient lookup reads of a report. A delivered entry keeps exactly this for its later checks. */
+type Routed = Pick<OutgoingReport, "route" | "sourceRefs" | "origin">;
 
 export type RoomRoute = { kind: "room"; scope: Area; roomId: string; scopeKey: string; teamId: string };
 export type DeploymentRoute = { kind: "deployment"; scope: LibraryScope; deploymentId: string };
@@ -38,6 +40,11 @@ export interface ReportRuntimePorts {
   readonly room?: (owner: Actor, route: RoomRoute) => Promise<RoomGrant | null>;
   /** Current access of one account to evidence references such as issue keys. "unknown" when it cannot be checked. */
   readonly evidenceAccess?: (subject: Actor, refs: readonly string[]) => Promise<boolean | "unknown">;
+  /**
+   * Current access of one account to workflow references ("message:<taskId>", "run:<callId>") of a report that
+   * has no room to ask. Without this port such a reference is never evidence of access. "unknown" holds the report.
+   */
+  readonly workflowAccess?: (subject: Actor, refs: readonly string[]) => Promise<boolean | "unknown">;
   /** Optional transport behind the internal outbox. Must accept a repeated deliveryKey. Tests use a fake. */
   readonly transport?: (sent: SentReport & { ownerAccountId: string }) => Promise<void>;
   /** The person's timezone offset at an instant. */
@@ -45,7 +52,9 @@ export interface ReportRuntimePorts {
 }
 
 export interface OutboxEntry extends SentReport { readonly ownerAccountId: string; readonly at: number; readonly acknowledged: boolean }
-interface Outbox { entries: OutboxEntry[] }
+/** Kept with an entry so the inbox can ask the same question the delivery asked. Never returned or sent. */
+interface StoredEntry extends OutboxEntry { readonly route?: OutgoingReport["route"]; readonly origin?: OutgoingReport["origin"] }
+interface Outbox { entries: StoredEntry[] }
 interface ActivityRow { entries: (DeliveryOutcome & { at: number })[] }
 interface Wake { owners: Record<string, number> }
 
@@ -109,7 +118,7 @@ export class StudioReportRuntime {
     return new ReportDelivery(this.store, {
       settings: new StudioReportingStore(this.store, this.clock),
       recipients: report => this.recipients(owner, report),
-      send: sent => this.send(owner, sent),
+      send: (sent, source) => this.send(owner, sent, source),
       reconcile: key => this.reconcile(owner, key),
       activity: entry => this.activity(owner, entry),
       active: async report => rootState((await this.store.read<Ledger>({ installationId, area: "execution" }, "ledger"))?.value, report),
@@ -147,13 +156,30 @@ export class StudioReportRuntime {
   /**
    * Reports delivered to the person, newest first, at most `limit`. Only their own, and only those whose
    * sources they can still read now: a report about an issue they lost, or cannot be checked, is left out.
+   * The question is the one the delivery asked, on the stored route: a room report needs the room and the
+   * person's place in it again, and a workflow reference without a room needs its own check.
    */
   async inbox(owner: Actor, limit = 50): Promise<readonly OutboxEntry[]> {
     const row = await this.store.read<Outbox>(personalArea(owner.installationId, owner.accountId), OUTBOX);
     const out: OutboxEntry[] = [];
-    for (const entry of [...(row?.value.entries ?? [])].reverse()) {
+    // One lookup per route in a listing. A room answers for any references; other routes answer for theirs.
+    const asked = new Map<string, Promise<ReportRecipients | null>>();
+    for (const { route, origin, ...entry } of [...(row?.value.entries ?? [])].reverse()) {
       if (out.length >= Math.max(1, Math.min(limit, 50))) break;
-      if (await this.evidence(owner, entry.sourceRefs).catch(() => false)) out.push(entry);
+      const spec = route as ReportRouteSpec | undefined;
+      // Only an answer that really comes from the room is shared between entries. An owner-only answer
+      // (including a room route that falls back to it) was computed for one entry's references.
+      const shared = spec?.kind === "room" && this.asksRoom(owner, spec);
+      const key = JSON.stringify([route ?? null, origin ?? null, shared ? null : entry.sourceRefs]);
+      let found = asked.get(key);
+      if (!found) {
+        found = this.recipients(owner, { sourceRefs: entry.sourceRefs, origin: origin ?? "personal", ...(route ? { route } : {}) })
+          .catch(() => null);
+        asked.set(key, found);
+      }
+      let readable = false;
+      try { readable = (await found)?.permitted(owner.accountId, [...entry.sourceRefs]) === true; } catch { readable = false; }
+      if (readable) out.push(entry);
     }
     return out;
   }
@@ -208,13 +234,14 @@ export class StudioReportRuntime {
     });
   }
 
-  private async send(owner: Actor, sent: SentReport) {
+  private async send(owner: Actor, sent: SentReport, source?: OutgoingReport) {
     const area = personalArea(owner.installationId, owner.accountId);
     // The transport is told first and is idempotent on the key; the outbox entry is what proves it arrived.
     await this.ports.transport?.({ ...sent, ownerAccountId: owner.accountId });
     await this.store.transition<Outbox, void>(area, OUTBOX, { entries: [] }, state => {
       if (state.entries.some(e => e.deliveryKey === sent.deliveryKey)) return { state, result: undefined };
-      return { state: { entries: [...state.entries, { ...sent, ownerAccountId: owner.accountId, at: this.clock(), acknowledged: false }]
+      return { state: { entries: [...state.entries, { ...sent, ownerAccountId: owner.accountId, at: this.clock(), acknowledged: false,
+        ...(source?.route ? { route: source.route } : {}), ...(source ? { origin: source.origin } : {}) }]
         .slice(-MAX_OUTBOX) }, result: undefined };
     });
   }
@@ -231,7 +258,7 @@ export class StudioReportRuntime {
   }
 
   /** Recipients right now, from the report's own route. Never from anything the browser sent. */
-  private async recipients(owner: Actor, report: OutgoingReport): Promise<ReportRecipients | null> {
+  private async recipients(owner: Actor, report: Routed): Promise<ReportRecipients | null> {
     const route = report.route as ReportRouteSpec | undefined;
     if (!route || route.kind === "owner") return this.ownerOnly(owner, report);
     if (route.kind === "room") return this.roomRecipients(owner, report, route);
@@ -239,16 +266,24 @@ export class StudioReportRuntime {
     return null;
   }
 
+  /**
+   * Access of one account to a report's references when no room vouches for them. Workflow references and
+   * Jira references are asked separately and both must hold. A reference kind nobody can check is refused:
+   * a report that names only its own message or run proves nothing about who may read it.
+   */
   private async evidence(subject: Actor, refs: readonly string[]): Promise<boolean> {
-    const checked = refs.filter(r => parseReference(r) !== "workflow");
-    if (!checked.length) return true;
-    if (!this.ports.evidenceAccess) return false;
-    const result = await this.ports.evidenceAccess(subject, checked).catch(() => "unknown" as const);
-    if (result === "unknown") throw Error(ACCESS_UNKNOWN);
-    return result === true;
+    const ask = async (port: ReportRuntimePorts["evidenceAccess"], some: readonly string[]) => {
+      if (!some.length) return true;
+      if (!port) return false;
+      const result = await port(subject, some).catch(() => "unknown" as const);
+      if (result === "unknown") throw Error(ACCESS_UNKNOWN);
+      return result === true;
+    };
+    if (!await ask(this.ports.workflowAccess, refs.filter(r => parseReference(r) === "workflow"))) return false;
+    return ask(this.ports.evidenceAccess, refs.filter(r => parseReference(r) !== "workflow"));
   }
 
-  private async ownerOnly(owner: Actor, report: OutgoingReport): Promise<ReportRecipients> {
+  private async ownerOnly(owner: Actor, report: Routed): Promise<ReportRecipients> {
     const ok = await this.evidence(owner, report.sourceRefs);
     return { owner: owner.accountId, leader: null, channel: null, permitted: id => ok && id === owner.accountId };
   }
@@ -258,7 +293,7 @@ export class StudioReportRuntime {
     return state?.deployments.find(d => d.deployment.deploymentId === deploymentId);
   }
 
-  private async deploymentRecipients(owner: Actor, report: OutgoingReport, route: DeploymentRoute): Promise<ReportRecipients> {
+  private async deploymentRecipients(owner: Actor, report: Routed, route: DeploymentRoute): Promise<ReportRecipients> {
     if (route.scope.installationId !== owner.installationId ||
         (route.scope.scopeType === "personal" && route.scope.ownerAccountId !== owner.accountId)) return this.ownerOnly(owner, report);
     const record = await this.readDeployment(route.scope, route.deploymentId);
@@ -270,9 +305,14 @@ export class StudioReportRuntime {
       permitted: id => ownerOk && (id === owner.accountId || (!!leader && leader.kind === "ai" && id === leader.id)) };
   }
 
-  private async roomRecipients(owner: Actor, report: OutgoingReport, route: RoomRoute): Promise<ReportRecipients> {
-    if (!this.ports.room || route.scope.installationId !== owner.installationId ||
-        (route.scope.area === "personal" && route.scope.ownerId !== owner.accountId)) return this.ownerOnly(owner, report);
+  /** Whether a room route is decided by the room itself rather than by the owner-only fallback. */
+  private asksRoom(owner: Actor, route: RoomRoute): boolean {
+    return !!this.ports.room && route.scope?.installationId === owner.installationId &&
+      !(route.scope.area === "personal" && route.scope.ownerId !== owner.accountId);
+  }
+
+  private async roomRecipients(owner: Actor, report: Routed, route: RoomRoute): Promise<ReportRecipients> {
+    if (!this.ports.room || !this.asksRoom(owner, route)) return this.ownerOnly(owner, report);
     let grant: RoomGrant | null;
     try { grant = await this.ports.room(owner, route); }
     catch { throw Error(ACCESS_UNKNOWN); }
