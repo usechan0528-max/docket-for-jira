@@ -127,6 +127,55 @@ export interface SkillSubscription {
   readonly subscriberScope: LibraryScope;
   readonly pinnedVersion: number;
   readonly subscribedAt: string;
+  /** Opaque share reference. Older subscriptions only carry the owner's local skill ID. */
+  readonly shareId?: string;
+  /** Set when the skill was offered through a project share. Project access is rechecked on every use. */
+  readonly viaProjectId?: string;
+}
+
+export interface SkillMountAgent {
+  readonly agentId: string;
+  readonly name: string;
+  /** Skills the agent definition already carries. */
+  readonly baseSkills: readonly string[];
+  /** Skills added by deployments of this agent. */
+  readonly deploymentExtras: readonly string[];
+}
+
+export interface SkillMountView {
+  readonly agentId: string;
+  readonly name: string;
+  readonly mounted: readonly string[];
+  /** Base, deployment-added and mounted skills together. Never above the limit. */
+  readonly effectiveCount: number;
+  readonly limit: number;
+}
+
+export interface SharedSkillOffer {
+  readonly shareId: string;
+  readonly name: string;
+  readonly kind: SkillKind;
+  readonly description: string;
+  readonly latestVersion: number;
+  readonly permissions: readonly SharePermission[];
+  readonly via: "member" | "project";
+  readonly projectId?: string;
+}
+
+export interface SkillSubscriptionView {
+  readonly subscriptionId: string;
+  /** Null once the grant is gone: nothing derived from the skill is shown after revocation. */
+  readonly name: string | null;
+  readonly pinnedVersion: number;
+  readonly latestVersion: number | null;
+  readonly state: "current" | "update_available" | "revoked";
+}
+
+export interface SkillSuggestionView {
+  readonly key: string;
+  readonly title: string;
+  readonly occurrences: number;
+  readonly windowDays: number;
 }
 
 export interface SkillExecutionContext {

@@ -97,21 +97,24 @@ export function parseCsvDocument(
   content: string,
   sheetName = "CSV"
 ): readonly KnowledgeSectionInput[] {
+  // Keep each row's line number in the original file so citations stay locatable
+  // when blank lines are skipped.
   const lines = content
     .replaceAll("\r\n", "\n")
     .split("\n")
-    .filter((l) => l.trim().length > 0);
+    .map((text, index) => ({ text, row: index + 1 }))
+    .filter((l) => l.text.trim().length > 0);
   if (lines.length < 2) {
     return [];
   }
-  const headers = parseCsvRow(lines[0]!);
+  const headers = parseCsvRow(lines[0]!.text);
   const sections: KnowledgeSectionInput[] = [];
 
   for (let i = 1; i < lines.length; i++) {
-    const row = parseCsvRow(lines[i]!);
+    const row = parseCsvRow(lines[i]!.text);
     const pairs = headers.map((h, idx) => `${h}: ${row[idx] ?? ""}`).join(" | ");
     sections.push({
-      locator: { sheet: sheetName, row: i + 1 },
+      locator: { sheet: sheetName, row: lines[i]!.row },
       text: pairs,
       claimType: "fact"
     });

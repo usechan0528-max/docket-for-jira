@@ -73,7 +73,7 @@ export async function studioCall(revisions: RevisionStore, context: unknown,
   const scope: Scope = projectId ? { area:"project", projectId, installationId }
     : { area:"personal", ownerId:accountId, installationId };
 
-  const writing = !["studio.list","studio.preview","studio.deployments","overview.get","skills.validate"].includes(name);
+  const writing = !["studio.list","studio.preview","studio.versions","studio.deployments","overview.get","skills.validate"].includes(name);
 
   const parsed = mutation.safeParse({name, payload:fields});
   if ((name==="studio.save" || name==="studio.publish") && (!idempotencyKey || !parsed.success ||

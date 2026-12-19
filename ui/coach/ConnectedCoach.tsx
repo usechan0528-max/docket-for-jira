@@ -116,8 +116,10 @@ export function ConnectedCoach({ density, client, initialState }: ConnectedCoach
           await refresh();
         }}
         onFeedback={async (suggestionId, decision) => {
-          await client.recordCoachFeedback(suggestionId, decision);
-          setNotice(`Recorded "${decision}" feedback (no automatic schedule, skill, permission, or memory changes).`);
+          const result = await client.recordCoachFeedback(suggestionId, decision);
+          setNotice(result && result.memoryProposal
+            ? `Recorded "${decision}" feedback. Work Coach proposed a memory. Nothing is saved until you approve it in Knowledge & Memory.`
+            : `Recorded "${decision}" feedback (no automatic schedule, skill, permission, or memory changes).`);
         }}
         onExport={async (format) => {
           const out = await client.exportCoachReport(format);

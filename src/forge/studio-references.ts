@@ -49,16 +49,32 @@ export async function connectSource(host:TrackCPersistentHost,scope:LibraryScope
   return host.connectKnowledgeText(scope,input);
 }
 
+/**
+ * Sources the caller can read right now. `listed` is what the owner sees and can remove.
+ * `citable` is what may be searched, opened or cited. A linked source the caller can no
+ * longer read is in neither. A live reference follows the current revision. A pinned
+ * reference that changed is listed as stale and not quoted until the owner decides.
+ */
 export async function readableDocuments(host:TrackCPersistentHost,scope:LibraryScope,reader?:ReadReference){
-  const result:StoredKnowledgeSource[]=[];
+  const listed:StoredKnowledgeSource[]=[],citable:StoredKnowledgeSource[]=[];
   for(const doc of await host.knowledgeMemory.listSources(scope)){
     if(!doc.sourceId.startsWith("doc-") || doc.syncStatus==="revoked") continue;
     const kind=remote.safeParse(doc.sourceType);
-    if(kind.success){
-      const ref=/^doc-ref:[a-f0-9-]{36}:(.+)$/.exec(doc.sourceId)?.[1];
-      if(!ref || (await current(kind.data,ref,reader))?.revision!==doc.revision) continue;
+    if(!kind.success){
+      listed.push(doc); citable.push(doc);
+      continue;
     }
-    result.push(doc);
+    const ref=/^doc-ref:[a-f0-9-]{36}:(.+)$/.exec(doc.sourceId)?.[1];
+    const item=ref ? await current(kind.data,ref,reader):null;
+    if(!item) continue;
+    if(item.revision===doc.revision){
+      listed.push(doc); citable.push(doc);
+    }else if(doc.referenceMode==="Live" && JSON.stringify(item.sections).length<=40000){
+      // Replace the stored copy so the earlier revision is no longer kept or quoted.
+      const synced=await host.knowledgeMemory.connectDocument(scope,{sourceId:doc.sourceId,sourceType:kind.data,
+        title:item.title,referenceMode:"Live",revision:item.revision,sections:item.sections});
+      listed.push(synced); citable.push(synced);
+    }else listed.push({...doc,syncStatus:"stale"});
   }
-  return result;
+  return {listed,citable};
 }
