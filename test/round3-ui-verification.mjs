@@ -247,6 +247,13 @@ try {
           }
           return { ok: true, data: [] };
         }
+        if(name==="invoke" && args.functionKey==="jira.actions"){
+          const {action,taskId,projectId,issueTypeId,mapping}=args.payload;
+          if(action!=="convertPreview" || Object.keys(mapping).join()!=="summary") return {ok:false};
+          return {ok:true,data:{taskId,projectId,issueTypeId,taskVersion:1,writesEnabled:false,
+            diff:[{name:"Summary",publicValue:"Selected title"}],missingRequired:["assignee"],
+            visibility:{message:"Visible to project members."},notIncluded:{notes:1,attachments:2}}};
+        }
         if (name === "invoke" && args.functionKey === "workspace.call") {
           return window.workspaceCall(args.payload);
         }
@@ -313,6 +320,16 @@ try {
 
   await page.getByRole("button",{name:"My Tasks",exact:true}).click();
   const tasks=page.locator(".work-view");
+  const conversion=tasks.getByText("Convert to Jira",{exact:true});
+  await conversion.click();
+  await tasks.getByLabel("Project ID",{exact:true}).fill("22");
+  await tasks.getByLabel("Issue type ID").fill("101");
+  await button("Preview public fields").click();
+  await tasks.getByText(/Selected title/).waitFor();
+  await tasks.getByText(/Required fields: assignee/).waitFor();
+  await tasks.getByLabel("Project ID",{exact:true}).fill("23");
+  assert.doesNotMatch(await tasks.innerText(),/Selected title/);
+  await conversion.click();
   const planning=page.getByText("Planning preferences",{exact:true});
   await planning.click();
   await page.getByLabel("Include PAY").uncheck();

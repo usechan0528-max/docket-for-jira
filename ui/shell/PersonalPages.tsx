@@ -8,7 +8,7 @@ import { Confirmation, StatusNote } from "../components/Workspace";
 import {TaskActivity,activityFields} from "./TaskActivity";
 
 const task = z.object({
-  ...activityFields,
+  ...activityFields,jiraIssueId:z.string().nullish(),jiraIssueKey:z.string().optional(),
   id:z.string(), version:z.number().int().positive(), title:z.string(), dueDate:z.string().nullable(),
   status:z.enum(["open","done"]), trackedMinutes:z.number().nonnegative(),
   timer:z.object({startedAt:z.string()}).nullable(),
@@ -57,7 +57,7 @@ type Mutation=
   | {action:"command";taskId:string;expectedVersion:number;command:Record<string,unknown>}
   | {action:"setAccess";expectedVersion:number;input:{taskId:string;mode:"none"|"teams";teamIds?:string[]}};
 
-async function request(route:"workspace.call"|"approval.call",payload:Record<string,unknown>) {
+async function request(route:"workspace.call"|"approval.call"|"jira.actions",payload:Record<string,unknown>) {
   const bridge=await import("@forge/bridge");
   let timeZone:string|undefined;
   if(route==="workspace.call" && ["myTasks","quickAdd","previewMyDay","applyMyDay"].includes(String(payload.action))) {
@@ -198,6 +198,71 @@ function AgentAccess({item,teams,onSave}:{item:Task;teams:Team[];onSave:(input:M
   </fieldset>;
 }
 
+const conversionPreview=z.object({
+  taskId:z.string(),taskVersion:z.number().int(),projectId:z.string(),issueTypeId:z.string(),
+  diff:z.array(z.object({name:z.string(),publicValue:z.string()})),missingRequired:z.array(z.string()),
+  visibility:z.object({message:z.string()}),notIncluded:z.object({notes:z.number(),attachments:z.number()}),
+  writesEnabled:z.boolean()
+});
+
+function Conversion({item}:{item:Task}){
+  const [preview,setPreview]=useState<z.infer<typeof conversionPreview>>();
+  const [notice,setNotice]=useState("");
+  const serial=useRef(0);
+  const reset=()=>{serial.current++;setPreview(undefined);setNotice("");};
+  if(item.jiraIssueId) return <p>Linked Jira issue · {item.jiraIssueKey ?? item.jiraIssueId}</p>;
+  return <details onToggle={e=>{if(!e.currentTarget.open) reset();}}>
+    <summary>Convert to Jira</summary>
+    <p>Preview the public summary from your task title. Notes, attachments, chats and memory stay private.</p>
+    <form onChange={reset} onSubmit={async event=>{
+      event.preventDefault();
+      reset();
+      const id=serial.current;
+      const values=new FormData(event.currentTarget);
+      const projectId=String(values.get("project")),issueTypeId=String(values.get("type"));
+      const mapping={summary:{from:"title"},
+        ...(values.has("body")?{description:{from:"description"}}:{}),
+        ...(values.has("due")?{duedate:{from:"dueDate"}}:{}),
+        ...(values.get("assignee")?{assignee:{value:String(values.get("assignee")).trim()}}:{})};
+      setNotice("Checking project fields…");
+      try{
+        const result=conversionPreview.parse(await request("jira.actions",{
+          action:"convertPreview",taskId:item.id,projectId,issueTypeId,mapping
+        }));
+        if(id!==serial.current) return;
+        if(result.taskId!==item.id || result.taskVersion!==item.version ||
+          result.projectId!==projectId || result.issueTypeId!==issueTypeId) throw Error("STALE_DRAFT");
+        setPreview(result);
+        setNotice("");
+      }catch{
+        if(id===serial.current) setNotice("Preview unavailable. Refresh tasks and check the project, issue type and selected fields.");
+      }
+    }}>
+      <div className="docket-fields">
+        <label>Project ID<input required name="project" inputMode="numeric" pattern="[1-9][0-9]{0,17}"/></label>
+        <label>Issue type ID<input required name="type" inputMode="numeric" pattern="[1-9][0-9]{0,17}"/></label>
+        <label>Assignee account ID (optional)<input name="assignee" maxLength={255}/></label>
+      </div>
+      <div className="docket-fields">
+        <label><input type="checkbox" name="body"/> Include description</label>
+        {item.dueDate && <label><input type="checkbox" name="due"/> Include due date</label>}
+        <button type="submit">Preview public fields</button>
+      </div>
+    </form>
+    {notice && <p role="status">{notice}</p>}
+    {preview && <section aria-label="Jira preview" style={{overflowWrap:"anywhere"}}>
+      <strong>Project {preview.projectId} · Issue type {preview.issueTypeId}</strong>
+      <p>{preview.visibility.message}</p>
+      <dl>{preview.diff.map((field,index)=><React.Fragment key={index}>
+        <dt>{field.name}</dt><dd style={{whiteSpace:"pre-wrap"}}>{field.publicValue}</dd>
+      </React.Fragment>)}</dl>
+      <p>Excluded · {preview.notIncluded.notes} notes · {preview.notIncluded.attachments} attachments</p>
+      {!!preview.missingRequired.length && <p>Required fields: {preview.missingRequired.join(", ")}</p>}
+      <p role="status">Preview only. No Jira issue was created.</p>
+    </section>}
+  </details>;
+}
+
 export function TaskList({tasks,teams,onSave,date}:{
   date?:string|undefined;
   tasks:Task[];teams:Team[];onSave:(input:Mutation)=>void
@@ -228,6 +293,7 @@ export function TaskList({tasks,teams,onSave,date}:{
         {item.access.mode!=="none" && <button type="button" onClick={()=>
           onSave({action:"setAccess",expectedVersion,input:{taskId,mode:"none"}})}>Revoke AI access</button>}
       </div>
+      <Conversion key={item.version} item={item}/>
       <TaskActivity item={item} command={command} date={date}/>
       <details>
         <summary>Edit task and access</summary>

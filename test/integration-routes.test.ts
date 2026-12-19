@@ -10,6 +10,8 @@ vi.mock("@forge/api",()=>({
   default:{asUser:(id?:string)=>{
     if(id) fake.users.push(id);
     return {requestJira:async (path:string)=>({ok:fake.read,status:fake.read?200:403,json:async()=>
+      path.includes("createmeta")?{fields:[{fieldId:"summary",name:"Summary",required:true}]}:
+      path.endsWith("/project/22")?{id:"22"}:
       path.includes("mypermissions")?{permissions:{BROWSE_PROJECTS:{havePermission:fake.read},
         ADMINISTER_PROJECTS:{havePermission:fake.admin}}}:{id:"45",key:"PAY-42",fields:{project:{id:"22"},updated:"2026-12-19T00:00:00Z"}}})};
   }},
@@ -292,4 +294,20 @@ test("emergency stop blocks new consent but leaves cancellation available",async
     expect(await review({action:"cancel",requestId:"review1",expectedVersion:1,confirmed:true,
       idempotencyKey:"cancel-02"})).toMatchObject({ok:true,data:{status:"cancelled"}});
   } finally {vi.restoreAllMocks();}
+});
+
+test("conversion previews only the owner's selected fields and never opens the write gate",async()=>{
+  const {call}=fixture();
+  const created=await call("global","workspace.call",{action:"quickAdd",input:{text:"Review build"},idempotencyKey:"preview-1"});
+  if(!created.ok) throw Error("Missing task");
+  const taskId=(created.data as {id:string}).id;
+  const input={action:"convertPreview",taskId,projectId:"22",issueTypeId:"101",mapping:{summary:{from:"title"}}};
+  expect(await call("global","jira.actions",input)).toMatchObject({ok:true,data:{
+    taskId,writesEnabled:false,fields:{summary:"Review build"},visibility:{scope:"project"}}});
+  expect(await call("global","jira.actions",input,{...context,accountId:"other"})).toMatchObject({ok:false});
+  expect(await call("global","jira.actions",{...input,mapping:{summary:{from:"notes"}}})).toMatchObject({ok:false});
+  expect(await call("global","jira.actions",{...input,action:"convertConfirm"})).toMatchObject({ok:false,code:"DISABLED"});
+  fake.read=false;
+  expect(await call("global","jira.actions",input)).toMatchObject({ok:false});
+  expect(await call("global","workspace.call",{action:"get",taskId})).toMatchObject({ok:true,data:{title:"Review build"}});
 });
