@@ -18,7 +18,7 @@ import {liveApprovals} from "./action-policy";
 import {jiraActionsHost} from "./hosts/jira-actions";
 import {FIRST_INTEGRATION_GATES} from "./hosts/common";
 import {revisionControlStore} from "./hosts/safety";
-import {approvalsHost} from "./hosts/approvals";
+import {approvalsHost,type ApprovalReportSink} from "./hosts/approvals";
 import {forgeJiraWorkPort,forgeJiraGateway,forgeTargetResolver,forgeCurrentFields,forgeCreateMeta} from "./hosts/jira-write-forge";
 import {reviewQueue} from "./review-runtime";
 import {releaseReviewHost} from "./hosts/release-review";
@@ -161,7 +161,8 @@ export function workspaceDeps(store:RevisionStore,caller:Caller):WorkspaceHostDe
 }
 
 const request=z.object({action:z.string()}).passthrough();
-export function interactive(store:RevisionStore,moduleKey:string,context:unknown,routeName:string,input:unknown) {
+export function interactive(store:RevisionStore,moduleKey:string,context:unknown,routeName:string,input:unknown,
+  reportSink?:ApprovalReportSink) {
   return guarded<unknown>(async()=>{
     const caller=callerFrom(context,moduleKey);
     const parsed=request.safeParse(input);
@@ -197,13 +198,13 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       return jiraActionsHost({
         gates:FIRST_INTEGRATION_GATES,revisions:store,jira:forgeJiraGateway(caller),
         resolver:forgeTargetResolver(caller),fields:forgeCurrentFields,createMeta:forgeCreateMeta,
-        controls:revisionControlStore(store),approvals:liveApprovals(store,caller),
+        controls:revisionControlStore(store),approvals:liveApprovals(store,caller,reportSink),
         tasks:owner=>workspaceFor(workspaceDeps(store,owner),owner)
       },caller,input);
     }
     if(routeName==="approval.call" && (global || moduleKey==="docket-project")) {
       if(action==="requestTeamMemory" && !global && projectId)
-        return approvalsHost(liveApprovals(store,caller),caller,input);
+        return approvalsHost(liveApprovals(store,caller,reportSink),caller,input);
       const detailProjectId=z.string().regex(/^[1-9]\d{0,254}$/).optional();
       const confirmation={detailProjectId,
         requestId:z.string().trim().min(1).max(128),confirmed:z.literal(true),
@@ -223,7 +224,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       if(linked && (!global || !(await forgePermissions(accountId).project(accountId,linked))?.browse)) return fail();
       const bound=global?{...caller,projectId:linked}:caller;
       const query=global && !linked && command.action!=="list" ? {...command,scope:{kind:"personal"}} : command;
-      return approvalsHost(liveApprovals(store,bound),bound,query);
+      return approvalsHost(liveApprovals(store,bound,reportSink),bound,query);
     }
     if(!projectId || !["docket-project","docket-settings","docket-issue"].includes(moduleKey)) return fail();
     if(routeName==="release.review" && moduleKey==="docket-project") {

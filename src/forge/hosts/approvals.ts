@@ -1,3 +1,4 @@
+import type { ApprovalReportEvent, ReportSubmission } from "../studio-report-contract.js";
 import {stopCheck} from "../../domain/safety-center/controls.js";
 import type {Ledger} from "../../domain/runs.js";
 import { z } from "zod";
@@ -17,19 +18,9 @@ import { command, fail, guarded, ids, ok, type Caller, type HostCode, type HostR
 export type ApprovalScopeRef = { kind: "project"; projectId: string } | { kind: "personal" };
 type StoreScope = { installationId: string } & ({ area: "project"; projectId: string } | { area: "personal"; ownerId: string });
 
-/** Structural subset of the reporting contract. The bridge never supplies an owner or route. */
-export interface ApprovalReportSink {
-  submit(input:{
-    installationId:string;
-    owner:{installationId:string;accountId:string};
-    type:"approval_needed"|"approval_withdrawn";
-    approvalId:string;
-    version:number;
-    issueKeys:readonly string[];
-    summary:string;
-    stopEpoch:number;
-  }):Promise<{status:"submitted"|"held"|"rejected"}>;
-}
+export type ApprovalReportSink = {
+  submit(event: ApprovalReportEvent): Promise<ReportSubmission>;
+};
 
 export interface ApprovalsHostDeps {
   reportSink?:ApprovalReportSink;

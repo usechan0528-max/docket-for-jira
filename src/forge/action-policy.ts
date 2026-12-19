@@ -85,11 +85,11 @@ async function currentSources(record:Readonly<ApprovalRecord>,revisions:Revision
     source.sourceId===ref.sourceId && source.revision===ref.revision));
 }
 
-export function liveApprovals(revisions:RevisionStore, caller:Caller):ApprovalsHostDeps {
+export function liveApprovals(revisions:RevisionStore, caller:Caller, reportSink?:ApprovalsHostDeps["reportSink"]):ApprovalsHostDeps {
   const {accountId}=caller;
   const volume=new RevisionWriteVolume(revisions);
   return {
-    revisions,
+    revisions,reportSink,
     teamMessage:async(roomId,messageId)=>caller.projectId && caller.moduleKey==="docket-project"
       ? verifiedMessage(revisions,{area:"project",projectId:caller.projectId,installationId:caller.installationId},
         caller,roomId,messageId) : null,
