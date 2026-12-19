@@ -210,7 +210,7 @@ try {
     return {ok:true,data:{items:[]}};
   });
   let readApproval=true;
-  let approvalDeadline=0;
+  let approvalDeadline=0, freshReview=false;
   const approvalCalls=[];
   await page.exposeFunction("readInbox",payload=>{
     approvalCalls.push(payload);
@@ -223,6 +223,7 @@ try {
       requirements:[{id:"default",mode:"single",awaiting:["Mina"],approvedBy:[],satisfied:false}],
       diff:[{field:"comment",before:null,after:"<script>untrusted</script>"}]};
     if(payload.action==="get") {
+      if(freshReview) return {ok:true,data:{...item,targetChanged:false,canDecide:true,canCancel:true}};
       approvalDeadline ||= Date.now()+1500;
       const status=Date.now()>=approvalDeadline?"expired":"pending";
       return {ok:true,data:{...item,expiresAt:approvalDeadline,status,targetChanged:true}};
@@ -508,6 +509,16 @@ try {
   await page.getByText("<script>untrusted</script>",{exact:true}).waitFor();
   await checkViewports("Approval details");
   await page.getByText("expired",{exact:true}).waitFor();
+  assert.equal(await button("Reject").count(),0);
+  freshReview=true;
+  await button("Refresh approvals").click();
+  await button("Reject").click();
+  assert.equal(approvalCalls.at(-1).action,"get");
+  await button("Confirm rejection").click();
+  await page.getByText("Review release").waitFor();
+  const decision=approvalCalls.find(c=>c.action==="decide");
+  assert.deepEqual(decision,{action:"decide",decision:"reject",requestId:"apr-1",expectedVersion:3,
+    confirmed:true,idempotencyKey:decision.idempotencyKey});
   readApproval=false;
   await button("Refresh approvals").click();
   await page.getByRole("alert").waitFor();

@@ -405,11 +405,12 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
         if (c.draftVersion !== d.draftVersion || c.payloadHash !== d.payloadHash) return fail("STALE_DRAFT");
         const resolved = await deps.resolver.resolve(caller.installationId, targetOf(d.payload));
         if (!resolved) return fail("NOT_AVAILABLE");
-        // Only the caller's own private task may be linked to a project-visible approval.
+        let taskVersion:number|undefined;
         if (c.taskId) {
           const task = await deps.tasks(caller).getTask({ installationId: caller.installationId, accountId: caller.accountId },
             { requestId: "jira-action-approval-link", taskId: c.taskId });
           if (!task.ok || task.data.ownerId !== caller.accountId) return fail("NOT_AVAILABLE");
+          taskVersion=task.data.version;
         }
         const { before, after } = await changeOf(d.payload, caller, deps.fields);
         const api = approvalHandlers(approvalPortsFor(deps.approvals, caller, { kind: "project", projectId: resolved.projectId }));
@@ -417,7 +418,9 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
           action: policyActionKind(d.payload.kind, d.actionId),
           target: resolved.issueKey ? { projectId: resolved.projectId, issueKey: resolved.issueKey } : { projectId: resolved.projectId },
           before, after: actionApprovalAfter(d, after), reason: c.reason, visibility: "project", risk: c.risk ?? "medium",
-          idempotencyKey: c.idempotencyKey, ...(c.taskId ? { links: { taskId: c.taskId } } : {})
+          idempotencyKey: c.idempotencyKey, ...(c.taskId ? {
+            links: { taskId: c.taskId }, evidence:[{sourceId:"task:"+c.taskId,revision:String(taskVersion)}]
+          } : {})
         });
         if (created.ok) return ok({ required: true, approval: displayView(created.value) });
         // The policy needs no one but the user: confirming the latest draft is enough.

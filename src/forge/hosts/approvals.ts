@@ -155,7 +155,9 @@ export async function approvalsHost(deps: ApprovalsHostDeps, caller: Caller | nu
         const current = await deps.ports.targets.currentVersion({ projectId, ...(issueKey ? { issueKey } : {}) });
         if (current === null) return fail("NOT_AVAILABLE");
         const targetChanged = current !== sourceVersion;
-        return ok({ ...view, targetChanged, canDecide: !targetChanged && view.canDecide });
+        return ok({ ...view, targetChanged, canDecide: !targetChanged && view.canDecide,
+          canCancel: view.requesterId===caller.accountId && !view.claimed &&
+            ["pending","changes_requested","approved"].includes(view.status) });
       }
       case "decide":
         return fromApproval(await api.decide(who, {

@@ -24,6 +24,7 @@ const approval = z.object({
   requesterId:z.string().optional(),visibility:z.enum(["private","team","project"]).optional(),
   executor:z.object({kind:z.enum(["user","ai"]),userId:z.string(),agentId:z.string().optional()}).optional(),
   costEstimate:z.number().nonnegative().nullish(),createdAt:z.number().optional(),
+  canDecide:z.boolean().optional(),canCancel:z.boolean().optional(),
   targetChanged:z.boolean().optional(),claimed:z.boolean().optional(),
   evidence:z.array(z.object({sourceId:z.string(),revision:z.string()})).default([]),
   history:z.array(z.object({actorId:z.string(),kind:z.string(),revision:z.number().int(),at:z.number(),
@@ -112,7 +113,7 @@ function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
   const [error,setError]=useState("");
   const serial=useRef(0);
   const writing=useRef(false);
-  const refresh=useCallback(async (mutation?:Mutation,afterSave?:()=>void)=>{
+  const refresh=useCallback(async (mutation?:Mutation|(()=>Promise<void>),afterSave?:()=>void)=>{
     if(writing.current) return;
     const id=++serial.current;
     setData(undefined);
@@ -120,7 +121,8 @@ function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
     try {
       if(mutation) {
         writing.current=true;
-        await submitTask(mutation);
+        if(typeof mutation==="function") await mutation();
+        else await submitTask(mutation);
         if(afterSave && id===serial.current) {
           afterSave();
           return;
@@ -132,6 +134,7 @@ function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
       if(id!==serial.current) return;
       const code=e instanceof Error?e.message:"";
       setError(!mutation ? "Access could not be verified. Refresh to try again."
+        : label==="approvals" ? "Decision unavailable. Refresh to verify the latest request before trying again."
         : code==="VERSION_CONFLICT" ? "Your tasks or plan changed. Refresh to review the latest version."
         : code==="INVALID_INPUT" ? "Check the task details and try again after refreshing."
         : "The change could not be confirmed. Refresh before trying again.");
@@ -511,6 +514,41 @@ export function ApprovalInbox() {
   return <ApprovalResults key={selected+"-"+filter} filter={filter} setFilter={setFilter} selected={selected} select={select}/>;
 }
 
+const reviewLabels={
+  approve:["Approve","Confirm approval"],reject:["Reject","Confirm rejection"],
+  request_changes:["Request changes","Confirm change request"],cancel:["Cancel request","Confirm cancellation"]
+} as const;
+type ReviewAction=keyof typeof reviewLabels;
+
+function ReviewControls({item,submit}:{item:Approval;submit:(save:()=>Promise<void>)=>void}) {
+  const [choice,choose]=useState<ReviewAction>();
+  const [note,setNote]=useState("");
+  if(!item.version || item.claimed || item.expiresAt<=Date.now()) return null;
+  const options:ReviewAction[]=[];
+  if(item.status==="pending" && item.canDecide && !item.targetChanged){
+    if(item.action==="save_memory" && item.visibility==="private" && item.executor?.kind==="user") options.push("approve");
+    options.push("reject","request_changes");
+  }
+  if(item.canCancel) options.push("cancel");
+  if(!options.length) return null;
+  if(!choice) return <div className="docket-fields">{options.map(action=>
+    <button key={action} type="button" onClick={()=>choose(action)}>{reviewLabels[action][0]}</button>)}</div>;
+  return <form onSubmit={event=>{
+    event.preventDefault();
+    const payload={requestId:item.id,expectedVersion:item.version,confirmed:true,idempotencyKey:crypto.randomUUID(),
+      ...(choice==="cancel"?{action:"cancel"}:{action:"decide",decision:choice,...(note.trim()?{comment:note.trim()}:{})})};
+    submit(async()=>{await request("approval.call",payload);});
+  }}>
+    <p>{reviewLabels[choice][0]} for {item.target.issueKey ?? item.target.projectId}, version {item.version}?</p>
+    {choice!=="cancel" && <label>Note for participants<textarea maxLength={2000} value={note}
+      onChange={event=>setNote(event.target.value)}/></label>}
+    <div className="docket-fields">
+      <button type="submit">{reviewLabels[choice][1]}</button>
+      <button type="button" onClick={()=>{choose(undefined);setNote("");}}>Go back</button>
+    </div>
+  </form>;
+}
+
 function ApprovalResults({selected,select,filter,setFilter}:{
   selected:string;select:(id:string)=>void;filter:ApprovalFilter;setFilter:(filter:ApprovalFilter)=>void
 }) {
@@ -530,7 +568,7 @@ function ApprovalResults({selected,select,filter,setFilter}:{
   },[data,refresh]);
   return <>
     <header><h2>Approval Inbox</h2><button type="button" onClick={()=>void refresh()}>Refresh approvals</button></header>
-    <p>Read only. Decisions and Jira changes are disabled.</p>
+    <p>Jira changes are disabled. Review decisions are recorded in Docket.</p>
     {selected ? <button type="button" onClick={()=>select("")}>Back to requests</button> :
       <label>Show requests<select value={filter} onChange={e=>setFilter(e.target.value as ApprovalFilter)}>
         <option value="all">All accessible requests</option>
@@ -541,6 +579,7 @@ function ApprovalResults({selected,select,filter,setFilter}:{
     {data && <div className="docket-reveal" style={{overflowWrap:"anywhere"}}>
       {!selected && <p role="status">{data.length} {data.length===1?"request":"requests"}</p>}
       <ApprovalList items={data} onReview={selected?undefined:select}/>
+      {selected && data[0] && <ReviewControls item={data[0]} submit={save=>void refresh(save)}/>}
     </div>}
   </>;
 }

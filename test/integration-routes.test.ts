@@ -28,7 +28,7 @@ function fixture() {
   return {store,call:(module:string,route:string,input:unknown,ctx:unknown=context)=>
     interactive(store,"docket-"+module,ctx,route,input)};
 }
-test("inbox permits only scoped read filters and detail, never decisions or client scopes",async()=>{
+test("inbox rejects unknown filters, unconfirmed decisions and client scopes",async()=>{
   const {call}=fixture();
   for(const page of ["global","project"]){
     for(const filter of ["awaiting_me","requested_by_me","all"]){
@@ -191,4 +191,103 @@ test("offline permission denial logs only the HTTP status for a scoped diagnosti
     expect(await automaticGrant(store,"site","22")).toBeNull();
     expect(warn).toHaveBeenCalledWith("Docket project background permission unavailable","epoch",0);
   } finally { warn.mockRestore(); vi.unstubAllEnvs(); fake.read=true; }
+});
+
+import {ApprovalStore} from "../src/forge/approval-store";
+import {approvalHandlers} from "../src/domain/approvals";
+import {collectEvidence} from "../src/forge/evidence";
+import {jiraEvidence} from "../src/forge/jira-evidence";
+
+async function reviewFixture(action="post_comment",links={},attachTask=false){
+  const {store,call}=fixture();
+  const actor={installationId:"site",accountId:"me"};
+  const inbox=new ApprovalStore(store,{area:"personal",installationId:"site",ownerId:"me"},
+    {accountId:"me",current:()=>true});
+  const date="2026-12-19T00:00:00Z",author={accountId:"me"};
+  const issue={id:"45",key:"PAY-42",fields:{project:{id:"22"},created:date,updated:date,creator:author,description:null}};
+  const comment={id:"77",author,created:date,updated:date,body:{type:"doc",content:[
+    {type:"paragraph",content:[{type:"text",text:"Please review"}]}]}};
+  vi.spyOn(jiraEvidence,"issue").mockResolvedValue(issue);
+  const comments=vi.spyOn(jiraEvidence,"comments").mockResolvedValue({startAt:0,total:1,comments:[comment]});
+  const snapshot=await collectEvidence({projectId:"22",issueId:"45"},jiraEvidence);
+  if(!snapshot.ok) throw Error("Invalid fixture");
+  const {sourceId,revision}=snapshot.sources.find(s=>s.sourceId==="comment:77")!;
+  const api=approvalHandlers({store:inbox,clock:{now:Date.now},ids:{next:()=>"review1"},
+    targets:{currentVersion:async()=>date},permissions:{canViewTarget:async()=>"granted",
+      jiraPermission:async()=>"granted",isEligibleApprover:async()=>true},
+    policy:{load:async()=>({policy:{layers:[],rules:[],limits:{maxJiraWritesPerWindow:10,maxNotificationsPerWindow:0}},
+      usage:{jiraWritesInWindow:0,notificationsInWindow:0,ruleRuns:{}}})}});
+  const taskRefs=[];
+  if(attachTask){
+    const task=await call("global","workspace.call",{action:"quickAdd",input:{text:"Personal task"},idempotencyKey:"task-link"});
+    if(!task.ok) throw Error("Missing task");
+    const {id,version}=task.data as {id:string;version:number};
+    links={taskId:id};
+    taskRefs.push({sourceId:"task:"+id,revision:String(version)});
+  }
+  expect(await api.create(actor,{action,links,target:{projectId:"22",issueKey:"PAY-42"},
+    before:{comment:null},after:{comment:"Private review"},reason:"Check",visibility:"private",
+    risk:"medium",idempotencyKey:"seed",evidence:[{sourceId,revision},...taskRefs]})).toMatchObject({ok:true});
+  return {store,comments,comment,review:(input:unknown)=>call("global","approval.call",input)};
+}
+const reject={action:"decide",requestId:"review1",decision:"reject",expectedVersion:1,
+  idempotencyKey:"reject-01",confirmed:true};
+test("linked evidence is revalidated for counts, details and decisions",async()=>{
+  try {
+    const {review,comments,comment}=await reviewFixture();
+    expect(await review({action:"list"})).toMatchObject({ok:true,data:{total:1}});
+    comments.mockResolvedValue({startAt:0,total:1,comments:[{...comment,updated:"2026-12-20T00:00:00Z"}]});
+    expect(await review({action:"list"})).toMatchObject({ok:true,data:{total:0}});
+    comments.mockResolvedValue({startAt:0,total:0,comments:[]});
+    expect(await review({action:"get",requestId:"review1"})).toMatchObject({ok:false});
+    expect(await review(reject)).toMatchObject({ok:false});
+  } finally {vi.restoreAllMocks();}
+});
+test("only confirmed human feedback on the reviewed version is recorded once",async()=>{
+  try {
+    const {review}=await reviewFixture();
+    for(const patch of [{confirmed:false},{agentId:"ai"},{decision:"approve"},{expectedVersion:2}]){
+      expect(await review({...reject,...patch})).toMatchObject({ok:false});
+    }
+    for(let i=0;i<2;i++) expect(await review(reject)).toMatchObject({ok:true,data:{status:"rejected",version:2}});
+  } finally {vi.restoreAllMocks();}
+});
+
+test("personal memory approval records consent without executing a write and allows withdrawal",async()=>{
+  try {
+    const {review}=await reviewFixture("save_memory");
+    expect(await review({...reject,decision:"approve"})).toMatchObject({ok:true,data:{status:"approved",claimed:false}});
+    expect(await review({action:"cancel",requestId:"review1",expectedVersion:2,confirmed:true,
+      idempotencyKey:"cancel-01"})).toMatchObject({ok:true,data:{status:"cancelled"}});
+  } finally {vi.restoreAllMocks();}
+});
+test("an unresolved conversation never contributes an approval count",async()=>{
+  try {
+    const {review}=await reviewFixture("post_comment",{conversationId:"missing"});
+    expect(await review({action:"list"})).toMatchObject({ok:true,data:{total:0}});
+  } finally {vi.restoreAllMocks();}
+});
+
+test("task evidence is visible only while the owner revision matches",async()=>{
+  try {
+    const {review,store}=await reviewFixture("post_comment",{},true);
+    const list=await review({action:"list"});
+    expect(list).toMatchObject({ok:true,data:{total:1}});
+    if(!list.ok) throw Error("Missing approval");
+    const {taskId}=(list.data as {items:{links:{taskId:string}}[]}).items[0]!.links;
+    await store.transition({area:"personal",installationId:"site",ownerId:"me"},"workspace:record:task:"+taskId,
+      {},state=>({state:{...state,status:"deleted"},result:null}));
+    expect(await review({action:"list"})).toMatchObject({ok:true,data:{total:0}});
+    expect(await review(reject)).toMatchObject({ok:false});
+  } finally {vi.restoreAllMocks();}
+});
+
+test("emergency stop blocks new consent but leaves cancellation available",async()=>{
+  try {
+    const {review,store}=await reviewFixture("save_memory");
+    await executionControl(store,"site",async()=>true,{action:"stop",expectedEpoch:0});
+    expect(await review({...reject,decision:"approve"})).toMatchObject({ok:false});
+    expect(await review({action:"cancel",requestId:"review1",expectedVersion:1,confirmed:true,
+      idempotencyKey:"cancel-02"})).toMatchObject({ok:true,data:{status:"cancelled"}});
+  } finally {vi.restoreAllMocks();}
 });

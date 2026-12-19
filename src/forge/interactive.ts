@@ -172,13 +172,22 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       },caller,input);
     }
     if(routeName==="approval.call" && (global || moduleKey==="docket-project")) {
-      const read=z.discriminatedUnion("action",[
+      const confirmation={
+        requestId:z.string().trim().min(1).max(128),confirmed:z.literal(true),
+        expectedVersion:z.number().int().positive(),idempotencyKey:z.string().min(8).max(128)
+      };
+      const approval=z.discriminatedUnion("action",[
         z.strictObject({action:z.literal("list"),filter:z.enum(["all","awaiting_me","requested_by_me"]).optional()}),
-        z.strictObject({action:z.literal("get"),requestId:z.string().trim().min(1).max(128)})
+        z.strictObject({action:z.literal("get"),requestId:confirmation.requestId}),
+        z.strictObject({action:z.literal("decide"),...confirmation,
+          decision:z.enum(["approve","reject","request_changes"]),comment:z.string().trim().min(1).max(2000).optional()}),
+        z.strictObject({action:z.literal("cancel"),...confirmation})
       ]).safeParse(input);
-      if(!read.success || (!global && !projectId)) return fail();
+      if(!approval.success || (!global && !projectId)) return fail();
       const bound=global?{...caller,projectId:undefined}:caller;
-      const query=global && read.data.action==="get" ? {...read.data,scope:{kind:"personal"}} : read.data;
+      const command="confirmed" in approval.data
+        ? (({confirmed,...fields})=>fields)(approval.data) : approval.data;
+      const query=global && command.action!=="list" ? {...command,scope:{kind:"personal"}} : command;
       return approvalsHost(liveApprovals(store,bound),bound,query);
     }
     if(!projectId || !["docket-project","docket-settings","docket-issue"].includes(moduleKey)) return fail();
