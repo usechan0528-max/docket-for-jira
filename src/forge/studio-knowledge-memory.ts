@@ -1429,6 +1429,28 @@ export class StudioKnowledgeMemoryStore {
     );
   }
 
+  /** Purges every memory and proposal text kept for an agent that was removed. */
+  async forgetAgent(scope: LibraryScope, agentId: string): Promise<void> {
+    const now = this.nowMs();
+    const target = libraryScopeKey(scope);
+    await this.updateResource<PersistedMemoryState, void>(
+      toStorageScope(scope), MEMORY_STATE_RESOURCE, emptyMemoryState(), (state) => {
+        const mine = (item: { scope: LibraryScope; agentId: string }) =>
+          libraryScopeKey(item.scope) === target && item.agentId === agentId;
+        if (![...Object.values(state.longTerm), ...Object.values(state.proposals)].some(mine)) {
+          throw new Unchanged(undefined);
+        }
+        const longTerm = Object.fromEntries(Object.entries(state.longTerm).map(([id, entry]) =>
+          [id, mine(entry) && entry.status !== "Deleted" ? { ...entry, text: null, status: "Deleted" as const, updatedAtMs: now,
+            history: [...(entry.history ?? []), { action: "delete" as const, version: entry.version, atMs: now }] } : entry]));
+        const proposals = Object.fromEntries(Object.entries(state.proposals).map(([id, proposal]) =>
+          [id, mine(proposal) ? { ...proposal, suggestedText: "",
+            status: proposal.status === "Pending" ? "Rejected" as const : proposal.status } : proposal]));
+        return { state: { ...state, longTerm, proposals }, result: undefined };
+      }
+    );
+  }
+
   async getMemoryAuditRecord(
     scope: LibraryScope,
     memoryId: string

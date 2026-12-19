@@ -1,5 +1,6 @@
 import {buildDraft,previewInputs,renderDraft} from "./studio-skill-preview";
 import {skillJourney} from "./studio-skill-journeys";
+import {definitionJourney} from "./studio-definition-journeys";
 import {connectSource,readableDocuments,type ReadReference} from "./studio-references";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -28,6 +29,8 @@ async function memoryAgents(host:TrackCPersistentHost,scope:LibraryScope):Promis
 export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope,actor:StudioDeploymentActor,
   name:string,fields:Record<string,unknown>,browse:(id:string)=>Promise<boolean>,readReference?:ReadReference) {
   const {deployments,skills,knowledgeMemory:km,workspaceData:work}=host;
+  const definition=await definitionJourney(host,scope,actor,name,fields,browse);
+  if(definition!==undefined) return definition;
   switch(name) {
     case "studio.requests.search": {
       if(scope.scopeType!=="personal") deny();

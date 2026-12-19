@@ -50,6 +50,8 @@ export interface PersistedDefinitionCollection {
   receipts?:DefinitionReceipt[];
   items: StoredDefinition[];
   seq: number;
+  /** Earlier versions of each definition, oldest first. The latest version stays in items. */
+  versions?: Record<string, StoredDefinition[]>;
 }
 
 export interface TrackCHostPorts {
@@ -154,6 +156,21 @@ export class TrackCPersistentHost {
       DEFINITIONS_RESOURCE
     );
     return row?.value.items ?? [];
+  }
+
+  async definitionState(scope: LibraryScope): Promise<PersistedDefinitionCollection> {
+    return (await this.revisions.read<PersistedDefinitionCollection>(toStorageScope(scope), DEFINITIONS_RESOURCE))?.value ??
+      { items: [], seq: 0 };
+  }
+
+  /** One atomic change to this library. The caller decides what is allowed. */
+  async changeDefinitions<T>(
+    scope: LibraryScope,
+    apply: (state: PersistedDefinitionCollection, nowIso: string) => { state: PersistedDefinitionCollection; result: T }
+  ): Promise<T> {
+    const now = new Date(this.nowMs()).toISOString();
+    return this.revisions.transition<PersistedDefinitionCollection, T>(
+      toStorageScope(scope), DEFINITIONS_RESOURCE, { items: [], seq: 0 }, state => apply(state, now));
   }
 
   async saveDefinition(

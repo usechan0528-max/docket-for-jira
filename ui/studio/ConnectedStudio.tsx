@@ -17,6 +17,7 @@ import {
   type Density
 } from "../components/Workspace";
 import { LeadershipControls } from "./LeadershipControls";
+import { DefinitionJourneys } from "./DefinitionJourneys";
 import { StudioView } from "./StudioView";
 import type { TrackCBridgeClient } from "./trackCClient";
 
@@ -194,6 +195,23 @@ export function ConnectedStudio({
         }}
       />
 
+      {selectedDef && (
+        <DefinitionJourneys
+          scope={scope}
+          client={client}
+          definition={selectedDef}
+          definitions={definitions}
+          onChanged={(saved, message) => {
+            setPreview(null);
+            setDefinitions(prev => saved
+              ? [saved, ...prev.filter(d => d.definitionId !== saved.definitionId)]
+              : prev.filter(d => d.definitionId !== selectedDef.definitionId));
+            setSelectedId(saved?.definitionId ?? "");
+            setNotice(message);
+          }}
+        />
+      )}
+
       <section className="studio-panel" aria-label="Active team deployments and leadership">
         <h3>Deployed Teams &amp; Leadership ({deployments.length})</h3>
         {client.getChannelRecoveryStatus && (
@@ -224,6 +242,29 @@ export function ConnectedStudio({
                   Projects: {dep.connectedProjectIds.length ? dep.connectedProjectIds.join(", ") : "None (personal)"}
                 </p>
                 <div className="studio-actions">
+                  {client.redeployTeam && dep.status === "Active" && (() => {
+                    const team = definitions.find(d => d.definitionId === dep.teamDefinitionId);
+                    if (!team || team.publishedVersion !== team.version || team.version === dep.definitionVersion) return null;
+                    return (
+                      <Confirmation
+                        title={`Redeploy "${dep.name}" with v${team.version}?`}
+                        trigger={`Redeploy v${team.version}`}
+                        confirm="Redeploy now"
+                        onConfirm={async () => {
+                          try {
+                            await client.redeployTeam!(scope, dep.deploymentId, dep.deploymentVersion);
+                            setDeployments(await client.listDeployments(scope));
+                            setNotice(`Redeployed "${dep.name}" with v${team.version}. The earlier deployment was stopped.`);
+                          } catch {
+                            setNotice(`"${dep.name}" was not redeployed. Refresh and check your access.`);
+                          }
+                        }}
+                      >
+                        The running team (v{dep.definitionVersion}) stops, including its schedules and runs, and a new deployment starts
+                        with the published v{team.version}. Leadership follows the published team.
+                      </Confirmation>
+                    );
+                  })()}
                   <LeadershipControls
                     key={`${dep.deploymentId}:${dep.deploymentVersion}`}
                     dep={dep}

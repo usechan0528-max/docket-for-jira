@@ -1,5 +1,6 @@
 import type { StoredDefinition, LeaderMode, LeaderPermissionPreset, AutonomyLevel } from "../../src/domain/library/types";
 import type { TeamDeployment } from "../../src/domain/deployments/types";
+import type { DefinitionVersionView } from "../../src/forge/studio-definition-journeys";
 import type { PlaygroundPreviewResult } from "../../src/domain/playground/types";
 import type {
   StoredSkillDefinition, SkillExecutionResult, SkillValidationResult, SkillMountView, SkillShareRecord,
@@ -33,6 +34,15 @@ export interface TrackCBridgeClient {
     expectedVersion: number
   ): Promise<StoredDefinition>;
   listDeployments(scope: "personal" | "shared"): Promise<readonly TeamDeployment[]>;
+  updateDefinition?(scope: "personal" | "shared", definitionId: string, expectedVersion: number,
+    patch: Readonly<Record<string, string>>): Promise<StoredDefinition>;
+  duplicateDefinition?(scope: "personal" | "shared", definitionId: string, name: string): Promise<StoredDefinition>;
+  listDefinitionVersions?(scope: "personal" | "shared", definitionId: string): Promise<{ readonly versions: readonly DefinitionVersionView[] }>;
+  restoreDefinition?(scope: "personal" | "shared", definitionId: string, expectedVersion: number, version: number): Promise<StoredDefinition>;
+  setTeamMembers?(scope: "personal" | "shared", definitionId: string, expectedVersion: number,
+    change: { readonly add?: readonly string[]; readonly remove?: readonly string[] }): Promise<StoredDefinition>;
+  removeDefinition?(scope: "personal" | "shared", definitionId: string, expectedVersion: number): Promise<null>;
+  redeployTeam?(scope: "personal" | "shared", deploymentId: string, expectedVersion: number): Promise<TeamDeployment>;
   deployTeam(
     scope: "personal" | "shared",
     input: { teamDefinitionId: string; projectIds: readonly string[] }
