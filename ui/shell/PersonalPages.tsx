@@ -609,7 +609,7 @@ function ReviewControls({item,submit,project}:{project:string;item:Approval;subm
   if(!item.version || item.claimed || item.expiresAt<=Date.now()) return null;
   const options:ReviewAction[]=[];
   if(item.status==="pending" && item.canDecide && !item.targetChanged){
-    if(item.action==="save_memory" && item.visibility==="private" && item.executor?.kind==="user") options.push("approve");
+    if(item.action==="save_memory" && (item.visibility==="private" || item.visibility==="team") && item.executor?.kind==="user") options.push("approve");
     options.push("reject","request_changes");
   }
   if(item.canCancel) options.push("cancel");
