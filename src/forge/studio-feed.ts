@@ -51,10 +51,13 @@ export function feedItemToSample(item:PersonalTaskFeedItem,ownerAccountId:string
   const due=parseDueMs(item.dueDate,item.dueTime);
   const facts=item.analytics;
   const history=facts?.dueHistory ?? null;
-  const first=history?.[0];
-  // The first due date is known from the record of changes, or because the task never changed.
-  const initialDueKnown=!!history?.length || (facts ? !facts.edited : false);
+  const partial=facts?.dueHistoryPartial===true;
+  const first=partial ? undefined : history?.[0];
+  // The first due date is known from a complete record of changes, or because the task never changed.
+  const initialDueKnown=(!!history?.length && !partial) || (facts && !history ? !facts.edited : false);
   const initialDueMs=first ? parseDueMs(first.dueDate,first.dueTime) : initialDueKnown ? due : null;
+  // Changes are counted only from a complete record; an unedited older task has none.
+  const dueChangeCount=history && !partial ? Math.max(0,history.length-1) : facts && !history && !facts.edited ? 0 : null;
   const requestIds=facts?.requestIds ?? [];
   const requestFactsKnown=!requestIds.length || evidence.requests!==null;
   const timelines=requestFactsKnown ? requestIds.flatMap(id=>{
@@ -68,7 +71,7 @@ export function feedItemToSample(item:PersonalTaskFeedItem,ownerAccountId:string
     completedAtMs:item.status==="done"?Date.parse(item.updatedAt):null,planned:item.planned,
     initialDueMs,currentDueMs:due,initialDueKnown,requestFactsKnown:requestFactsKnown && timelines.length===requestIds.length,
     requestedAtMs:timing?.requestedAtMs ?? null,firstResponseAtMs:timing?.firstResponseAtMs ?? null,
-    fulfilledAtMs:timing?.fulfilledAtMs ?? null,dependencyKey:timing?.dependencyKey ?? null,
+    fulfilledAtMs:timing?.fulfilledAtMs ?? null,dependencyKey:timing?.dependencyKey ?? null,dueChangeCount,
     aiAssisted:aiEvidence==="recorded",aiEvidence,
     loggedIntervals:item.timeEntries.map(e=>({startMs:Date.parse(e.start),endMs:Date.parse(e.end)}))
   };

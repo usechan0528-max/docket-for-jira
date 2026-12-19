@@ -218,7 +218,8 @@ export function newTask(base: {
     links: { issueIds: [], requestIds: [], candidateIds: [] },
     seq: 0,
     createdAt: base.now,
-    updatedAt: base.now
+    updatedAt: base.now,
+    dueHistory: [{ at: base.now, dueDate: input.dueDate ?? null, dueTime: input.dueTime ?? null }]
   };
   for (const item of input.checklist ?? []) {
     task.seq += 1;
@@ -419,8 +420,33 @@ export function applyCommand(current: PersonalTask, command: TaskCommand, now: I
   }
   const invariant = checkTaskInvariants(task);
   if (invariant) return fail(invariant);
+  recordDueChange(current, task, now);
   task.updatedAt = now;
   return { ok: true, value: task };
+}
+
+/** Most due values kept per task. The first (earliest known) entry is always kept. */
+export const MAX_DUE_HISTORY = 50;
+
+/**
+ * Appends the new due state when it actually changed. A task written before due history existed
+ * gets its creation value only when it was never edited (so that value is known); otherwise the
+ * history is marked partial and nothing earlier is invented.
+ */
+export function recordDueChange(before: PersonalTask, after: PersonalTask, now: Instant): void {
+  if (before.dueDate === after.dueDate && before.dueTime === after.dueTime) return;
+  let history = Array.isArray(before.dueHistory) ? before.dueHistory.map(e => ({ ...e })) : null;
+  if (!history) {
+    const untouched = before.updatedAt === before.createdAt;
+    history = untouched ? [{ at: before.createdAt, dueDate: before.dueDate, dueTime: before.dueTime }] : [];
+    if (!untouched) after.dueHistoryPartial = true;
+  }
+  const last = history.at(-1);
+  // A retried or repeated edit to the same value adds nothing.
+  if (!last || last.dueDate !== after.dueDate || last.dueTime !== after.dueTime)
+    history.push({ at: now, dueDate: after.dueDate, dueTime: after.dueTime });
+  if (history.length > MAX_DUE_HISTORY) history = [history[0]!, ...history.slice(history.length - (MAX_DUE_HISTORY - 1))];
+  after.dueHistory = history;
 }
 
 export function ownerView(task: PersonalTask, version: number): TaskView {
