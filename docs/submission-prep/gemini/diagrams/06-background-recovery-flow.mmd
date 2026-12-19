@@ -1,0 +1,11 @@
+flowchart LR
+  Events["Jira Product Events"] --> Intake["analysis.intake"]
+  Cron["Scheduled Triggers (hourly / 5-min)"] --> Reconcile["analysis.reconcile & delivery.tick"]
+  Intake --> Q["Forge Async Queues (projects, workflows, reviews, runs)"]
+  Reconcile --> Q
+  Q --> Consumer["Queue Consumer"]
+  Consumer --> Guard{"Stop Flag / Dedup Key / Permissions OK?"}
+  Guard -->|"Stopped / Stale / Revoked"| Drop["Hold (waiting-input) or Discard Safely"]
+  Guard -->|"Transient Error"| Retry["Backoff Retry (Bounded)"]
+  Guard -->|"Unknown Write Outcome"| HoldUnknown["Mark Unknown -> Reconcile before Retry"]
+  Guard -->|"Valid"| Commit["Optimistic RevisionStore Commit"]

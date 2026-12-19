@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "1.0.0",
+  "syntheticOnly": true,
+  "users": [
+    {
+      "id": "usr-mina",
+      "displayName": "Mina Park",
+      "email": "mina.park@example.invalid",
+      "roleTitle": "Release Manager",
+      "jiraRoles": ["Administrators", "Project Members"],
+      "permissions": ["ADMINISTER", "ADMINISTER_PROJECTS", "BROWSE_PROJECTS"],
+      "isDesignatedReviewer": false
+    },
+    {
+      "id": "usr-jin",
+      "displayName": "Jin Kim",
+      "email": "jin.kim@example.invalid",
+      "roleTitle": "QA Engineer",
+      "jiraRoles": ["Project Members"],
+      "permissions": ["BROWSE_PROJECTS"],
+      "isDesignatedReviewer": true
+    },
+    {
+      "id": "usr-alex",
+      "displayName": "Alex Rivera",
+      "email": "alex.rivera@example.invalid",
+      "roleTitle": "Security Lead",
+      "jiraRoles": ["Project Members"],
+      "permissions": ["BROWSE_PROJECTS"],
+      "isDesignatedReviewer": false
+    },
+    {
+      "id": "usr-priya",
+      "displayName": "Priya Nair",
+      "email": "priya.nair@example.invalid",
+      "roleTitle": "VP of Engineering",
+      "jiraRoles": ["Project Members"],
+      "permissions": ["BROWSE_PROJECTS"],
+      "isDesignatedReviewer": false
+    },
+    {
+      "id": "usr-sam",
+      "displayName": "Sam Chen",
+      "email": "sam.chen@example.invalid",
+      "roleTitle": "Backend Engineer",
+      "jiraRoles": ["Project Members"],
+      "permissions": ["BROWSE_PROJECTS"],
+      "isDesignatedReviewer": false
+    }
+  ]
+}
