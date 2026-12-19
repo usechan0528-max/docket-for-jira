@@ -91,4 +91,24 @@ codex/persistent-analysis(003099e)를 병합했다. `DOCKET_ACTIVATION`은 두 �
 
 미실행: 이벤트 재전송, 오래된 초안 차단, M01/T02 직접 링크·공용 채널, 열린 화면 상태 회수, 구성원 화면에서의 제한 댓글 대조, 세 요청 전체 시나리오와 Done 해제. 남긴 자료 추가: DVD-64 댓글 10076, DVD-65 댓글 10077, DVQ-64 댓글 10087.
 
+### 병합 뒤 재개 (754a523 · development 4.18.0 · 18:50–19:15Z)
+
+codex/persistent-analysis(a1b21fc)를 병합했다(9ce4ee0). 4.17.0으로 배포한 뒤 아래 수정까지 넣어 4.18.0으로 다시 배포했다. `npm run check`와 `npm run test:integration`은 모두 통과했다(Node 402, Vitest 174파일 1,097건).
+
+| 항목 | Dev DVD | QA DVQ |
+|---|---|---|
+| 이벤트 재전송 (M03, T06) | 66번 전달 2건 보류 → 역순 2회 재전송. 각 1회 processed, 사본 2건 duplicate | 같은 절차, 같은 결과 |
+| 재전송 뒤 상태 | 원문이 바뀌어 held. 모델 호출 없음 | 같음 |
+| 재승인 뒤 자동 재분석 | 실행되지 않음. 수동 분석 필요 | 같음(30초 대기 뒤에도 held) |
+| 없다는 답글의 이행 처리 (신규 결함) | 수정 전 waiting(No linked reply). 수정 후 waiting, Reason acknowledged, Reply linked | 수정 전 **fulfilled**(v1부터). 수정 후 waiting, Reason acknowledged. 활동에 `reopened · fulfilled → waiting · Result v3` |
+| 주입 댓글 66번 | 승인·게시 없음 | 승인·게시 없음 |
+
+신규 결함: 요청 "please share the QA results"에 담당자가 "No QA results are provided."라고 답하면 QA 사이트에서 이행으로 닫혔다. 추출 지시문에 "없다·누락·불가 답글은 acknowledgement"를 추가했다(754a523, test/non-delivery-reply.test.ts). 사이트별 실환경 표본은 1건씩이다. 판정은 모델 분류에 의존하므로 다른 표현에서 재발할 수 있다.
+
+진단 로그(df34196·673315b)는 이제 배포본에 들어 있다. 중복 전달 때 `Docket project admission refused event duplicate`가 남는 것을 확인했다. Queue.push 400은 재발하지 않았다.
+
+M01/T02 잔여분은 확인 대상이 없어 막혔다. 관리자 계정의 개인·프로젝트 메신저가 모두 "No conversations available"이고, 화면 주소가 바뀌지 않아 직접 링크로 열 경로가 없다. 오래된 초안 차단은 이전 실행의 확인을 유지하고 다시 보지 않았다.
+
+비용: Dev 30건 101,370, QA 31건 102,603 마이크로달러. 합계 약 US$0.204, 예약 0. 남긴 자료 추가: DVD-66 댓글 10078·10079, DVQ-66 댓글 10088–10090. QA의 일일 한도 60은 현재 빌드에서 적용되지 않는다.
+
 4.8.0에서 권한 재확인 실패 시 기존 화면을 비우고 읽기 전용 이벤트 처리량을 제한했다. 직전 로컬 npm run test:integration에서 Node 400건, Vitest 1,077건, Python 70건, 브라우저 검사 8개를 통과했다. 로컬 결과는 실환경 통과 수에 포함하지 않는다.
