@@ -7,8 +7,23 @@ export const PROJECT_QUEUE="docket-projects";
 
 export async function pushProject(body:unknown) {
   const {Queue}=await import("@forge/events");
-  await new Queue({key:PROJECT_QUEUE}).push({body:body as Record<string,unknown>,
-    concurrency:{key:"project-analysis",limit:1}});
+  try {
+    await new Queue({key:PROJECT_QUEUE}).push({body:body as Record<string,unknown>,
+      concurrency:{key:"project-analysis",limit:1}});
+  } catch(error) {
+    console.warn("Docket project push failed",pushFailure(error,body));
+    throw error;
+  }
+}
+
+/** What a rejected push may log: the platform's own code and detail, and the body's shape. Never ids or text. */
+export function pushFailure(error:unknown,body:unknown) {
+  const e=(error ?? {}) as {name?:unknown;message?:unknown;code?:unknown;details?:unknown};
+  const text=(value:unknown)=>typeof value==="string" || typeof value==="number" ? String(value).slice(0,200) : null;
+  const shape=body && typeof body==="object" && !Array.isArray(body) ? Object.keys(body).sort().join(",") : typeof body;
+  return JSON.stringify({name:text(e.name),message:text(e.message),code:text(e.code),
+    details:text(typeof e.details==="object" && e.details ? JSON.stringify(e.details) : e.details),
+    shape:shape.slice(0,120),bytes:Buffer.byteLength(JSON.stringify(body ?? null))});
 }
 
 type Run=Parameters<NonNullable<ProjectEventDeps["observe"]>>[0];
