@@ -163,14 +163,14 @@ export function ledgerGuardianBudget(store: RevisionStore, installationId: strin
 }
 
 export interface GuardianEventPort {
-  submit(incident: IncidentEvent): Promise<void>;
+  submit(incident: IncidentEvent, remainingMs?: () => number): Promise<void>;
 }
 
 /** The port event paths use. Guardian outcomes are recorded by Guardian; failures stay local. */
 export function guardianEvents(deps: GuardianHostDeps): GuardianEventPort {
   return {
-    async submit(incident) {
-      try { await guardianSubmit(deps, incident); } catch { /* Guardian never blocks the reporting path. */ }
+    async submit(incident, remainingMs) {
+      try { await guardianSubmit(deps, incident, remainingMs); } catch { /* Guardian never blocks the reporting path. */ }
     }
   };
 }

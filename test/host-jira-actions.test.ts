@@ -613,3 +613,28 @@ test("conversion approval binds only the confirmed public preview and requires a
   expect(await env.act({...command,action:"convertConfirm"})).toMatchObject({ok:true});
   expect(env.jira.writes).toHaveLength(1);
 });
+
+test("a Jira read outage before dispatch releases the claim for explicit retry",async()=>{
+  const env=setup();
+  const d=await draft(env);
+  const asUser=env.deps.jira.asUser.bind(env.deps.jira);
+  env.deps.jira.asUser=user=>({...asUser(user)!,readTarget:async()=>{throw Error("RESULT_UNKNOWN");}});
+  expect(await confirm(env,d)).toMatchObject({ok:false,code:"NOT_AVAILABLE"});
+  expect(env.jira.writes).toHaveLength(0);
+  env.deps.jira.asUser=asUser;
+  expect(await env.act({action:"pending"})).toEqual({ok:true,data:[]});
+  expect(await confirm(env,d)).toMatchObject({ok:true});
+  expect(env.jira.writes).toHaveLength(1);
+});
+
+test("a lost target is omitted while an outage makes the approval count indeterminate",async()=>{
+  const env=setup({layers:NEEDS_LEAD});
+  const d=await draft(env);
+  expect(await env.act({action:"requestApproval",actionId:d.actionId,draftVersion:d.draftVersion,
+    payloadHash:d.payloadHash,reason:"Review",idempotencyKey:key()})).toMatchObject({ok:true});
+  const list=()=>env.approve({action:"list",scopes:[{kind:"project",projectId:PROJECT}],filter:"awaiting_me"},who(LEAD));
+  env.deps.approvals.ports.targets.currentVersion=async()=>{throw Error("NOT_AVAILABLE");};
+  expect(await list()).toMatchObject({ok:true,data:{total:0}});
+  env.deps.approvals.ports.targets.currentVersion=async()=>{throw Error("RESULT_UNKNOWN");};
+  expect(await list()).toMatchObject({ok:false,code:"RESULT_UNKNOWN"});
+});

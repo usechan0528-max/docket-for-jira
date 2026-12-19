@@ -181,8 +181,13 @@ export function approvalHandlers(ports: ApprovalPorts) {
       // lapses it as superseded), so it is not awaiting anyone's decision. An unknown version (null)
       // is left to the access check above, never read as "changed". Reading never writes the lapse.
       if (p.filter === "awaiting_me") {
-        const current = await targetVersion(r.target);
-        if (current !== null && current !== r.target.sourceVersion) continue;
+        try {
+          const current = await targetVersion(r.target);
+          if (current !== null && current !== r.target.sourceVersion) continue;
+        } catch (error) {
+          if (error instanceof Error && error.message === "NOT_AVAILABLE") continue;
+          throw error;
+        }
       }
       items.push(toView(r, caller.accountId, at));
     }

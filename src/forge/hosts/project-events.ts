@@ -212,10 +212,11 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
     next.discovery.cursor !== tracking.value.runtime?.discovery.cursor && !settings.value.paused;
   deps.observe?.({ projectId, attempts, retryLimit, pending: runtime.pendingIssueIds().length,
     ...(advanced ? { listingAdvanced: true } : {}) });
-  if (deps.guardian && results && before) {
+  if (deps.guardian && results && before && !until()) {
     try {
       for (const incident of changedIncidents(deps.installationId, projectId, before, await results.list())) {
-        await deps.guardian.submit(incident);
+        if (until()) break;
+        await deps.guardian.submit(incident, () => deadline - now());
       }
     } catch { /* Analysis is already committed; Guardian reporting is best effort and never retried here. */ }
   }

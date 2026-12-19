@@ -222,12 +222,15 @@ export interface GuardianSubmitResult extends GuardianEffect {
  * normal automatic processing are routed away by code before any model call; only ambiguous
  * incidents may reach the Guardian model, once per incident version.
  */
-export async function guardianSubmit(deps: GuardianHostDeps, incident: IncidentEvent): Promise<GuardianSubmitResult> {
+export async function guardianSubmit(deps: GuardianHostDeps, incident: IncidentEvent, remainingMs?: () => number): Promise<GuardianSubmitResult> {
   const policy = await policiesFor(deps).effective(incident.area);
   const effect = effectOf(deps.gates, policy.mode);
   if (deps.gates.guardian !== true) {
     return { ...effect, result: { ruleOutcome: incident.ruleOutcome, outcome: { kind: "skipped", reason: "guardian_off" } } };
   }
+  const hasTime = () => !remainingMs || remainingMs() > policy.limits.timeoutMs;
+  if (!hasTime()) return { ...effect, result: { ruleOutcome: incident.ruleOutcome,
+    outcome: { kind: "human_review", reason: "timeout" } } };
   const runtime = runtimeFor(deps, incident.area.installationId);
   const initial = await readControls(deps.store, incident.area.installationId);
   runtime.controls = initial;
@@ -249,6 +252,7 @@ export async function guardianSubmit(deps: GuardianHostDeps, incident: IncidentE
     controlVersion,
     async check(){
       try {
+        if (!hasTime()) return "access_unavailable";
         const latest=await policiesFor(deps).effective(incident.area);
         if(deps.gates.guardian!==true || latest.version!==policy.version || latest.mode!==policy.mode)
           return "policy_mismatch";

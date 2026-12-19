@@ -169,3 +169,10 @@ test("late Guardian usage settles the unknown charge without reviving a timed ou
   await budget.settle("late",3);
   expect(await h.ledger()).toEqual({...failed,budget:{calls:[{...failed.budget.calls[0],status:"settled",actualCost:3}]}});
 });
+
+test("a project event with insufficient time for the configured review makes no model call",async()=>{
+  const h=harness(true);
+  await guardianEvents(h.deps).submit(incidentOf(conflict()),()=>500);
+  expect(h.review).not.toHaveBeenCalled();
+  expect((await h.ledger()).budget.calls).toHaveLength(0);
+});
