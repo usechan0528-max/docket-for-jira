@@ -1,0 +1,152 @@
+{
+  "environment": "local_chromium_synthetic",
+  "liveJiraSiteVerified": false,
+  "landmarkChecks": [
+    {
+      "theme": "light",
+      "width": 1200,
+      "mainCount": 1,
+      "labelled": [
+        {
+          "ariaLabelledBy": "waiting-on-heading",
+          "headingText": "Waiting On"
+        }
+      ],
+      "overflowPx": 0,
+      "focusableCount": 8,
+      "pass": true
+    },
+    {
+      "theme": "light",
+      "width": 960,
+      "mainCount": 1,
+      "labelled": [
+        {
+          "ariaLabelledBy": "waiting-on-heading",
+          "headingText": "Waiting On"
+        }
+      ],
+      "overflowPx": 0,
+      "focusableCount": 8,
+      "pass": true
+    },
+    {
+      "theme": "light",
+      "width": 768,
+      "mainCount": 1,
+      "labelled": [
+        {
+          "ariaLabelledBy": "waiting-on-heading",
+          "headingText": "Waiting On"
+        }
+      ],
+      "overflowPx": 0,
+      "focusableCount": 8,
+      "pass": true
+    },
+    {
+      "theme": "light",
+      "width": 480,
+      "mainCount": 1,
+      "labelled": [
+        {
+          "ariaLabelledBy": "waiting-on-heading",
+          "headingText": "Waiting On"
+        }
+      ],
+      "overflowPx": 0,
+      "focusableCount": 8,
+      "pass": true
+    },
+    {
+      "theme": "light",
+      "width": 320,
+      "mainCount": 1,
+      "labelled": [
+        {
+          "ariaLabelledBy": "waiting-on-heading",
+          "headingText": "Waiting On"
+        }
+      ],
+      "overflowPx": 0,
+      "focusableCount": 8,
+      "pass": true
+    },
+    {
+      "theme": "dark",
+      "width": 1200,
+      "mainCount": 1,
+      "labelled": [
+        {
+          "ariaLabelledBy": "waiting-on-heading",
+          "headingText": "Waiting On"
+        }
+      ],
+      "overflowPx": 0,
+      "focusableCount": 8,
+      "pass": true
+    },
+    {
+      "theme": "dark",
+      "width": 960,
+      "mainCount": 1,
+      "labelled": [
+        {
+          "ariaLabelledBy": "waiting-on-heading",
+          "headingText": "Waiting On"
+        }
+      ],
+      "overflowPx": 0,
+      "focusableCount": 8,
+      "pass": true
+    },
+    {
+      "theme": "dark",
+      "width": 768,
+      "mainCount": 1,
+      "labelled": [
+        {
+          "ariaLabelledBy": "waiting-on-heading",
+          "headingText": "Waiting On"
+        }
+      ],
+      "overflowPx": 0,
+      "focusableCount": 8,
+      "pass": true
+    },
+    {
+      "theme": "dark",
+      "width": 480,
+      "mainCount": 1,
+      "labelled": [
+        {
+          "ariaLabelledBy": "waiting-on-heading",
+          "headingText": "Waiting On"
+        }
+      ],
+      "overflowPx": 0,
+      "focusableCount": 8,
+      "pass": true
+    },
+    {
+      "theme": "dark",
+      "width": 320,
+      "mainCount": 1,
+      "labelled": [
+        {
+          "ariaLabelledBy": "waiting-on-heading",
+          "headingText": "Waiting On"
+        }
+      ],
+      "overflowPx": 0,
+      "focusableCount": 8,
+      "pass": true
+    }
+  ],
+  "permissionWithdrawal": {
+    "observedText": "Docket is unavailable. Check your access and try again. Try again",
+    "leakedRel101": false,
+    "pass": true
+  },
+  "pageErrors": []
+}
