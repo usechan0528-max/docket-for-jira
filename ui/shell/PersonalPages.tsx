@@ -13,7 +13,10 @@ const team = z.object({teamId:z.string(),name:z.string().optional()});
 const approval = z.object({
   id:z.string(), status:z.string(), action:z.string(), risk:z.string(), reason:z.string(),
   target:z.object({projectId:z.string(),issueKey:z.string().optional()}),
-  expiresAt:z.number(), requirements:z.array(z.object({awaiting:z.array(z.string())})),
+  expiresAt:z.number(), requirements:z.array(z.object({
+    id:z.string(), mode:z.enum(["single","all","any","sequential"]), satisfied:z.boolean(),
+    approvedBy:z.array(z.string()), awaiting:z.array(z.string())
+  })),
   diff:z.array(z.object({field:z.string(),before:z.unknown(),after:z.unknown()}))
 });
 type Task=z.infer<typeof task>;
@@ -162,10 +165,10 @@ export function MyTasks() {
 }
 
 const show=(v:unknown)=>v==null?"—":typeof v==="string"?v:JSON.stringify(v);
+const approvalModes={single:"Single",all:"All",any:"Any one",sequential:"In order"};
 export function ApprovalList({items}:{items:Approval[]}) {
   if(!items.length) return <StatusNote title="No approvals to show">Only requests you can access appear here.</StatusNote>;
   return <ul style={listStyle}>{items.map(item=>{
-    const awaiting=[...new Set(item.requirements.flatMap(r=>r.awaiting))];
     return <li key={item.id} style={rowStyle}>
       <div className="docket-fields">
         <strong>{item.target.issueKey ?? item.target.projectId} · {item.action.replaceAll("_"," ")}</strong>
@@ -173,7 +176,14 @@ export function ApprovalList({items}:{items:Approval[]}) {
         <span>{item.risk} risk</span>
       </div>
       <p>{item.reason}</p>
-      {awaiting.length>0 && <p>Waiting on {awaiting.join(", ")}</p>}
+      {item.status==="pending" && <ul aria-label="Approval requirements" style={listStyle}>
+        {item.requirements.map(rule=><li key={rule.id} className="docket-fields">
+          <strong>{rule.id==="default" ? "Requester confirmation" : approvalModes[rule.mode]+" · "+rule.id}</strong>
+          {rule.satisfied && <span className="docket-scope">Satisfied</span>}
+          {rule.approvedBy.length>0 && <span>Approved by {rule.approvedBy.join(", ")}</span>}
+          {!rule.satisfied && rule.awaiting.length>0 && <span>Waiting on {rule.awaiting.join(", ")}</span>}
+        </li>)}
+      </ul>}
       <p>Expires {new Date(item.expiresAt).toLocaleString("en")}</p>
       <details><summary>Review changes</summary>
         {item.diff.map((d,i)=><p key={i}><strong>{d.field}</strong> {show(d.before)} → {show(d.after)}</p>)}

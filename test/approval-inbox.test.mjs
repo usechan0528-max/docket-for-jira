@@ -167,6 +167,46 @@ test('sequential approval asks the next person only after the previous step', as
   assert.equal(v.status, 'approved');
 });
 
+test('B-006: a group vote never substitutes for the requester confirmation', async () => {
+  for (const mode of ['all', 'any', 'sequential']) {
+    const { api, ports } = setup(withApprovers({ id: 'group', mode, approvers: [MINA, ALEX] }));
+    let v = ok(await api.create(minaAgent, draft()));
+    const group = () => v.requirements.find(r => r.id === 'group');
+    const requester = () => v.requirements.find(r => r.id === 'default');
+    const verify = () => verifyApprovedAction(ports, { installationId: INSTALL, approvalId: v.id,
+      actionHash: v.changeHash, actorId: MINA, targetVersion: 'v1', now: T0 });
+
+    const first = await approve(api, alexUser, v);
+    if (mode === 'sequential') {
+      fail(first, 'NOT_YOUR_TURN');
+      v = ok(await api.get(minaUser, { requestId: v.id }));
+      assert.deepEqual(group().approvedBy, []);
+    } else {
+      v = ok(first);
+      assert.deepEqual(group().approvedBy, [ALEX]);
+    }
+    assert.equal(group().satisfied, mode === 'any');
+    assert.deepEqual(group().awaiting, mode === 'any' ? [] : [MINA]);
+    assert.equal(requester().satisfied, false);
+    assert.deepEqual(requester().awaiting, [MINA]);
+    assert.equal(v.status, 'pending');
+    fail(await verify(), 'NOT_APPROVED');
+
+    v = ok(await approve(api, minaUser, v));
+    assert.equal(requester().satisfied, true);
+    if (mode === 'sequential') {
+      assert.equal(v.status, 'pending');
+      assert.deepEqual(group().awaiting, [ALEX]);
+      fail(await verify(), 'NOT_APPROVED');
+      v = ok(await approve(api, alexUser, v));
+    }
+    assert.equal(group().satisfied, true);
+    assert.deepEqual(group().approvedBy, mode === 'any' ? [ALEX] : mode === 'all' ? [ALEX, MINA] : [MINA, ALEX]);
+    assert.equal(v.status, 'approved');
+    ok(await verify());
+  }
+});
+
 test('an approver cannot approve twice', async () => {
   const { api } = setup(withApprovers({ id: 'qa', mode: 'all', approvers: [JIN, ALEX] }));
   let v = ok(await api.create(minaAgent, draft()));
