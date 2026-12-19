@@ -34,6 +34,7 @@ test("personal consent expires independently of persistent project activation",a
   expect(await authorizeRelease(store,work)).toBe(true);
   const grant=await approvedReview(store,work);
   expect(grant?.current()).toBe(true);
+  expect(grant?.limits.every(l=>l.calls===undefined && !!l.cost)).toBe(true);
   vi.setSystemTime(Date.now()+86400000);
   expect(grant?.current()).toBe(false);
   expect(await approvedReview(store,work)).toBeNull();

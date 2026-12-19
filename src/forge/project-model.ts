@@ -18,7 +18,7 @@ const grant=z.strictObject({
   issueKey:z.string().regex(/^[A-Z][A-Z0-9_]*-[1-9]\d*$/),accountHash:hash,
   externalTransfer:z.literal("anthropic"),currency:z.literal("USD"),
   model:z.string().regex(/^claude-[a-z0-9-]+$/),inputRate:positive,outputRate:positive,
-  maxInputTokens:positive,maxOutputTokens:positive,calls:positive,cost:positive,
+  maxInputTokens:positive,maxOutputTokens:positive,calls:positive.optional(),cost:positive,
   taskId:z.string().regex(/^[a-z0-9-]{1,60}$/).optional(),expiresAt:positive.nullable(),sourceHashes:z.array(hash).min(1).max(64)
 });
 const reject=():never=>{throw Error("PROJECT_MODEL_UNAVAILABLE")};
@@ -143,7 +143,8 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
     const live=activation(installationId,projectId);
     return !!live?.reviews && live.expires===null && live.key===p.projectKey;
   };
-  if(!current()) return null;
+  if(!current() || (p.expiresAt!==null && p.calls===undefined)) return null;
+  const quota=p.expiresAt===null?{cost:p.cost}:{calls:p.calls,cost:p.cost};
   const fixed=committedUnits(facts,sources,policy,previous);
   const binding=evidence(sources,fixed);
   const scope={area:"execution" as const,installationId};
@@ -190,7 +191,7 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
     const gate:Gate={userId:accountId,area:{kind:"project",installationId,projectId},inputVersion:version,
       authorized:true,approvalValid:true,now:Date.now(),maxCost:selected.maxCost,
       limits:["installation","project:"+projectId,"team:"+teamId,"user:"+accountId,"agent:reviewer","root:"+root]
-        .map(scope=>({scope,period:scope==="root:"+root?"lifetime":"day",calls:p.calls,cost:p.cost}))};
+        .map(scope=>({scope,period:scope==="root:"+root?"lifetime":"day",...quota}))};
     if(authorized) gate.limits.push(...judgingLimit(activation(installationId,projectId)));
     const job:Job={rootTaskId:root,taskId:root,runId:callId,agentRunId:callId,skillRunId:callId,
       callId,teamId,inputVersion:version,action:"project:interpret",kind:"model",target:"reviewer",path:["reviewer"],
@@ -221,7 +222,7 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
       if(root!==originalRoot && gate.area){
         const scope="root:"+originalRoot;
         const original=state.budget.calls.find(c=>c.scopes.includes(scope) && c.initialLimits);
-        limits.push({scope,period:"lifetime",calls:p.calls,cost:p.cost},...(original?.initialLimits ?? []));
+        limits.push({scope,period:"lifetime",...quota},...(original?.initialLimits ?? []));
         for(const {ref,id} of runScopes(gate.area,{...job,rootTaskId:originalRoot,taskId:originalRoot})){
           const limit=state.localLimits?.[ref];
           if(id===originalRoot && limit) limits.push(limit);

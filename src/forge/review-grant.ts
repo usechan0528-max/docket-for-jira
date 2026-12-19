@@ -100,11 +100,12 @@ export async function approvedReview(store:RevisionStore,task:ReleaseTask):Promi
     if(!current() || meters.has(role)) throw Error("NOT_AVAILABLE");
     return reviewCompletion(selected,role,input,meter=>meters.set(role,meter),false,consent?projectId:undefined);
   };
+  const development=!!consent && active?.judging===false;
   const limits:BudgetLimit[]=["installation","project:"+projectId,"user:"+accountId,"team:"+teamId]
-    .map(scope=>({scope,period:"day",cost:p.dailyCost,calls:p.dailyCalls}));
+    .map(scope=>({scope,period:"day",cost:p.dailyCost,...(development?{}:{calls:p.dailyCalls})}));
   if(consent) limits.push(...judgingLimit(active));
   if(original.dailyLimit!=null) limits.push({scope:"project:"+projectId,period:"day",calls:original.dailyLimit});
-  limits.push({scope:"root:"+rootTaskId,period:"lifetime",cost:p.rootCost,calls:p.rootCalls});
+  limits.push({scope:"root:"+rootTaskId,period:"lifetime",cost:p.rootCost,...(development?{}:{calls:p.rootCalls})});
   return {current,unitCost:1,limits,quote:selected.maxCost,price:{inputRate:p.inputRate,outputRate:p.outputRate},
     meter:role=>meters.get(role),
     reader:{canBrowseProject:browse,canViewIssue:visible,

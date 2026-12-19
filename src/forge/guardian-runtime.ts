@@ -1,7 +1,7 @@
 import {snapshots} from "./snapshot-grant";
 import {ProjectResultStore} from "./project-results";
 import {ProjectRecords} from "./hosts/project";
-import {activation,judgingLimit} from "./activation";
+import {activation,judgingLimit,modelBudget} from "./activation";
 import {parseReview} from "./model";
 import {chat} from "./anthropic";
 import {guardianEvents,ledgerGuardianBudget,type GuardianEventPort} from "./guardian-events";
@@ -47,7 +47,7 @@ export function projectGuardian(store:RevisionStore,installationId:string,projec
     const current=async()=>{
       if(!activation(installationId,projectId)?.guardian) return false;
       const source=await grant.jira.getIssue(issueId);
-      if(source.kind!=="facts" || !source.labels.includes(enabled.judging?"docket-review":"r5b") || !currentIncident(event,source.facts,enabled.key)) return false;
+      if(source.kind!=="facts" || (enabled.judging && !source.labels.includes("docket-review")) || !currentIncident(event,source.facts,enabled.key)) return false;
       const settings=(await new ProjectRecords(store,installationId,projectId).settings(()=>new Date().toISOString())).value;
       const result=await new ProjectResultStore(store,{area:"project",installationId,projectId}).get(issueId);
       const assessment=result?.assessment;
@@ -69,12 +69,12 @@ export function projectGuardian(store:RevisionStore,installationId:string,projec
       revalidate:current,
       budget:ledgerGuardianBudget(store,installationId,{now:Date.now,userId:accountId,version:event.incidentId+"@"+event.version,limits:async root=>[
         ...judgingLimit(enabled),
-        {scope:"root:"+root,period:"lifetime",calls:enabled.judging?80000:60,cost:enabled.judging?80000000:4000000},
-        {scope:"guardian",period:"lifetime",calls:20,cost:500000},
-        {scope:"installation",period:"day",calls:enabled.judging?80000:60,cost:enabled.judging?80000000:4000000},
-        {scope:"project:"+projectId,period:"day",calls:enabled.judging?80000:60,cost:enabled.judging?80000000:4000000},
-        {scope:"team:project:"+projectId,period:"day",calls:enabled.judging?80000:60,cost:enabled.judging?80000000:4000000},
-        {scope:"user:"+accountId,period:"day",calls:enabled.judging?80000:60,cost:enabled.judging?80000000:4000000}
+        {scope:"root:"+root,period:"lifetime",...modelBudget(enabled.judging)},
+        {scope:"guardian",period:"lifetime",...modelBudget(enabled.judging,true)},
+        {scope:"installation",period:"day",...modelBudget(enabled.judging)},
+        {scope:"project:"+projectId,period:"day",...modelBudget(enabled.judging)},
+        {scope:"team:project:"+projectId,period:"day",...modelBudget(enabled.judging)},
+        {scope:"user:"+accountId,period:"day",...modelBudget(enabled.judging)}
       ]}),
       reviewer:{modelVersion:model,quote:input=>Buffer.byteLength(prompt(input))<=16000?quote:null,
         async review(input){

@@ -34,10 +34,16 @@ export function activation(installationId:string,projectId?:string,environment?:
     // Legacy development entries may still carry expires and persistentReviews.
     const readOnly=process.env.DOCKET_READ_ONLY_REVIEW==="true";
     return {...g,expires:null,judging:false as const,reviews:g.guardian,
-      guardian:!readOnly && g.guardian,writes:readOnly?0:g.writes};
+      guardian:!readOnly && g.guardian,writes:readOnly || !g.writes?0:Number.MAX_SAFE_INTEGER};
   }catch{return null;}
 }
 export type Activation=NonNullable<ReturnType<typeof activation>>;
+
+// Development uses monetary budgets. Production retains its call ceilings.
+export function modelBudget(judging:boolean,guardian=false) {
+  const cost=guardian?500000:judging?80000000:4000000;
+  return judging?{cost,calls:guardian?20:80000}:{cost};
+}
 
 export function judgingLimit(grant:Activation|null){
   return grant?.judging?[{scope:"installation",period:"lifetime" as const,cost:80000000}]:[];

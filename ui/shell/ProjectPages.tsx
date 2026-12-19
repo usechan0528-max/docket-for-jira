@@ -247,6 +247,7 @@ export function AnalysisStatus({value}:{value:z.infer<typeof status>}) {
 
 function AnalysisScope({data,run}:{data:z.infer<typeof settings>;run:(mutation:Record<string,unknown>)=>Promise<void>}) {
   const [labels,setLabels]=useState((data.excludedLabels ?? []).join(", "));
+  const development=data.reviewProject && data.judging===false;
   const [limit,setLimit]=useState(data.dailyLimit==null?"":String(data.dailyLimit));
   const [reviewers,setReviewers]=useState((data.reviewers ?? []).join(", "));
   const parsedLimit=limit.trim()===""?null:Number(limit);
@@ -260,12 +261,12 @@ function AnalysisScope({data,run}:{data:z.infer<typeof settings>;run:(mutation:R
   }}>
     <label>Excluded labels (comma separated)
       <input value={labels} maxLength={2000} onChange={e=>setLabels(e.target.value)} style={{display:"block"}}/></label>
-    <label>Daily analysis limit (blank for none)
-      <input value={limit} inputMode="numeric" aria-invalid={!validLimit} onChange={e=>setLimit(e.target.value)} style={{display:"block"}}/></label>
+    {development?<p>Analysis has no daily call limit. AI spending limits still apply.</p>:<label>Daily analysis limit (blank for none)
+      <input value={limit} inputMode="numeric" aria-invalid={!validLimit} onChange={e=>setLimit(e.target.value)} style={{display:"block"}}/></label>}
     <label>Reviewers (Jira account IDs, comma separated)
       <input value={reviewers} maxLength={4000} aria-describedby="docket-reviewers-hint" onChange={e=>setReviewers(e.target.value)} style={{display:"block"}}/></label>
     <p id="docket-reviewers-hint">Reviewers can exclude or restore a request for the whole team. They still need access to the issue and cannot approve for anyone.</p>
-    <button type="submit" disabled={!validLimit}>Save scope, limit and reviewers</button>
+    <button type="submit" disabled={!validLimit}>{development?"Save scope and reviewers":"Save scope, limit and reviewers"}</button>
   </form>;
 }
 
@@ -351,35 +352,30 @@ function ReviewConsent({project,judging}:{project:string;judging?:boolean}){
   const [issue,setIssue]=useState("");
   const [note,setNote]=useState("");
   const [saving,setSaving]=useState(false);
-  if(judging) return <section><h3>Judging review</h3>
-    <p>All reviewers share a US$80 model budget for this installation. Only public content on a test issue
-      labeled docket-review can be sent to Anthropic for analysis and Guardian review. Edits require new consent.</p>
-    <label>Test issue key<input value={issue} onChange={e=>setIssue(e.target.value.trim().toUpperCase())}/></label>
-    <button disabled={saving || !issue.startsWith(project+"-")} onClick={async()=>{
-      setSaving(true);
-      try{
-        const result=await hostCall("project.call",{action:"analysis.consent",confirmed:true,issueKey:issue});
-        z.object({issueKey:z.literal(issue)}).parse(result);
-        setNote("Authorized public snapshot for "+issue+".");
-      }catch{setNote("Authorization failed. Check the project, issue label and access.");}
-      finally{setSaving(false);}
-    }}>Authorize public snapshot</button><p role="status">{note}</p></section>;
-  return <section><h3>Synthetic issue review</h3>
-    <p>Allow Anthropic to review current public text on the eight r5b test issues {project}-59 through {project}-66.
-      Edits require new consent. Review is limited to the active development window.</p>
-    <button disabled={saving} onClick={async()=>{
-      setSaving(true);
-      const saved:string[]=[];
-      for(let i=59;i<=66;i++){
-        const issueKey=project+"-"+i;
+  async function authorize(keys:string[]){
+    setSaving(true);
+    const saved:string[]=[];
+    try{
+      for(const issueKey of keys){
         try{
-          const r=await hostCall("project.call",{action:"analysis.consent",confirmed:true,issueKey});
-          if(z.object({issueKey:z.literal(issueKey)}).safeParse(r).success) saved.push(issueKey);
-        }catch{/* Keep unverified issues excluded. */}
-        setNote("Authorized "+saved.length+" of 8 · "+saved.join(", "));
+          const result=await hostCall("project.call",{action:"analysis.consent",confirmed:true,issueKey});
+          if(z.object({issueKey:z.literal(issueKey)}).safeParse(result).success) saved.push(issueKey);
+        }catch{/* Leave unverified issues excluded. */}
+        setNote(saved.length?"Authorized "+saved.length+" of "+keys.length+" · "+saved.join(", "):
+          "No snapshots authorized. Check issue access and project settings.");
       }
-      setSaving(false);
-    }}>Authorize eight public snapshots</button>
+    }finally{setSaving(false);}
+  }
+  return <section><h3>{judging?"Judging review":"Development review"}</h3>
+    {judging?<p>All reviewers share a US$80 model budget for this installation. Only public content on a test issue
+      labeled docket-review can be sent to Anthropic for analysis and Guardian review. Edits require new consent.</p>:
+      <p>Authorize Anthropic to review the current public text of a {project} issue for analysis and Guardian review.
+        Edits require new consent. AI spending limits still apply.</p>}
+    <label>Test issue key<input value={issue} disabled={saving} onChange={e=>setIssue(e.target.value.trim().toUpperCase())}/></label>
+    <button disabled={saving || !issue.startsWith(project+"-") || !/^[1-9]\d*$/.test(issue.slice(project.length+1))}
+      onClick={()=>void authorize([issue])}>Authorize public snapshot</button>
+    {!judging && <button disabled={saving} onClick={()=>void authorize(Array.from({length:8},(_,i)=>project+"-"+(59+i)))}>
+      Authorize {project}-59 through {project}-66</button>}
     <p role="status">{note}</p></section>;
 }
 
