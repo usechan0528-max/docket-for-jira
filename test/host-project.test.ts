@@ -122,6 +122,56 @@ test("My Tasks joins viewer-checked shared requests without running analysis or 
   expect((await w.call(JIN,{action:"workspace.requests",issueIds:[PAY]})).ok).toBe(false);
 });
 
+test.each(["accept","merge","ignore"])("automatic follow-ups require current evidence before %s",async decision=>{
+  const w=world();
+  w.jira.touch(PAY,{category:"indeterminate"});
+  await w.start();
+  const issue={projectId:PROJECT,issueId:PAY,issueKey:PAY,summary:"Release",assigneeId:JIN,
+    status:{name:"In Progress",category:"indeterminate" as const},priority:null,dueDate:null};
+  const call=async(payload:unknown,accountId=JIN):Promise<any>=>{
+    const caller={installationId:INSTALL,accountId,cloudId:"cloud",moduleKey:"docket-global"};
+    return workspaceHost({
+      revisions:w.host.revisions,clock:{now:w.clock.now},directory:{team:async()=>null,personalTeams:async()=>[]},
+      runs:{stopTask:async()=>{}},requests:projectWorkSource(w.host,caller),
+      jira:()=>({workItems:async()=>({items:[issue],complete:true}),canRead:async()=>true,
+        recheckWorkItems:async()=>({items:[issue],complete:true})})
+    },caller,payload);
+  };
+  const list=async()=> (await call({action:"myTasks"})).data;
+  const before=w.db.prepare("SELECT * FROM docket_state").all();
+  const view=await list();
+  expect(view.total).toBe(1);
+  expect(view.candidates).toMatchObject([{
+    evidence:[{issueId:PAY,requestId:Q3,quote:"배포를 승인해 주세요"}]}]);
+  expect(view.candidates[0].suggestedDueDate).toBeUndefined();
+  expect((await call({action:"myTasks"},MINA)).data.candidates).toEqual([]);
+  expect(w.db.prepare("SELECT * FROM docket_state").all()).toEqual(before);
+  const candidateId=view.candidates[0].id;
+  const target=decision==="merge" ? (await call({action:"quickAdd",idempotencyKey:"new-task",
+    expectedVersion:0,input:{text:"Existing task"}})).data.id : undefined;
+  const cmd={action:"decideCandidate",idempotencyKey:"confirm-follow-up",expectedVersion:view.versions.candidates,
+    input:{candidateId,decision,...(target?{taskId:target}:{})}};
+  const original=w.jira.issues.get(PAY).sources;
+  w.jira.issues.get(PAY).sources=original.map((s:any)=>s.id==="C1"?{...s,blocks:[{kind:"text",text:"Edited"}]}:s);
+  expect((await list()).candidates).toEqual([]);
+  expect((await call(cmd)).ok).toBe(false);
+  w.jira.issues.get(PAY).sources=original;
+  const result=await call(cmd);
+  expect(result.ok).toBe(true);
+  expect((await call(cmd)).ok).toBe(true);
+  expect((await list()).candidates).toEqual([]);
+  const tasks=(await call({action:"list"})).data.items;
+  expect(tasks).toHaveLength(decision==="ignore"?0:1);
+  if(decision!=="ignore") expect(tasks[0].links.requestIds).toEqual([Q3]);
+  const personal=w.db.prepare("SELECT body FROM docket_state WHERE record_key=?")
+    .get(scopeKey({area:"personal",installationId:INSTALL,ownerId:JIN},"workspace:record:candidates"));
+  expect(personal).toBeDefined();
+  expect(JSON.stringify(personal)).not.toContain("배포를 승인해 주세요");
+  w.revoked.add(JIN+":"+PAY);
+  expect((await call(cmd)).ok).toBe(false);
+  expect(w.writes).toEqual([]);
+});
+
 test("work relations respect scope, reviewer exclusions, source limits and concurrent personal hiding",async()=>{
   const w=world();
   w.jira.touch(PAY,{category:"indeterminate"});

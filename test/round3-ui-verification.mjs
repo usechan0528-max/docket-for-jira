@@ -7,7 +7,7 @@ import { computeInsights } from "../dist/domain/insights/index.js";
 import { planCoaching } from "../dist/domain/coach/index.js";
 import { StudioResolverService } from "../dist/forge/studio-resolvers.js";
 import { setup, fakeJira, scopeOf, minaCtx, mutation, ok, TEAMS } from "./fixtures/workspace-scenario.mjs";
-import { JIRA_ITEMS } from "./fixtures/my-work-scenario.mjs";
+import { JIRA_ITEMS, REQUESTS } from "./fixtures/my-work-scenario.mjs";
 
 const LONG_BILINGUAL_QUOTE =
   "결제 배포(PAY-42) 전 QA 회귀 검증 및 롤백 시나리오 확인 완료했습니다 — Verified checkout billing idempotency, webhook retry backoff, and database rollback safety across staging clusters before Friday 09:00 KST cutoff.";
@@ -185,7 +185,11 @@ try {
       delegation:{members:["qa"],deadline:Date.parse("2026-12-20T12:00:00Z"),recurrence:"once",
         completion:"Return findings",mode:"assist",strategy:"sequential"}}};
   });
-  const {ws} = setup({jira:fakeJira(JIRA_ITEMS.slice(0,1),()=>canReadTask)});
+  let discover=false;
+  const incoming={...REQUESTS[0],evidence:[{relation:"request",sourceId:"C1",revision:"1",
+    quote:"배포 검토를 부탁합니다."}]};
+  const {ws} = setup({jira:fakeJira(JIRA_ITEMS.slice(0,1),()=>canReadTask),
+    requests:{requestsFor:async()=>discover?{items:[incoming],complete:true,verifiedOrigins:[incoming.id]}:[]}});
   ok(await ws.createTask(minaCtx,mutation({title:"Prepare handoff",dueDate:"2026-12-18",estimateMinutes:45})));
   await page.exposeFunction("workspaceCall",async payload=>{
     const request={...payload,requestId:"browser"};
@@ -441,6 +445,16 @@ try {
   await confirm.getByRole("button",{name:"Confirm deletion"}).click();
   await tasks.getByText("4 of 4").waitFor();
   assert.equal(await series.count(),0);
+  discover=true;
+  await button("Refresh tasks").click();
+  await suggestions.getByText("PAY-142 · 배포 검토를 부탁합니다.",{exact:true}).first().waitFor();
+  await tasks.getByText("4 of 4").waitFor();
+  await suggestions.getByRole("button",{name:"Accept",exact:true}).click();
+  assert.match(await confirm.textContent(),/PAY-142 · 배포 검토를 부탁합니다/);
+  await confirm.getByRole("button",{name:"Create task"}).click();
+  await tasks.getByText("5 of 5").waitFor();
+  assert.equal(await suggestions.count(),0);
+  assert.equal((await tasks.textContent()).includes("배포 검토를 부탁합니다."),false);
   const panel=page.getByRole("region",{name:"Messenger assignments"});
   await panel.getByRole("button",{name:"Check assignments"}).click();
   const selectTask=panel.getByRole("button",{name:/Check readiness/});
@@ -561,6 +575,7 @@ try {
     checksPassed: [
       "personal_checklist_manual_time_and_occurrence_history",
       "my_tasks_project_inclusion_importance_and_capacity",
+      "verified_request_follow_up_preview_and_accept",
       "my_tasks_candidate_merge_ignore_accept_and_revocation",
       "my_tasks_four_views_my_day_smart_list_revocation",
       "manual_order_and_smart_list_update_delete",

@@ -1,3 +1,4 @@
+import { sha256Hex } from "../actions/hash.js";
 import type { AssessedRequest } from "../requests/types.js";
 import type { PersonalScope, Revision } from "./ports.js";
 import { createPrivateTasks, SETTINGS, defaultSettings, type PrivateTaskDeps } from "./private-tasks.js";
@@ -24,7 +25,7 @@ export interface JiraWorkPort {
 /** Request engine port: confirmed assessments relevant to the viewer (src/domain/requests). */
 export interface RequestSourcePort {
   requestsFor(ctx: CallerContext, issues: readonly Pick<JiraWorkItem,"issueId"|"projectId">[]):
-    Promise<AssessedRequest[] | { items: AssessedRequest[]; complete: boolean }>;
+    Promise<AssessedRequest[] | { items: AssessedRequest[]; complete: boolean; verifiedOrigins?: readonly string[] }>;
 }
 
 export interface MyWorkDeps extends PrivateTaskDeps {
@@ -33,6 +34,13 @@ export interface MyWorkDeps extends PrivateTaskDeps {
 }
 
 export const CANDIDATES = "candidates";
+
+const FOLLOW_UP = "request-follow-up:";
+const followUpTitles: Record<AssessedRequest["kind"], string> = {
+  approval: "Review an approval request", answer: "Prepare a reply", review: "Prepare review feedback",
+  delivery: "Follow up on a requested deliverable", action: "Follow up on a requested action",
+  promise: "Check progress on a commitment"
+};
 
 interface CandidateBook {
   items: TaskCandidate[];
@@ -50,6 +58,7 @@ export interface CandidateView {
   id: string;
   title: string;
   evidence: TaskCandidate["evidence"];
+  sourceIssueKey?: string;
   suggestedDueDate?: IsoDate;
 }
 
@@ -137,7 +146,8 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       if (item.assigneeId === ctx.accountId) for (const link of item.links ?? []) ids.add(link.issueId);
     }
     const book = await store.read<CandidateBook>(scope, CANDIDATES);
-    const pending = book?.value.items.filter(c => c.status === "pending" || c.id === replayId) ?? [];
+    const pending = book?.value.items.filter(c => !c.id.startsWith(FOLLOW_UP) &&
+      (c.status === "pending" || c.id === replayId)) ?? [];
     for (const candidate of pending) for (const evidence of candidate.evidence) ids.add(evidence.issueId);
     const checked = await jira.recheckWorkItems?.(ctx, [...ids]);
     const current = new Map((checked?.items ?? fetched.items).map(item => [item.issueId, item]));
@@ -178,7 +188,34 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       viewerId: scope.ownerId, jiraItems, requests: readableRequests, tasks: owned,
       excludedProjectIds: prefs.excludedProjectIds, now
     });
-    const candidates: TaskCandidate[] = [];
+    const candidates: (TaskCandidate & {sourceIssueKey?: string})[] = [];
+    // Derive suggestions on read. Neither an analysis run nor a personal write is needed.
+    const verified = new Set(Array.isArray(result) ? [] : result.verifiedOrigins);
+    const linked = new Set(owned.flatMap(task => task.links.requestIds));
+    const decided = new Map(book?.value.items.map(c => [c.id,c]));
+    const seen = new Set<string>();
+    for (const request of readableRequests) {
+      if (!verified.has(request.id) || seen.has(request.id) || request.state !== "waiting" ||
+        request.assignment !== "single" || request.responderIds.length !== 1 ||
+        request.responderIds[0] !== scope.ownerId) continue;
+      const issue = current.get(request.issueId);
+      const origin = request.evidence.find(e => e.relation === "request");
+      if (!issue || !sourceIds.has(issue.issueId) || prefs.excludedProjectIds.includes(issue.projectId) ||
+        !origin || !origin.quote.trim() || origin.quote.length > 500) continue;
+      const due = request.due?.date;
+      const id = FOLLOW_UP + sha256Hex(JSON.stringify([issue.projectId, issue.issueId, request.id,
+        request.kind, origin.sourceId, origin.revision, origin.quote, due]));
+      const prior = decided.get(id);
+      if (prior && id !== replayId) continue;
+      if (linked.has(request.id) && !prior && !book?.value.reservations?.some(r => r.id === id)) continue;
+      seen.add(request.id);
+      candidates.push({
+        id, sourceIssueKey:issue.issueKey, title: followUpTitles[request.kind], proposedAt: request.requestedAt,
+        status: prior?.status ?? "pending", ...(prior?.taskId ? {taskId:prior.taskId} : {}),
+        evidence: [{issueId:issue.issueId, projectId:issue.projectId, requestId:request.id, quote:origin.quote}],
+        ...(due && isIsoDate(due) ? {suggestedDueDate:due} : {})
+      });
+    }
     for (const candidate of pending) {
       let visible = true;
       for (const evidence of candidate.evidence) {
@@ -360,7 +397,8 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
         dayPreview: dayPreview({ ...data, items }),
         conflicts: detectConflicts(items, { from, to, capacityMinutes: data.prefs.capacityMinutes }),
         candidates: data.candidates.map(c => ({
-          id: c.id, title: c.title, evidence: c.evidence, ...(c.suggestedDueDate ? { suggestedDueDate: c.suggestedDueDate } : {})
+          id: c.id, title: c.title, evidence: c.evidence, ...(c.sourceIssueKey ? {sourceIssueKey:c.sourceIssueKey} : {}),
+          ...(c.suggestedDueDate ? { suggestedDueDate: c.suggestedDueDate } : {})
         })),
         smartLists: data.prefs.smartLists,
         versions: { settings: data.settings?.version ?? 0, candidates: data.book?.version ?? 0 },
@@ -505,9 +543,9 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       }
       const signature = digest({ action: "candidate.decide", input: env.input });
       const data = await load(ctx, scope, candidateId);
-      let book = data.book;
+      let book: Revision<CandidateBook> = data.book ?? {version:0,history:[],value:{items:[]}};
       const candidate = data.candidates.find(c => c.id === candidateId);
-      if (!book || !candidate) return fail("NOT_AVAILABLE", env.requestId);
+      if (!candidate) return fail("NOT_AVAILABLE", env.requestId);
       const replay = book.history.find(h => h.commandId === env.idempotencyKey);
       const taskViewOf = async (id?: string) => {
         if (!id) return undefined;
@@ -573,13 +611,18 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
         linkedTaskId = updated.value.id;
       }
       const next: TaskCandidate = { ...candidate, status, ...(linkedTaskId ? { taskId: linkedTaskId } : {}) };
+      // Store the decision, never a copy of the project comment. Replays rehydrate from the viewer's sources.
+      const items = candidate.id.startsWith(FOLLOW_UP)
+        ? [...book.value.items, {id:next.id, title:next.title, proposedAt:next.proposedAt, status:next.status,
+            ...(next.taskId ? {taskId:next.taskId} : {}), evidence: []}]
+        : book.value.items.map(c => c.id === candidate.id ? next : c);
       try {
         const rev = await store.commit<CandidateBook>(scope, CANDIDATES, book.version, {
           commandId: env.idempotencyKey, actor: scope.ownerId, action: `candidate.${decision as string}`, signature, at: clock.now(),
-          value: { reservations: reservations.filter(r => r.id !== candidateId), items: book.value.items.map(c => c.id === candidate.id ? next : c) }
+          value: { reservations: reservations.filter(r => r.id !== candidateId), items }
         });
         const stored = rev.value.items.find(c => c.id === candidate.id) ?? next;
-        return success(env.requestId, { candidate: stored, ...(task ? { task } : {}) });
+        return success(env.requestId, { candidate: { ...next, status: stored.status }, ...(task ? { task } : {}) });
       } catch (error) {
         return storeFailure(error, env.requestId);
       }
@@ -590,7 +633,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
   async function proposeCandidates(
     scope: PersonalScope, proposals: ReadonlyArray<Omit<TaskCandidate, "status" | "proposedAt" | "taskId">>
   ): Promise<number> {
-    const valid = proposals.filter(p => typeof p.id === "string" && p.id.length > 0 && p.id.length <= 200 &&
+    const valid = proposals.filter(p => typeof p.id === "string" && !p.id.startsWith(FOLLOW_UP) && p.id.length > 0 && p.id.length <= 200 &&
       typeof p.title === "string" && p.title.trim().length > 0 && p.title.length <= 255 &&
       Array.isArray(p.evidence) && p.evidence.length > 0 && p.evidence.length <= 10 &&
       p.evidence.every(e => typeof e.issueId === "string" && typeof e.quote === "string" && e.quote.length <= 500) &&

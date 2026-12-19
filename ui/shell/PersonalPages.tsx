@@ -334,14 +334,19 @@ function Suggestion({candidate,tasks,team,settingsVersion,onDecide}:{
   const [target,setTarget]=useState("");
   const open=tasks.filter(t=>t.status==="open");
   const chosen=open.find(t=>t.id===target);
-  const {id:candidateId,title,suggestedDueDate}=candidate;
+  const {id:candidateId,title,suggestedDueDate,sourceIssueKey}=candidate;
+  const evidence=<ul>{candidate.evidence.map((source,i)=>
+    <li key={i}>{sourceIssueKey ?? "Issue "+source.issueId} · {source.quote}</li>)}</ul>;
   return <article>
     <strong>{title}</strong>{suggestedDueDate && <span> · Due {suggestedDueDate}</span>}
-    <ul>{candidate.evidence.map((source,i)=><li key={i}>Issue {source.issueId} · {source.quote}</li>)}</ul>
+    {sourceIssueKey && <p>Suggested from a request to you. Creating a task does not reply to or resolve the request.</p>}
+    {evidence}
     <div className="docket-fields">
       <Confirmation trigger="Accept" title="Create a personal task?" confirm="Create task"
         onConfirm={()=>onDecide({candidateId,decision:"accept",settingsVersion})}>
-        <p>{title}</p><p>{team ? "Default AI access · "+team : "AI access off"}</p>
+        <p>{title}{suggestedDueDate && " · Due "+suggestedDueDate}</p>
+        {sourceIssueKey && evidence}
+        <p>{team ? "Default AI access · "+team : "AI access off"}</p>
       </Confirmation>
       {open.length>0 && <select aria-label={title+" into"} value={target} onChange={e=>setTarget(e.target.value)}>
         <option value="">Merge into an open task…</option>
@@ -349,7 +354,7 @@ function Suggestion({candidate,tasks,team,settingsVersion,onDecide}:{
       </select>}
       {chosen && <Confirmation trigger="Merge" title="Link evidence to this task?" confirm="Link evidence"
         onConfirm={()=>onDecide({candidateId,decision:"merge",taskId:chosen.id})}>
-        <p>{chosen.title}</p><p>The title, due date and AI access will stay the same.</p>
+        <p>{chosen.title}</p>{sourceIssueKey && evidence}<p>The title, due date and AI access will stay the same.</p>
       </Confirmation>}
       <Confirmation trigger="Ignore" title="Ignore this suggestion?" confirm="Ignore suggestion"
         onConfirm={()=>onDecide({candidateId,decision:"ignore"})}>

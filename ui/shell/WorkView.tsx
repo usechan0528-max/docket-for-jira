@@ -23,7 +23,7 @@ const shared={
     id,key:id,included:z.boolean(),importance:z.number().min(0).max(1).nullable()
   })).default([]),
   candidates:z.array(z.object({
-    id,title:id,suggestedDueDate:date.optional(),
+    id,title:id,suggestedDueDate:date.optional(),sourceIssueKey:id.optional(),
     evidence:z.array(z.object({issueId:id,quote:z.string()})).min(1)
   })).default([]),
   coverage:z.object({jiraComplete:z.boolean()}),myDay:z.array(id),total:z.number().int().nonnegative(),

@@ -425,3 +425,32 @@ test('a partial Jira page cannot erase a hidden project preference or expose its
   assert.deepEqual(restored.projects.find(p=>p.id==='OPS'),{id:'OPS',key:'OPS',included:false,importance:0.4});
   assert.equal(restored.projects.find(p=>p.id==='PAY').importance,0);
 });
+
+test('discovery needs verified, individually assigned open requests and binds approval to the reviewed date', async () => {
+  const origin={sourceId:'C1',revision:'1',relation:'request',quote:'Review the release'};
+  const request={...REQUESTS[0],evidence:[origin]};
+  const feed={items:[request,request],complete:true,verifiedOrigins:[request.id]};
+  const {ws,jira}=setup({jira:fakeJira(JIRA_ITEMS.slice(0,1)),requests:{requestsFor:async()=>feed}});
+  const before=await list(ws);
+  assert.equal(before.candidates.length,1);
+  assert.equal(before.candidates[0].suggestedDueDate,'2026-12-18');
+  const input=mutation({candidateId:before.candidates[0].id,decision:'accept'},0);
+  for(const patch of [{state:'needs_review'},{state:'fulfilled'},{assignment:'any'},{responderIds:[MINA,'other']}]) {
+    feed.items=[{...request,...patch}];
+    assert.deepEqual((await list(ws)).candidates,[]);
+  }
+  feed.items=[request];
+  feed.verifiedOrigins=[];
+  assert.equal((await ws.decideCandidate(minaCtx,input)).code,'NOT_AVAILABLE');
+  feed.verifiedOrigins=[request.id];
+  feed.items=[{...request,due:{date:'2026-12-21',kind:'explicit'}}];
+  assert.equal((await ws.decideCandidate(minaCtx,input)).code,'NOT_AVAILABLE');
+  const next=await list(ws);
+  const accept=mutation({candidateId:next.candidates[0].id,decision:'accept'},0);
+  const saved=ok(await ws.decideCandidate(minaCtx,accept));
+  assert.equal(saved.task.dueDate,'2026-12-21');
+  assert.equal(saved.task.title.includes(origin.quote),false);
+  feed.items=[request];
+  assert.deepEqual((await list(ws)).candidates,[]);
+  assert.equal(jira.calls.writes,0);
+});

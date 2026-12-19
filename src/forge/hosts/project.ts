@@ -1,6 +1,6 @@
 import {projectInterpreter} from "../project-model";
 import {isDeepStrictEqual} from "node:util";
-import {issueFingerprint} from "../../domain/requests/sources";
+import {issueFingerprint, sanitisedText, shareableSources} from "../../domain/requests/sources";
 import {StudioWorkspaceDataStore} from "../studio-workspace-data";
 import { z } from "zod";
 import type { RequestSourcePort } from "../../domain/workspace/index.js";
@@ -364,6 +364,7 @@ type WorkspaceRead = {
   remaining: number;
   complete: boolean;
   items: AssessedRequest[];
+  verifiedOrigins: Set<string>;
 };
 
 export function projectWorkSource(deps: ProjectHostDeps, caller: Caller): RequestSourcePort {
@@ -378,7 +379,7 @@ export function projectWorkSource(deps: ProjectHostDeps, caller: Caller): Reques
     }
     // Each full evidence read can paginate comments. Bound work across the whole invocation.
     const read: WorkspaceRead = { action: "workspace.requests", ids: new Set(), remaining: 8,
-      complete: groups.size <= 5, items: [] };
+      complete: groups.size <= 5, items: [], verifiedOrigins: new Set() };
     for (const [projectId, ids] of [...groups].slice(0, 5)) {
       read.ids = ids;
       try {
@@ -388,7 +389,8 @@ export function projectWorkSource(deps: ProjectHostDeps, caller: Caller): Reques
         if (!result.ok) read.complete = false;
       } catch { read.complete = false; }
     }
-    return { items: read.items, complete: read.complete };
+    const verifiedOrigins = read.items.filter(r => read.verifiedOrigins.has(r.id)).map(r => r.id);
+    return { items: read.items, complete: read.complete, ...(verifiedOrigins.length ? { verifiedOrigins } : {}) };
   }};
 }
 
@@ -441,10 +443,22 @@ async function invoke(deps: ProjectHostDeps, caller: Caller, projectId: string, 
     const latest=await userJira.getIssue(id);
     if(latest.kind!=="facts" || latest.labels.some(l=>settingsAtRead.excludedLabels.includes(l))) return false;
     const f=latest.facts;
-    return f.complete && f.issueId===id && f.issueKey===a.issueKey && f.projectId===projectId &&
+    const matches = f.complete && f.issueId===id && f.issueKey===a.issueKey && f.projectId===projectId &&
       f.installationId===caller.installationId && f.status.category===a.jiraStatus.category &&
       f.status.name===a.jiraStatus.name && a.policyVersion===settingsAtRead.policy.version &&
       issueFingerprint(f,a.policyVersion,a.interpreter)===a.fingerprint;
+    if (matches && input.action === "workspace.requests") {
+      // A matching revision alone does not authorize displaying a stored quote.
+      const sources = new Map(shareableSources(f).map(source => [source.id, source]));
+      for (const request of a.requests) {
+        const source = sources.get(request.sourceId);
+        const origin = request.evidence.find(e => e.relation === "request");
+        if (source && origin && !source.appAuthored && origin.sourceId === source.id &&
+          origin.authorId === source.authorId && origin.revision === source.revision &&
+          origin.quote.trim() && sanitisedText(source).includes(origin.quote)) input.verifiedOrigins.add(request.id);
+      }
+    }
+    return matches;
   }
   const access: ReviewAccessPort = {
     canReadIssue(account, id) {
