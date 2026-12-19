@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { deflateRawSync } from "node:zlib";
 import { chromium } from "playwright-core";
+import { stage } from "../scripts/forge-package.mjs";
 import { resolveSurface } from "../dist/surface.js";
 
 function zip(entries) {
@@ -42,6 +43,7 @@ const docx = zip({
 
 const browser = await chromium.launch({ channel: "chrome" });
 try {
+  const bundle = stage(false,true);
   const page = await browser.newPage();
   page.setDefaultTimeout(7000);
   const pageErrors = [];
@@ -62,7 +64,7 @@ try {
     if (name === "knowledge.connect") {
       connects.push(fields);
       return { ok: true, requestId, data: {
-        sourceId: "doc-" + connects.length, sourceType: fields.sourceType, title: fields.title,
+        sourceId: "doc-" + connects.length, sourceType: fields.sourceType, title: fields.title ?? "Linked page",
         referenceMode: fields.referenceMode, revision: "rev-1", syncStatus: "synced",
         scope: { installationId: "install", scopeType: "personal", ownerAccountId: "viewer" },
         connectedAt: "2026-12-19T00:00:00.000Z", updatedAt: "2026-12-19T00:00:00.000Z"
@@ -89,7 +91,7 @@ try {
     if (url.origin !== "https://docket.test" || !/^\/(index\.html|assets\/[\w.-]+)$/.test(url.pathname)) return route.abort();
     if (blockWorker && url.pathname.includes("pdf.worker")) return route.abort();
     const contentType = /\.m?js$/.test(url.pathname) ? "text/javascript" : url.pathname.endsWith(".css") ? "text/css" : "text/html";
-    return route.fulfill({ body: await readFile("ui/dist" + url.pathname), contentType,
+    return route.fulfill({ body: await readFile(bundle + "/ui/dist" + url.pathname), contentType,
       headers: { "Content-Security-Policy": "script-src 'self'; worker-src 'self'; connect-src 'none'" } });
   });
 
@@ -175,6 +177,15 @@ try {
   await pick("txt", "big.txt", Buffer.from("a".repeat(200_000)));
   await page.getByText(/Could not load "big\.txt"\. This file is too large\./).waitFor();
   assert.equal(connects.length, 2);
+
+  await page.locator("#km-type").selectOption("confluence");
+  const reference = page.getByPlaceholder("Confluence page ID");
+  await reference.fill("PAY-1");
+  assert.equal(await reference.evaluate(el=>el.checkValidity()),false);
+  await reference.fill("123");
+  await page.getByRole("button", {name:"Connect source"}).click();
+  await page.getByText('Connected "Linked page" (Live).').waitFor();
+  assert.deepEqual(connects[2],{sourceType:"confluence",referenceMode:"Live",reference:"123"});
 
   // The form stays within narrow panels.
   for (const width of [1200, 768, 480, 320]) {

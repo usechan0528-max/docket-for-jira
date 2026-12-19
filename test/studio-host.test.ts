@@ -3,13 +3,15 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { RevisionStore } from "../src/forge/storage";
 import { studioCall } from "../src/forge/studio-host";
 
+const appContext = vi.hoisted(() => vi.fn());
 const confluence = vi.hoisted(() => vi.fn());
 const request = vi.hoisted(() => vi.fn());
 vi.mock("@forge/api", () => ({
+  getAppContext:appContext,
   default:{ asUser:()=>({requestJira:request,requestConfluence:confluence}) },
   route:(parts:TemplateStringsArray,...args:string[])=>String.raw(parts,...args)
 }));
-beforeEach(()=>{ request.mockReset(); });
+beforeEach(()=>{ request.mockReset(); confluence.mockReset(); appContext.mockReset(); });
 
 test("knowledge references read current Jira evidence as the caller on each request",async()=>{
   const {revisions}=setup();
@@ -221,5 +223,44 @@ test("the Jira-only installation rejects Confluence before any remote read",asyn
     payload:{requestId:"page",sourceType:"confluence",reference:"123",referenceMode:"Live"}});
   expect(result.ok).toBe(false);
   expect(confluence).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
+});
+
+test("Confluence references use current same-site page permissions, revision and heading evidence",async()=>{
+  const {revisions}=setup();
+  const call=(name:string,fields={})=>studioCall(revisions,ctx,"personal",{name,payload:{requestId:"q",...fields}});
+  const connect=(reference="123")=>call("knowledge.connect",{sourceType:"confluence",reference,referenceMode:"Live"});
+  const install=(cloudId:string)=>appContext.mockReturnValue({installationAri:{installationId:"install"},
+    installation:{contexts:[{cloudId,toString:()=>"ari:cloud:confluence::site/"+cloudId}]}});
+  install("other");
+  expect((await connect()).ok).toBe(false);
+  install("site");
+  expect((await connect("PAY-1")).ok).toBe(false);
+  expect(confluence).not.toHaveBeenCalled();
+  const page={id:"123",status:"current",title:"Release gate",version:{number:2},
+    body:{storage:{representation:"storage",value:"<h2>Checks</h2><p>QA 승인</p><ac:structured-macro>Hidden</ac:structured-macro>"}}};
+  const response=(data:unknown)=>({ok:true,json:async()=>data});
+  confluence.mockResolvedValueOnce(response({...page,id:"999"})).mockResolvedValueOnce(response({...page,status:"draft"}))
+    .mockResolvedValue(response(page));
+  expect((await connect()).ok).toBe(false);
+  expect((await connect()).ok).toBe(false);
+  const result=await connect();
+  expect(result).toMatchObject({ok:true,data:{sourceType:"confluence",title:"Release gate"}});
+  expect(confluence).toHaveBeenCalledWith("/wiki/api/v2/pages/123?body-format=storage");
+  const search=await call("knowledge.search",{keywords:["QA"]});
+  expect(search).toMatchObject({data:{totalAccessibleCount:1}});
+  expect(JSON.stringify(search)).toContain("QA 승인");
+  expect(JSON.stringify(search)).toContain("Checks");
+  expect(JSON.stringify(search)).not.toContain("Hidden");
+  expect((await call("knowledge.connect",{sourceType:"confluence",reference:"123",referenceMode:"Pinned"})).ok).toBe(true);
+  confluence.mockResolvedValue(response({...page,version:{number:3},title:"Updated gate"}));
+  expect(await call("knowledge.list")).toMatchObject({data:expect.arrayContaining([
+    expect.objectContaining({referenceMode:"Live",title:"Updated gate"}),
+    expect.objectContaining({referenceMode:"Pinned",syncStatus:"stale"})
+  ])});
+  expect(await call("knowledge.search",{keywords:["QA"]})).toMatchObject({data:{totalAccessibleCount:1}});
+  confluence.mockResolvedValue({ok:false});
+  expect(await call("knowledge.search",{keywords:["QA"]})).toMatchObject({data:{totalAccessibleCount:0}});
+  expect(await call("knowledge.list")).toMatchObject({data:[]});
   expect(request).not.toHaveBeenCalled();
 });

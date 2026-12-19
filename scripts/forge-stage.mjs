@@ -19,7 +19,7 @@ export function stage(){
   }
   cpSync("ui/dist",join(root,"ui/dist"),{recursive:true,filter:path=>{
     const item=lstatSync(path);
-    return !item.isSymbolicLink() && (item.isDirectory() || /\.(?:js|css|html|svg|woff2?|png|jpg|webp|gif|ico)$/i.test(path));
+    return !item.isSymbolicLink() && (item.isDirectory() || /\.(?:js|mjs|css|html|svg|woff2?|png|jpg|webp|gif|ico)$/i.test(path));
   }});
   return root;
 }

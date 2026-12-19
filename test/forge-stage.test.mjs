@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {readFileSync,existsSync} from "node:fs";
+import {readFileSync,existsSync,readdirSync} from "node:fs";
 import {parse} from "yaml";
 import {stage} from "../scripts/forge-stage.mjs";
 
@@ -14,5 +14,7 @@ test("the deployable Forge tree resolves all manifest handlers and excludes cred
   }
   assert.ok(existsSync(folder+"/src/domain/requests/index.js"));
   assert.ok(existsSync(folder+"/ui/dist/index.html"));
+  const worker=readdirSync("ui/dist/assets").find(file=>/^pdf\.worker.*\.mjs$/.test(file));
+  assert.ok(worker && existsSync(folder+"/ui/dist/assets/"+worker),"The PDF worker must ship with the UI");
   assert.ok(!existsSync(folder+"/.env"));
 });

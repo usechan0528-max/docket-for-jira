@@ -59,7 +59,8 @@ export function ConnectedKnowledgeMemory({
   const preview = sectionPreview(draft);
   const [sourceType, setSourceType] = useState("markdown");
   const [reference,setReference]=useState("");
-  const remote=/^(jira_|approved_decision)/.test(sourceType);
+  const confluenceEnabled=typeof document!=="undefined" && document.documentElement.hasAttribute("data-confluence");
+  const remote=/^(jira_|approved_decision|confluence)/.test(sourceType);
   const [referenceMode, setReferenceMode] = useState<"Live" | "Pinned">("Live");
   const [queryText, setQueryText] = useState("");
   const [projectId,setProjectId]=useState("");
@@ -125,11 +126,11 @@ export function ConnectedKnowledgeMemory({
             <input id="km-title" type="text" required disabled={draft.busy} value={title}
               onChange={(e) => session.current!.edit({ title: e.currentTarget.value })} /></>}
             <label htmlFor="km-type">Type</label>
-            <select id="km-type" value={sourceType} onChange={(e) => { session.current!.changeType(); setSourceType(e.currentTarget.value); }}>
+            <select id="km-type" value={sourceType} onChange={(e) => { session.current!.changeType(); setReference(""); setSourceType(e.currentTarget.value); }}>
               <option value="jira_issue">Jira issue</option>
               <option value="jira_comment">Jira comment</option>
               <option value="jira_changelog">Jira history</option>
-              <option value="confluence" disabled>Confluence page (requires page read access)</option>
+              <option value="confluence" disabled={!confluenceEnabled}>Confluence page (requires page read access)</option>
               <option value="approved_decision">Approved decision</option>
               <option value="pdf">PDF</option>
               <option value="docx">DOCX sections</option>
@@ -151,7 +152,9 @@ export function ConnectedKnowledgeMemory({
           </div>
           {remote ? <label>Source reference
             <input value={reference} required onChange={e=>setReference(e.currentTarget.value)}
-              placeholder={sourceType==="jira_issue"?"PAY-1":sourceType.startsWith("jira_")?"PAY-1:12345":"Decision ID"}/>
+              pattern={sourceType==="confluence"?"[1-9][0-9]{0,18}":undefined}
+              placeholder={sourceType==="confluence"?"Confluence page ID":sourceType==="jira_issue"?"PAY-1":sourceType.startsWith("jira_")?"PAY-1:12345":"Decision ID"}/>
+            {sourceType==="confluence" && <small>Enter the numeric page ID from the linked Confluence site. Each read checks your access.</small>}
           </label>:<>
             <label htmlFor="km-file">Load from a local file</label>
             <input id="km-file" key={sourceType} type="file" accept={intakeAccept(sourceType as IntakeSourceType, { openPdf })}
