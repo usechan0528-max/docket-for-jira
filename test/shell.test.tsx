@@ -55,6 +55,7 @@ test("settings require admin access and disclose no project when denied", () => 
 test("pending and unavailable surfaces disclose no controls except retry", () => {
   const pending = render({ status: "loading" });
   expect(pending).toContain('role="status"');
+  expect(pending).toContain('data-skeleton="access"');
   expect(pending).not.toContain("<button");
   const denied = render({ status: "unavailable" });
   expect(denied).toContain("Try again");

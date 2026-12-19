@@ -76,6 +76,7 @@ modules:
       handler: workflow.consume
     - key: process-review
       handler: review.consume
+      timeoutSeconds: 180
     - key: process-project
       handler: analysis.consume
       timeoutSeconds: 120

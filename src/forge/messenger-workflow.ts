@@ -13,6 +13,8 @@ import type { RevisionStore } from "./storage.js";
 const id = z.string().trim().min(1).max(255);
 const location = z.strictObject({roomId:id,scopeKey:id,messageId:id});
 const change = z.union([
+  z.strictObject({type:z.literal("assignment-control"),operation:z.enum(["pause","resume","stop"]),
+    taskId:id,expectedVersion:z.number().int().positive()}),
   z.strictObject({type:z.enum(["pause","resume","accept","rework","flush","stop"])}),
   z.strictObject({type:z.literal("agenda"),agenda:z.string().trim().min(1).max(12000)}),
   z.strictObject({type:z.enum(["retry","add-member"]),member:id}),
@@ -185,16 +187,24 @@ export class MessengerWorkflow {
       origin:"messenger",...(recurring?{weekly:recurring.weekly,recurrence:"weekly"}:{recurrence:"once"})}}));
   }
 
-  async details(actor:Actor,input:Location) {
-    const {service,finish}=await this.open(actor,input);
-    return finish(await service.snapshot() ?? deny());
+  details(actor:Actor,input:Location) {
+    return this.inspect(actor,input,"details");
   }
 
-  async status(actor:Actor,input:Location) {
+  status(actor:Actor,input:Location) {
+    return this.inspect(actor,input,"status");
+  }
+
+  private async inspect(actor:Actor,input:Location,mode:"details"|"status") {
     const {service,finish,context,ledger}=await this.open(actor,input);
     const snapshot=await service.snapshot() ?? deny();
-    const result=await finish(snapshot);
-    if (this.runtime?.recover) {
+    const task=mode==="details" && snapshot.workflow.type==="delegate" ? snapshot.workflow.value : null;
+    const result={...await finish(snapshot),...(task ? {delegation:{
+      members:task.members,deadline:task.deadline,recurrence:task.recurrence,completion:task.completion,
+      mode:task.mode,strategy:task.strategy
+    }} : {})};
+    if (mode==="details" && !task) return result;
+    if (mode==="status" && this.runtime?.recover) {
       for(const job of ledger?.jobs ?? []) {
         if(job.phase!=="queued" || job.taskId!==context.taskId || job.deadline<=this.clock()) continue;
         await service.claimedPlan(job.callId).then(()=>this.runtime!.recover!(job.callId)).catch(()=>undefined);
@@ -220,7 +230,8 @@ export class MessengerWorkflow {
     }
     if(!proposals.length) return result;
     if(!this.runtime.current() || (await service.snapshot())?.version!==result.version) deny();
-    return {...await finish(snapshot),proposals};
+    await finish(snapshot);
+    return {...result,proposals};
   }
 
   stop(actor:Actor,input:Location) { return this.advance(actor,input,{type:"stop"}); }
@@ -228,9 +239,12 @@ export class MessengerWorkflow {
   async advance(actor:Actor,input:Location,action:unknown,requestId?:string) {
     const parsed=change.safeParse(action);
     if (!parsed.success) deny();
-    const event=parsed.data;
-    const {service,finish}=await this.open(actor,input);
+    const {service,finish,context}=await this.open(actor,input);
     const {workflow,version,status}=await service.snapshot() ?? deny();
+    const requested=parsed.data;
+    if(requested.type==="assignment-control" && (workflow.type!=="delegate" ||
+      requested.taskId!==context.taskId || requested.expectedVersion!==version)) deny();
+    const event=requested.type==="assignment-control" ? {type:requested.operation} : requested;
     const base={expectedVersion:version,idempotencyKey:requestId ? hash([actor.accountId,requestId]) : hash([version,event])};
     if (workflow.type==="delegate") {
       if (event.type==="stop") return finish(await service.transition({...base,type:"delegate-event",event:{type:"cancel"}}));

@@ -6,6 +6,8 @@ import { buildOverview, DEFAULT_PERSONAL_WIDGET_ORDER } from "../dist/domain/ove
 import { computeInsights } from "../dist/domain/insights/index.js";
 import { planCoaching } from "../dist/domain/coach/index.js";
 import { StudioResolverService } from "../dist/forge/studio-resolvers.js";
+import { setup, fakeJira, scopeOf, minaCtx, mutation, ok, TEAMS } from "./fixtures/workspace-scenario.mjs";
+import { JIRA_ITEMS, REQUESTS } from "./fixtures/my-work-scenario.mjs";
 
 const LONG_BILINGUAL_QUOTE =
   "결제 배포(PAY-42) 전 QA 회귀 검증 및 롤백 시나리오 확인 완료했습니다 — Verified checkout billing idempotency, webhook retry backoff, and database rollback safety across staging clusters before Friday 09:00 KST cutoff.";
@@ -161,9 +163,77 @@ try {
     );
   });
 
+  let canReadTask = true;
+  let delegationVersion=1;
+  let delegationStatus="running";
+  let mayReadAssignment=true;
+  await page.exposeFunction("assignmentCall",({functionKey,payload})=>{
+    if(functionKey==="messenger.rooms") return {scopeKey:"scope",rooms:[{
+      scopeKey:"scope",id:"team",title:"Release",canSend:true,commands:["/task","/assign","/review"],
+      messages:[{id:"msg",command:"/task",text:"/task Check readiness"},
+        {id:"unowned",text:"/task Another user's work"}]
+    }]};
+    if(!mayReadAssignment || payload.action.messageId!=="msg" || payload.roomId!=="team") return {ok:false};
+    const event=payload.action.event;
+    if(event!=="details"){
+      assert.equal(event.type,"assignment-control");
+      assert.equal(event.taskId,"original-task");
+      assert.equal(event.expectedVersion,delegationVersion++);
+      delegationStatus={pause:"paused",resume:"running",stop:"cancelled"}[event.operation];
+    }
+    return {ok:true,workflow:{taskId:"original-task",status:delegationStatus,version:delegationVersion,
+      delegation:{members:["qa"],deadline:Date.parse("2026-12-20T12:00:00Z"),recurrence:"once",
+        completion:"Return findings",mode:"assist",strategy:"sequential"}}};
+  });
+  let discover=false;
+  const incoming={...REQUESTS[0],evidence:[{relation:"request",sourceId:"C1",revision:"1",
+    quote:"배포 검토를 부탁합니다."}]};
+  const {ws} = setup({jira:fakeJira(JIRA_ITEMS.slice(0,1),()=>canReadTask),
+    requests:{requestsFor:async()=>discover?{items:[incoming],complete:true,verifiedOrigins:[incoming.id]}:[]}});
+  ok(await ws.createTask(minaCtx,mutation({title:"Prepare handoff",dueDate:"2026-12-18",estimateMinutes:45})));
+  await page.exposeFunction("workspaceCall",async payload=>{
+    const request={...payload,requestId:"browser"};
+    if(payload.action==="decideCandidate") return ws.decideCandidate(minaCtx,request);
+    if(payload.action==="command") return ws.taskCommand(minaCtx,{...request,input:{
+      taskId:payload.taskId,command:payload.command
+    }});
+    if(payload.action==="myTasks") return ws.listMyTasks(minaCtx,request);
+    if(payload.action==="list") return ws.listTasks(minaCtx,request);
+    if(payload.action==="savePreferences") return ws.savePreferences(minaCtx,request);
+    if(payload.action==="applyMyDay") return ws.applyMyDay(minaCtx,request);
+    if(payload.action==="saveSmartList") return ws.saveSmartList(minaCtx,request);
+    if(payload.action==="deleteSmartList") return ws.deleteSmartList(minaCtx,request);
+    if(payload.action==="teams") return {ok:true,data:{items:[{...TEAMS[0],name:"Release"}]}};
+    if(payload.action==="setDefaultTeam") return ws.setDefaultTeam(minaCtx,{...request,input:{teamId:payload.teamId}});
+    if(payload.action==="quickAdd") return ws.quickAdd(minaCtx,request);
+    if(payload.action==="setAccess") return ws.setTaskAccess(minaCtx,request);
+    return {ok:true,data:{items:[]}};
+  });
+  let readApproval=true;
+  let approvalDeadline=0;
+  const approvalCalls=[];
+  await page.exposeFunction("readInbox",payload=>{
+    approvalCalls.push(payload);
+    if(!readApproval) return {ok:false,code:"NOT_AVAILABLE"};
+    const item={id:"apr-1",status:"pending",action:"post_comment",risk:"medium",reason:"Review release",
+      target:{projectId:"10",issueKey:"PAY-142"},expiresAt:Date.now()+600000,requesterId:"Mina",
+      executor:{kind:"ai",userId:"Mina",agentId:"Reviewer"},visibility:"private",costEstimate:2,
+      revision:2,version:3,createdAt:Date.now()-1000,evidence:[],claimed:false,
+      history:[{kind:"revised",at:Date.now()-500,revision:2,actorId:"Mina",note:"Verify QA first"}],
+      requirements:[{id:"default",mode:"single",awaiting:["Mina"],approvedBy:[],satisfied:false}],
+      diff:[{field:"comment",before:null,after:"<script>untrusted</script>"}]};
+    if(payload.action==="get") {
+      approvalDeadline ||= Date.now()+1500;
+      const status=Date.now()>=approvalDeadline?"expired":"pending";
+      return {ok:true,data:{...item,expiresAt:approvalDeadline,status,targetChanged:true}};
+    }
+    return {ok:true,data:{items:[item],total:1}};
+  });
   await page.addInitScript(() => {
     window.__bridge = {
       callBridge: async (name, args) => {
+        if(name==="invoke" && ["messenger.rooms","messenger.apply"].includes(args.functionKey))
+          return window.assignmentCall(args);
         if (name === "invoke" && args.functionKey === "resolveSurface") return window.lookup(args.payload);
         if (name === "invoke" && args.functionKey === "studio.call") return window.studio(args.payload);
         if (name === "invoke" && args.functionKey === "project.call") {
@@ -177,10 +247,10 @@ try {
           return { ok: true, data: [] };
         }
         if (name === "invoke" && args.functionKey === "workspace.call") {
-          return { ok: true, data: { items: [] } };
+          return window.workspaceCall(args.payload);
         }
         if (name === "invoke" && args.functionKey === "approval.call") {
-          return { ok: true, data: { items: [], total: 0 } };
+          return window.readInbox(args.payload);
         }
         return { ok: false };
       }
@@ -239,6 +309,210 @@ try {
   await page.getByRole("heading", { name: "My Workspace" }).waitFor();
   await checkViewports("jira:globalPage");
   await checkLightAndDark("jira:globalPage");
+
+  await page.getByRole("button",{name:"My Tasks",exact:true}).click();
+  const tasks=page.locator(".work-view");
+  const planning=page.getByText("Planning preferences",{exact:true});
+  await planning.click();
+  await page.getByLabel("Include PAY").uncheck();
+  await page.getByLabel("Importance for PAY").fill("80");
+  await page.getByLabel("Daily capacity (minutes)").fill("120");
+  await button("Save planning preferences").click();
+  await tasks.getByText("1 of 1").waitFor();
+  assert.equal((await tasks.textContent()).includes("PAY-142"),false);
+  await planning.click();
+  assert.equal(await page.getByLabel("Importance for PAY").inputValue(),"80");
+  assert.equal(await page.getByLabel("Daily capacity (minutes)").inputValue(),"120");
+  await page.getByLabel("Include PAY").check();
+  await button("Save planning preferences").click();
+  await tasks.getByText("2 of 2").waitFor();
+  await tasks.getByText("Edit task order").click();
+  const original=await tasks.locator("article").first().textContent();
+  await tasks.getByRole("button",{name:/Move down/}).first().click();
+  await tasks.getByRole("button",{name:"Save order"}).click();
+  await tasks.getByText("Manual order",{exact:true}).waitFor();
+  assert.notEqual(await tasks.locator("article").first().textContent(),original);
+  await button("Refresh tasks").click();
+  await tasks.getByText("Manual order",{exact:true}).waitFor();
+  assert.notEqual(await tasks.locator("article").first().textContent(),original);
+  await tasks.getByRole("button",{name:"Use recommended order"}).click();
+  await tasks.getByText("Recommended order",{exact:true}).waitFor();
+  assert.equal(await tasks.locator("article").first().textContent(),original);
+  for(const view of ["List","Board","Calendar","Timeline"]){
+    const choice=tasks.getByRole("button",{name:view,exact:true});
+    if(view!=="List") await choice.click();
+    await tasks.locator('button[aria-pressed="true"]').filter({hasText:view}).waitFor();
+    await tasks.getByText("2 of 2").waitFor();
+    await tasks.locator("article").filter({hasText:"PAY-142"}).waitFor();
+    await tasks.getByRole("button",{name:"Mark done"}).waitFor();
+    await checkViewports("My Tasks "+view);
+  }
+  await tasks.getByText("Plan My Day").click();
+  await checkViewports("My Day");
+  await tasks.getByRole("checkbox",{name:/PAY-142/}).uncheck();
+  await tasks.getByRole("button",{name:"Save My Day (1)"}).click();
+  await tasks.locator("article").getByText("My Day",{exact:true}).waitFor();
+  await page.getByText("Create Smart List",{exact:true}).click();
+  await checkViewports("Smart List");
+  await page.getByLabel("List name").fill("Assigned today");
+  await page.getByLabel("Work source").selectOption("jira");
+  await page.getByLabel("Due window").selectOption("today");
+  await page.getByRole("button",{name:"Save Smart List"}).click();
+  await page.getByLabel("Saved list").selectOption({label:"Assigned today"});
+  await tasks.getByText("1 of 1").waitFor();
+  assert.equal((await tasks.textContent()).includes("Prepare handoff"),false);
+  assert.equal(await tasks.getByText("Plan My Day").count(),0);
+  await page.getByText("Edit Smart List",{exact:true}).click();
+  assert.equal(await page.getByLabel("Due window").inputValue(),"today");
+  await page.getByLabel("List name").fill("Personal today");
+  await page.getByLabel("Work source").selectOption("personal");
+  await page.getByRole("button",{name:"Update Smart List"}).click();
+  await tasks.locator("article").filter({hasText:"Prepare handoff"}).waitFor();
+  assert.equal(await page.getByLabel("Saved list").locator("option:checked").textContent(),"Personal today");
+  await page.getByRole("button",{name:"Delete Smart List"}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Delete list"}).click();
+  await tasks.getByText("2 of 2").waitFor();
+  await ws.ai.proposeCandidates(scopeOf(minaCtx),["Merge review","Ignore review","Accept review"].map(title=>({
+    id:title,title,evidence:[{issueId:"10142",quote:JIRA_ITEMS[0].summary}]
+  })));
+  await button("Refresh tasks").click();
+  const suggestions=page.getByRole("region",{name:"Suggested tasks"});
+  await suggestions.getByLabel("Merge review into").selectOption({label:"Prepare handoff"});
+  await tasks.getByText("2 of 2").waitFor();
+  await suggestions.getByRole("button",{name:"Merge",exact:true}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Link evidence"}).click();
+  await suggestions.getByRole("strong").filter({hasText:"Ignore review"}).waitFor();
+  await suggestions.getByRole("button",{name:"Ignore",exact:true}).first().click();
+  await page.getByRole("dialog").getByRole("button",{name:"Ignore suggestion"}).click();
+  await suggestions.getByRole("strong").filter({hasText:"Accept review"}).waitFor();
+  assert.equal(await suggestions.getByRole("button",{name:"Accept",exact:true}).count(),1);
+  canReadTask=false;
+  await button("Refresh tasks").click();
+  await tasks.getByText("1 of 1").waitFor();
+  assert.equal((await tasks.textContent()).includes("PAY-142"),false);
+  assert.equal(await page.getByLabel("Include PAY").count(),0);
+  assert.equal(await tasks.getByRole("button",{name:"Timeline"}).getAttribute("aria-pressed"),"true");
+  await page.getByText("Default AI access for new tasks").click();
+  await button("Use Release by default").click();
+  await page.getByRole("dialog").getByRole("button",{name:"Set default team"}).click();
+  await page.getByText("New tasks · Release").waitFor();
+  await tasks.getByText("AI access off").waitFor();
+  await page.getByLabel("New task",{exact:true}).fill("Prepare notes");
+  await button("Quick add").click();
+  const notes=tasks.locator("article").filter({hasText:"Prepare notes"});
+  await notes.getByText("Default team · Release").waitFor();
+  await notes.getByText("Edit task and access").click();
+  await notes.getByLabel("agent-qa",{exact:false}).check();
+  await notes.getByRole("button",{name:"Review agent access"}).click();
+  const confirm=page.getByRole("dialog");
+  assert.match(await confirm.textContent(),/agent-qa/);
+  await confirm.getByRole("button",{name:"Share with selected agents"}).click();
+  await notes.getByText("Selected agents · agent-qa").waitFor();
+  await notes.getByRole("button",{name:"Revoke AI access"}).click();
+  await notes.getByText("AI access off").waitFor();
+  await page.getByText("Default AI access for new tasks").click();
+  await button("Remove default team").click();
+  await page.getByText("New tasks · AI access off").waitFor();
+  assert.equal(await suggestions.count(),0);
+  canReadTask=true;
+  await button("Refresh tasks").click();
+  await suggestions.getByRole("button",{name:"Accept",exact:true}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Create task"}).click();
+  await tasks.getByText("4 of 4").waitFor();
+  assert.equal(await suggestions.count(),0);
+  await notes.getByText("Checklist · 0 of 0").click();
+  await notes.getByLabel("New checklist item").fill("Check delivery");
+  await notes.getByRole("button",{name:"Add item"}).click();
+  await notes.getByText("Checklist · 0 of 1").click();
+  await notes.getByLabel("Check delivery").check();
+  await notes.getByText("Checklist · 1 of 1").click();
+  await notes.getByRole("button",{name:"Remove item"}).click();
+  await confirm.getByRole("button",{name:"Remove item"}).click();
+  await notes.getByText("Checklist · 0 of 0").waitFor();
+  await notes.getByText("Time log · 0").click();
+  await notes.getByLabel("Start time").fill("2026-12-17T14:00");
+  await notes.getByLabel("Duration (minutes)").fill("45");
+  await checkViewports("Manual time entry");
+  await notes.getByRole("button",{name:"Log time"}).click();
+  await notes.getByText("45 min tracked").waitFor();
+  await notes.getByText("Time log · 1").click();
+  await notes.getByText("Manual · 45 min",{exact:true}).waitFor();
+  await notes.getByRole("button",{name:"Remove entry"}).click();
+  await confirm.getByRole("button",{name:"Remove entry"}).click();
+  await notes.getByText("0 min tracked").waitFor();
+  await page.getByLabel("New task",{exact:true}).fill("Daily follow-up daily");
+  await button("Quick add").click();
+  await tasks.getByText("5 of 5").waitFor();
+  await tasks.getByRole("button",{name:"Calendar",exact:true}).click();
+  const series=tasks.locator("article").filter({hasText:"Daily follow-up"});
+  await series.first().getByRole("button",{name:"Complete occurrence"}).click();
+  await series.first().getByText("Occurrence history · 1").click();
+  assert.equal(await series.count(),6);
+  await series.first().getByRole("button",{name:"Reopen occurrence"}).click();
+  await series.first().getByText("Occurrence history · 0").waitFor();
+  assert.equal(await series.count(),7);
+  await series.first().getByRole("button",{name:"Skip occurrence"}).click();
+  await series.first().getByText("Occurrence history · 1").click();
+  await series.first().getByText("2026-12-18 · skipped").waitFor();
+  assert.equal(await series.count(),6);
+  await tasks.getByRole("button",{name:"Timeline",exact:true}).click();
+  await tasks.getByRole("button",{name:"Timeline",pressed:true}).waitFor();
+  await series.getByText("Edit task and access").click();
+  await series.getByRole("button",{name:"Delete task"}).click();
+  assert.match(await confirm.textContent(),/Daily follow-up/);
+  await confirm.getByRole("button",{name:"Cancel"}).click();
+  await series.getByRole("button",{name:"Delete task"}).click();
+  await confirm.getByRole("button",{name:"Confirm deletion"}).click();
+  await tasks.getByText("4 of 4").waitFor();
+  assert.equal(await series.count(),0);
+  discover=true;
+  await button("Refresh tasks").click();
+  await suggestions.getByText("PAY-142 · 배포 검토를 부탁합니다.",{exact:true}).first().waitFor();
+  await tasks.getByText("4 of 4").waitFor();
+  await suggestions.getByRole("button",{name:"Accept",exact:true}).click();
+  assert.match(await confirm.textContent(),/PAY-142 · 배포 검토를 부탁합니다/);
+  await confirm.getByRole("button",{name:"Create task"}).click();
+  await tasks.getByText("5 of 5").waitFor();
+  assert.equal(await suggestions.count(),0);
+  assert.equal((await tasks.textContent()).includes("배포 검토를 부탁합니다."),false);
+  const panel=page.getByRole("region",{name:"Messenger assignments"});
+  await panel.getByRole("button",{name:"Check assignments"}).click();
+  const selectTask=panel.getByRole("button",{name:/Check readiness/});
+  await selectTask.click();
+  assert.equal(await panel.getByText(/Another user's work/).count(),0);
+  await panel.getByText("Task original-task · running").waitFor();
+  await panel.getByRole("button",{name:"Pause assignment"}).click();
+  await panel.getByText("Task original-task · paused").waitFor();
+  await panel.getByRole("button",{name:"Resume assignment"}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Resume work"}).click();
+  await panel.getByText("Task original-task · running").waitFor();
+  await checkViewports("Messenger assignments");
+  await panel.getByRole("button",{name:"Cancel assignment"}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Cancel work"}).click();
+  await panel.getByText("Task original-task · cancelled").waitFor();
+  mayReadAssignment=false;
+  await selectTask.click();
+  await panel.getByText(/Assignment unavailable/).waitFor();
+  assert.doesNotMatch(await panel.textContent(),/original-task|Check readiness/);
+  await button("Back to workspace").click();
+  await page.getByRole("heading", { name: "My Workspace" }).waitFor();
+
+  await button("Approval Inbox").click();
+  await page.getByLabel("Show requests").selectOption("awaiting_me");
+  await button("Review changes").click();
+  await page.getByText(/Jira target has changed/).waitFor();
+  assert.deepEqual(approvalCalls.at(-1),{action:"get",requestId:"apr-1"});
+  assert.ok(approvalCalls.some(c=>c.filter==="awaiting_me"));
+  assert.doesNotMatch(await page.locator("body").innerText(),/Waiting on Mina/);
+  await page.getByText("Verify QA first").waitFor();
+  await page.getByText("<script>untrusted</script>",{exact:true}).waitFor();
+  await checkViewports("Approval details");
+  await page.getByText("expired",{exact:true}).waitFor();
+  readApproval=false;
+  await button("Refresh approvals").click();
+  await page.getByRole("alert").waitFor();
+  assert.doesNotMatch(await page.locator("body").textContent(),/Verify QA first|untrusted|Review release/);
+  await button("Back to workspace").click();
 
   // Density Compact/Comfortable + Keyboard dialog Escape focus restoration
   const mainShell = page.getByRole("main");
@@ -336,6 +610,15 @@ try {
     themesVerified: ["light", "dark"],
     densitiesVerified: ["comfortable", "compact"],
     checksPassed: [
+      "approval_filters_detail_target_change_and_revocation",
+      "personal_checklist_manual_time_and_occurrence_history",
+      "my_tasks_project_inclusion_importance_and_capacity",
+      "verified_request_follow_up_preview_and_accept",
+      "my_tasks_candidate_merge_ignore_accept_and_revocation",
+      "my_tasks_four_views_my_day_smart_list_revocation",
+      "manual_order_and_smart_list_update_delete",
+      "personal_task_default_team_agent_selection_and_revocation",
+      "my_tasks_delegation_control_and_revocation",
       "keyboard_dialog_escape_focus_restore",
       "long_bilingual_korean_english_quote_no_overflow",
       "empty_states_studio_skills",

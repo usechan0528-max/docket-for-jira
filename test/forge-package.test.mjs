@@ -21,3 +21,13 @@ test("OpenAI egress requires explicit trial packaging",()=>{
   assert.equal(permissions(true).scopes["read:jira-work"].allowImpersonation,true);
   assert.deepEqual(permissions(true).external,{fetch:{backend:[{address:"https://api.openai.com"}]}});
 });
+
+test("only explicitly linked packages declare optional Confluence and interactive page reads",()=>{
+  for(const enabled of [false,true]){
+    const root=stage(false,enabled);
+    const config=parse(readFileSync(root+"/manifest.yml","utf8"));
+    assert.deepEqual(config.app.compatibility,enabled?{jira:{required:true},confluence:{required:false}}:undefined);
+    assert.deepEqual(config.permissions.scopes["read:page:confluence"],enabled?{}:undefined);
+    assert.equal(readFileSync(root+"/ui/dist/index.html","utf8").includes("data-confluence"),enabled);
+  }
+});

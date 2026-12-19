@@ -11,6 +11,8 @@ import type { KnowledgeConflict, StoredKnowledgeSource } from "../../src/domain/
 import type { LongTermMemoryEntry, MemoryProposal } from "../../src/domain/memory/types";
 import "./knowledge-memory.css";
 
+const HISTORY_LABEL = { create: "Approved", edit: "Edited", disable: "Disabled", enable: "Re-enabled", delete: "Deleted" } as const;
+
 export interface KnowledgeMemoryViewProps {
   readonly projectId?: string;
   readonly scopeLabel: string;
@@ -25,6 +27,8 @@ export interface KnowledgeMemoryViewProps {
   readonly onRejectProposal: (proposalId: string) => void;
   readonly onEditMemory?: (memory:LongTermMemoryEntry,text:string)=>void;
   readonly onDisableMemory: (memoryId: string) => void;
+  readonly onEnableMemory?: (memoryId: string) => void;
+  readonly agentNames?: Readonly<Record<string, string>>;
   readonly onDeleteMemory: (memoryId: string) => void;
   readonly onDisconnectSource: (sourceId: string) => void;
 }
@@ -43,6 +47,8 @@ export function KnowledgeMemoryView({
   onRejectProposal,
   onEditMemory,
   onDisableMemory,
+  onEnableMemory,
+  agentNames = {},
   onDeleteMemory,
   onDisconnectSource
 }: KnowledgeMemoryViewProps) {
@@ -93,6 +99,11 @@ export function KnowledgeMemoryView({
                       </span>
                     </div>
                     <p className="km-muted">Revision: {src.revision}</p>
+                    {src.syncStatus === "stale" && (
+                      <p className="km-muted">
+                        The source changed after it was pinned. It is not quoted until you disconnect it and connect the current version.
+                      </p>
+                    )}
                     <button type="button" onClick={() => onDisconnectSource(src.sourceId)}>
                       Disconnect
                     </button>
@@ -118,6 +129,11 @@ export function KnowledgeMemoryView({
                   {proposals.map((prop) => (
                     <li key={prop.proposalId} className="km-row">
                       <p>{prop.suggestedText}</p>
+                      <span className="docket-scope">
+                        {prop.source === "pattern_suggestion" ? "Proposed by " : "You asked "}
+                        {agentNames[prop.agentId] ?? prop.agentId}
+                        {prop.source === "pattern_suggestion" ? "" : " to remember this"}
+                      </span>
                       <p>{projectId && /^[1-9]\d*$/.test(projectId)
                         ? `Save this preference for project ${projectId} only?`
                         : "Enter a project ID to save this preference for that project only."}</p>
@@ -131,12 +147,15 @@ export function KnowledgeMemoryView({
                         >
                           Approve (Project only)
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onApproveProposal(prop.proposalId, "agent_common")}
+                        <Confirmation
+                          title="Use this memory in every project?"
+                          trigger="Approve (Agent common)"
+                          confirm="Save for all projects"
+                          onConfirm={() => onApproveProposal(prop.proposalId, "agent_common")}
                         >
-                          Approve (Agent common)
-                        </button>
+                          Agent-common memory follows this agent into every project. It cannot contain names, issue keys,
+                          links, IDs or quoted source text. Choose project only if you are unsure.
+                        </Confirmation>
                         <button type="button" onClick={() => onRejectProposal(prop.proposalId)}>
                           Reject
                         </button>
@@ -161,7 +180,9 @@ export function KnowledgeMemoryView({
                         {mem.memoryScope} · {mem.status}
                       </span>
                     </div>
-                    {mem.history?.map(change=><small key={change.version}>Edited · v{change.version} · {new Date(change.atMs).toLocaleString()}</small>)}
+                    {mem.history && mem.history.length>0 && <ul className="km-history" aria-label="Memory history">
+                      {mem.history.map((change,i)=><li key={i}><small>{HISTORY_LABEL[change.action]} · v{change.version} · {new Date(change.atMs).toLocaleString()}</small></li>)}
+                    </ul>}
                     {onEditMemory && mem.status==="Active" && <form key={mem.version} className="km-actions"
                       onSubmit={e=>{e.preventDefault();onEditMemory(mem,String(new FormData(e.currentTarget).get("text")).trim());}}>
                       <input name="text" aria-label="Edit memory" defaultValue={mem.text ?? ""} required />
@@ -171,6 +192,9 @@ export function KnowledgeMemoryView({
                       <button disabled={mem.status!=="Active"} type="button" onClick={() => onDisableMemory(mem.memoryId)}>
                         Disable
                       </button>
+                      {onEnableMemory && mem.status==="Disabled" && (
+                        <button type="button" onClick={() => onEnableMemory(mem.memoryId)}>Re-enable</button>
+                      )}
                       <Confirmation
                         title="Delete memory permanently?"
                         trigger="Delete"

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { RunService } from "./worker.js";
 import type {
@@ -34,8 +35,12 @@ import {
   type SkillDefinitionInput,
   type SkillSelectionInput,
   type SkillSelectionSource,
+  type SharedSkillOffer,
+  type SkillMountAgent,
+  type SkillMountView,
   type SkillShareRecord,
   type SkillStepBlock,
+  type SkillSubscriptionView,
   type SkillSubscription,
   type StoredSkillDefinition
 } from "../domain/skills/index.js";
@@ -58,11 +63,34 @@ interface PersistedSkillsState {
   mountedByAgent: Record<string, string[]>;
   subscriptions: Record<string, SkillSubscription>;
   procedureOccurrences: ProcedureOccurrence[];
+  /** Suggestion key to the time it may be offered again. Only the key is kept, never task text. */
+  dismissedSuggestions?: Record<string, number>;
 }
 
 interface ShareDirectoryEntry {
   ownerScope: LibraryScope;
   share: SkillShareRecord;
+  /** Absent on older entries, which were keyed by the bare skill ID. */
+  skillId?: string;
+}
+
+/** Opaque per-owner share reference. Local skill IDs repeat across owners and are never a directory key. */
+function shareKey(ownerScope: LibraryScope, skillId: string): string {
+  return "shr-" + createHash("sha256").update(libraryScopeKey(ownerScope) + "\n" + skillId).digest("hex").slice(0, 32);
+}
+
+function mountView(agent: SkillMountAgent, mounted: readonly string[]): SkillMountView {
+  return {
+    agentId: agent.agentId,
+    name: agent.name,
+    mounted,
+    effectiveCount: new Set([...agent.baseSkills, ...agent.deploymentExtras, ...mounted]).size,
+    limit: MAX_MOUNTED_SKILLS_PER_AGENT
+  };
+}
+
+function requesterFor(scope: LibraryScope, viaProjectId?: string): LibraryScope {
+  return viaProjectId ? { scopeType: "shared", installationId: scope.installationId, projectId: viaProjectId } : scope;
 }
 
 interface PersistedShareDirectory {
@@ -190,6 +218,8 @@ export interface RunSkillGuardedInput {
   readonly appEvent?: boolean;
   /** A supplied stop can only restrict execution. The installation ledger always governs admission. */
   readonly ledger?: Ledger;
+  /** Current project access of the caller, checked live. Required to run a project-offered subscription. */
+  readonly hasProjectAccess?: (projectId: string) => Promise<boolean>;
 }
 
 export interface RunSkillGuardedResult {
@@ -271,7 +301,8 @@ export class StudioSkillStore {
 
   async createSkill(
     scope: LibraryScope,
-    input: Omit<SkillDefinitionInput, "skillId"> & { readonly skillId?: string }
+    input: Omit<SkillDefinitionInput, "skillId"> & { readonly skillId?: string },
+    options?: { readonly requiresOwnerReview?: boolean }
   ): Promise<StoredSkillDefinition> {
     const now = this.nowIso();
     return this.updateResource<PersistedSkillsState, StoredSkillDefinition>(
@@ -281,6 +312,10 @@ export class StudioSkillStore {
       (state) => {
         const nextSeq = state.seq + 1;
         const skillId = input.skillId?.trim() || `skill-${nextSeq}`;
+        // A new skill never replaces an existing one, whatever ID the caller supplies.
+        if (state.skills[skillId]) {
+          throw new SkillDomainError("INVALID_INPUT", "A skill with this ID already exists.");
+        }
         const graph = buildPersistedSkillGraph(state.skills);
         const check = validateSkill({ ...input, skillId }, { skillGraph: graph });
         if (!check.ok) {
@@ -292,6 +327,7 @@ export class StudioSkillStore {
 
         const skill: StoredSkillDefinition = {
           ...input,
+          ...(options?.requiresOwnerReview ? { requiresOwnerReview: true } : {}),
           executionGrantsApplied:false,
           skillId,
           scope,
@@ -476,40 +512,240 @@ export class StudioSkillStore {
       SHARE_DIRECTORY_RESOURCE,
       emptyShareDirectory(),
       (dir) => {
-        const existing = dir.entries[skillId];
-        if (
-          existing &&
-          existing.share.active &&
-          libraryScopeKey(existing.ownerScope) !== libraryScopeKey(ownerScope)
-        ) {
-          throw new SkillDomainError(
-            "INVALID_INPUT",
-            `Shared skill ID '${skillId}' is already owned by another scope.`
-          );
+        const nextEntries = { ...dir.entries };
+        // Replace only this owner's older entry, which was keyed by the bare skill ID.
+        const legacy = nextEntries[skillId];
+        if (legacy && !legacy.skillId && libraryScopeKey(legacy.ownerScope) === libraryScopeKey(ownerScope)) {
+          delete nextEntries[skillId];
         }
-        if (!record.active) {
-          const nextEntries = { ...dir.entries };
-          if (
-            existing &&
-            libraryScopeKey(existing.ownerScope) === libraryScopeKey(ownerScope)
-          ) {
-            delete nextEntries[skillId];
-          }
-          return { state: { entries: nextEntries }, result: undefined };
-        }
-        return {
-          state: {
-            entries: {
-              ...dir.entries,
-              [skillId]: { ownerScope, share: record }
-            }
-          },
-          result: undefined
-        };
+        const key = shareKey(ownerScope, skillId);
+        if (record.active) nextEntries[key] = { ownerScope, skillId, share: record };
+        else delete nextEntries[key];
+        return { state: { entries: nextEntries }, result: undefined };
       }
     );
 
     return record;
+  }
+
+  /** Saves an edit as the next draft version. The published version stays in use until the draft is published. */
+  async updateSkill(
+    scope: LibraryScope,
+    skillId: string,
+    expectedVersion: number,
+    input: Omit<SkillDefinitionInput, "skillId">
+  ): Promise<StoredSkillDefinition> {
+    const now = this.nowIso();
+    return this.updateResource<PersistedSkillsState, StoredSkillDefinition>(
+      toStorageScope(scope), SKILLS_STATE_RESOURCE, emptySkillsState(), (state) => {
+        const entry = state.skills[skillId];
+        if (!entry || libraryScopeKey(entry.latest.scope) !== libraryScopeKey(scope)) {
+          throw new SkillDomainError("NOT_AVAILABLE", "Skill not found.");
+        }
+        if (entry.latest.version !== expectedVersion) {
+          throw new SkillDomainError("VERSION_CONFLICT", "Skill version mismatch.");
+        }
+        const check = validateSkill({ ...input, skillId }, { skillGraph: buildPersistedSkillGraph(state.skills) });
+        if (!check.ok) {
+          throw new SkillDomainError(check.code ?? "INVALID_INPUT", check.message ?? "Invalid skill.");
+        }
+        // Every edit is a new version. Stored versions are never rewritten.
+        const version = entry.latest.version + 1;
+        const updated: StoredSkillDefinition = {
+          ...input,
+          skillId,
+          scope,
+          version,
+          publishedVersion: entry.latest.publishedVersion,
+          status: "Draft",
+          executionGrantsApplied: false,
+          createdAt: entry.latest.createdAt,
+          updatedAt: now
+        };
+        return {
+          state: { ...state, skills: { ...state.skills, [skillId]: {
+            ...entry, latest: updated, versions: { ...entry.versions, [String(version)]: updated }
+          } } },
+          result: updated
+        };
+      });
+  }
+
+  /** Removes the skill, its mounts and its share. Subscribers lose it at once; independent clones remain. */
+  async deleteSkill(scope: LibraryScope, skillId: string, expectedVersion: number): Promise<void> {
+    await this.updateResource<PersistedSkillsState, void>(
+      toStorageScope(scope), SKILLS_STATE_RESOURCE, emptySkillsState(), (state) => {
+        const entry = state.skills[skillId];
+        if (!entry || libraryScopeKey(entry.latest.scope) !== libraryScopeKey(scope)) {
+          throw new SkillDomainError("NOT_AVAILABLE", "Skill not found.");
+        }
+        if (entry.latest.version !== expectedVersion) {
+          throw new SkillDomainError("VERSION_CONFLICT", "Skill version mismatch.");
+        }
+        const callers = [...buildPersistedSkillGraph(state.skills)]
+          .filter(([caller, targets]) => caller !== skillId && targets.includes(skillId));
+        if (callers.length > 0) {
+          throw new SkillDomainError("INVALID_INPUT", "Another skill runs this skill. Remove that step first.");
+        }
+        const skills = { ...state.skills };
+        delete skills[skillId];
+        const mountedByAgent = Object.fromEntries(Object.entries(state.mountedByAgent)
+          .map(([agentId, ids]) => [agentId, ids.filter((id) => id !== skillId)]));
+        return { state: { ...state, skills, mountedByAgent }, result: undefined };
+      });
+    await this.updateResource<PersistedShareDirectory, void>(
+      toExecutionScope(scope.installationId), SHARE_DIRECTORY_RESOURCE, emptyShareDirectory(), (dir) => {
+        const nextEntries = { ...dir.entries };
+        const legacy = nextEntries[skillId];
+        const key = shareKey(scope, skillId);
+        const ownsLegacy = legacy && !legacy.skillId && libraryScopeKey(legacy.ownerScope) === libraryScopeKey(scope);
+        if (!ownsLegacy && !nextEntries[key]) throw new Unchanged(undefined);
+        if (ownsLegacy) delete nextEntries[skillId];
+        delete nextEntries[key];
+        return { state: { entries: nextEntries }, result: undefined };
+      });
+  }
+
+  /**
+   * Equips one skill on exactly the listed agents. Each agent may carry at most 20 skills,
+   * counting its definition's own skills and deployment additions. A refusal changes nothing.
+   */
+  async setSkillMounts(
+    scope: LibraryScope,
+    skillRef: string,
+    agentIds: readonly string[],
+    agents: readonly SkillMountAgent[]
+  ): Promise<readonly SkillMountView[]> {
+    const known = new Set(agents.map((agent) => agent.agentId));
+    if (agentIds.some((id) => !known.has(id))) {
+      throw new SkillDomainError("NOT_AVAILABLE", "Agent not found.");
+    }
+    return this.updateResource<PersistedSkillsState, readonly SkillMountView[]>(
+      toStorageScope(scope), SKILLS_STATE_RESOURCE, emptySkillsState(), (state) => {
+        const own = state.skills[skillRef];
+        const usable = own ? own.latest.publishedVersion !== null : Boolean(state.subscriptions[skillRef]);
+        if (!usable && agentIds.length > 0) {
+          throw new SkillDomainError("NOT_AVAILABLE", "Only a published or subscribed skill can be equipped.");
+        }
+        const mountedByAgent = { ...state.mountedByAgent };
+        for (const agent of agents) {
+          const current = mountedByAgent[agent.agentId] ?? [];
+          const selected = agentIds.includes(agent.agentId);
+          const next = selected ? [...new Set([...current, skillRef])] : current.filter((id) => id !== skillRef);
+          if (selected && mountView(agent, next).effectiveCount > MAX_MOUNTED_SKILLS_PER_AGENT) {
+            throw new SkillDomainError(
+              "SKILL_MOUNT_LIMIT_EXCEEDED",
+              `Agent '${agent.name}' cannot carry more than ${MAX_MOUNTED_SKILLS_PER_AGENT} skills including deployment additions.`
+            );
+          }
+          mountedByAgent[agent.agentId] = next;
+        }
+        return { state: { ...state, mountedByAgent }, result: agents.map((agent) => mountView(agent, mountedByAgent[agent.agentId] ?? [])) };
+      });
+  }
+
+  async listSkillMounts(scope: LibraryScope, agents: readonly SkillMountAgent[]): Promise<readonly SkillMountView[]> {
+    const state = await this.readScopeState(scope);
+    return agents.map((agent) => mountView(agent, state.mountedByAgent[agent.agentId] ?? []));
+  }
+
+  /** Skills currently offered to the caller: directly, or through a project the caller can see right now. */
+  async listSharedOffers(requesterScope: LibraryScope, viaProjectId?: string): Promise<readonly SharedSkillOffer[]> {
+    const requester = requesterFor(requesterScope, viaProjectId);
+    const dir = await this.readShareDirectory(requesterScope.installationId);
+    const offers: SharedSkillOffer[] = [];
+    for (const [key, listed] of Object.entries(dir.entries)) {
+      if (libraryScopeKey(listed.ownerScope) === libraryScopeKey(requesterScope)) continue;
+      const shared = await this.resolveSharedEntry(requester, key, "use")
+        ?? await this.resolveSharedEntry(requester, key, "clone");
+      const version = shared?.entry.latest.publishedVersion;
+      const live = version ? shared.entry.versions[String(version)] : undefined;
+      if (!shared || !live || !shared.entry.share) continue;
+      offers.push({
+        shareId: key, name: live.name, kind: live.kind, description: live.description ?? "",
+        latestVersion: live.version,
+        permissions: shared.entry.share.permissions.filter((perm) => perm !== "edit"),
+        via: viaProjectId ? "project" : "member", ...(viaProjectId ? { projectId: viaProjectId } : {})
+      });
+    }
+    return offers;
+  }
+
+  async listSubscriptions(
+    scope: LibraryScope,
+    hasProjectAccess: (projectId: string) => Promise<boolean>
+  ): Promise<readonly SkillSubscriptionView[]> {
+    const state = await this.readScopeState(scope);
+    const views: SkillSubscriptionView[] = [];
+    for (const sub of Object.values(state.subscriptions)) {
+      if (libraryScopeKey(sub.subscriberScope) !== libraryScopeKey(scope)) continue;
+      const allowed = !sub.viaProjectId || await hasProjectAccess(sub.viaProjectId) === true;
+      const shared = allowed
+        ? await this.resolveSharedEntry(requesterFor(scope, sub.viaProjectId), sub.shareId ?? sub.skillId, "use") : null;
+      const pinned = shared?.entry.versions[String(sub.pinnedVersion)];
+      const latestVersion = shared?.entry.latest.publishedVersion ?? null;
+      // Once the grant is gone, nothing derived from the skill is shown, not even its name.
+      views.push(!shared || !pinned || latestVersion === null
+        ? { subscriptionId: sub.subscriptionId, name: null, pinnedVersion: sub.pinnedVersion, latestVersion: null, state: "revoked" }
+        : { subscriptionId: sub.subscriptionId, name: pinned.name, pinnedVersion: sub.pinnedVersion, latestVersion,
+            state: latestVersion > sub.pinnedVersion ? "update_available" : "current" });
+    }
+    return views;
+  }
+
+  /** Moves a subscription to another published version after the subscriber reviewed it. Never automatic. */
+  async repinSubscription(
+    scope: LibraryScope,
+    subscriptionId: string,
+    version: number,
+    hasProjectAccess: (projectId: string) => Promise<boolean>
+  ): Promise<SkillSubscription> {
+    const current = (await this.readScopeState(scope)).subscriptions[subscriptionId];
+    if (!current || libraryScopeKey(current.subscriberScope) !== libraryScopeKey(scope) ||
+        (current.viaProjectId && await hasProjectAccess(current.viaProjectId) !== true)) {
+      throw new SkillDomainError("NOT_AVAILABLE", "Subscription not found.");
+    }
+    const shared = await this.resolveSharedEntry(
+      requesterFor(scope, current.viaProjectId), current.shareId ?? current.skillId, "use");
+    if (shared?.entry.versions[String(version)]?.status !== "Active") {
+      throw new SkillDomainError("NOT_AVAILABLE", "That version is not available.");
+    }
+    return this.updateResource<PersistedSkillsState, SkillSubscription>(
+      toStorageScope(scope), SKILLS_STATE_RESOURCE, emptySkillsState(), (state) => {
+        const sub = state.subscriptions[subscriptionId];
+        if (!sub) throw new SkillDomainError("NOT_AVAILABLE", "Subscription not found.");
+        const next = { ...sub, pinnedVersion: version };
+        return { state: { ...state, subscriptions: { ...state.subscriptions, [subscriptionId]: next } }, result: next };
+      });
+  }
+
+  async unsubscribe(scope: LibraryScope, subscriptionId: string): Promise<void> {
+    await this.updateResource<PersistedSkillsState, void>(
+      toStorageScope(scope), SKILLS_STATE_RESOURCE, emptySkillsState(), (state) => {
+        if (!state.subscriptions[subscriptionId]) throw new SkillDomainError("NOT_AVAILABLE", "Subscription not found.");
+        const subscriptions = { ...state.subscriptions };
+        delete subscriptions[subscriptionId];
+        const mountedByAgent = Object.fromEntries(Object.entries(state.mountedByAgent)
+          .map(([agentId, ids]) => [agentId, ids.filter((id) => id !== subscriptionId)]));
+        return { state: { ...state, subscriptions, mountedByAgent }, result: undefined };
+      });
+  }
+
+  async dismissedSuggestionKeys(scope: LibraryScope): Promise<ReadonlySet<string>> {
+    const now = this.nowMs();
+    const dismissed = (await this.readScopeState(scope)).dismissedSuggestions ?? {};
+    return new Set(Object.entries(dismissed).filter(([, until]) => until > now).map(([key]) => key));
+  }
+
+  /** Hides a suggestion for 30 days. Accepting one hides it the same way once its draft exists. */
+  async dismissSuggestion(scope: LibraryScope, key: string): Promise<void> {
+    const until = this.nowMs() + 30 * 24 * 60 * 60 * 1000;
+    await this.updateResource<PersistedSkillsState, void>(
+      toStorageScope(scope), SKILLS_STATE_RESOURCE, emptySkillsState(), (state) => ({
+        state: { ...state, dismissedSuggestions: { ...Object.fromEntries(
+          Object.entries(state.dismissedSuggestions ?? {}).filter(([, at]) => at > this.nowMs())), [key]: until } },
+        result: undefined
+      }));
   }
 
   async revokeShare(ownerScope: LibraryScope, skillId: string): Promise<void> {
@@ -546,54 +782,62 @@ export class StudioSkillStore {
       SHARE_DIRECTORY_RESOURCE,
       emptyShareDirectory(),
       (dir) => {
-        const existing = dir.entries[skillId];
-        if (!existing || libraryScopeKey(existing.ownerScope) !== libraryScopeKey(ownerScope)) {
+        const keys = [shareKey(ownerScope, skillId), skillId].filter((key) => {
+          const existing = dir.entries[key];
+          return existing && existing.share.active &&
+            libraryScopeKey(existing.ownerScope) === libraryScopeKey(ownerScope);
+        });
+        if (keys.length === 0) {
           throw new Unchanged(undefined);
         }
-        return {
-          state: {
-            entries: {
-              ...dir.entries,
-              [skillId]: {
-                ...existing,
-                share: { ...existing.share, active: false }
-              }
-            }
-          },
-          result: undefined
-        };
+        const nextEntries = { ...dir.entries };
+        for (const key of keys) {
+          const existing = nextEntries[key]!;
+          nextEntries[key] = { ...existing, share: { ...existing.share, active: false } };
+        }
+        return { state: { entries: nextEntries }, result: undefined };
       }
     );
   }
 
+  /**
+   * Resolves a share by its opaque reference, or by the owner's skill ID for older callers.
+   * Both the directory and the owner's own record must still grant the permission.
+   */
   private async resolveSharedEntry(
     requesterScope: LibraryScope,
-    skillId: string,
+    reference: string,
     permission: SharePermission
-  ): Promise<{ ownerScope: LibraryScope; entry: PersistedSkillEntry } | null> {
+  ): Promise<{ ownerScope: LibraryScope; entry: PersistedSkillEntry; shareId: string } | null> {
     const dir = await this.readShareDirectory(requesterScope.installationId);
-    const dirEntry = dir.entries[skillId];
-    if (!dirEntry || !hasSharedPermission(dirEntry.ownerScope, dirEntry.share, requesterScope, permission)) {
-      return null;
+    // A bare skill ID is only accepted while it names one share. Two owners can hold the same ID.
+    if (!dir.entries[reference] && Object.values(dir.entries).filter(e => e.skillId === reference &&
+        hasSharedPermission(e.ownerScope, e.share, requesterScope, permission)).length > 1) return null;
+    for (const [key, dirEntry] of Object.entries(dir.entries)) {
+      const skillId = dirEntry.skillId ?? key;
+      if (key !== reference && skillId !== reference) continue;
+      if (!hasSharedPermission(dirEntry.ownerScope, dirEntry.share, requesterScope, permission)) continue;
+      const ownerState = await this.readScopeState(dirEntry.ownerScope);
+      const skillEntry = ownerState.skills[skillId];
+      if (!skillEntry || !hasSharedPermission(dirEntry.ownerScope, skillEntry.share, requesterScope, permission)) {
+        continue;
+      }
+      return { ownerScope: dirEntry.ownerScope, entry: skillEntry, shareId: key };
     }
-    const ownerState = await this.readScopeState(dirEntry.ownerScope);
-    const skillEntry = ownerState.skills[skillId];
-    if (!skillEntry || !hasSharedPermission(dirEntry.ownerScope, skillEntry.share, requesterScope, permission)) {
-      return null;
-    }
-    return { ownerScope: dirEntry.ownerScope, entry: skillEntry };
+    return null;
   }
 
   async subscribeSkill(
     subscriberScope: LibraryScope,
     skillId: string,
-    options: { readonly pinnedVersion: number }
+    options: { readonly pinnedVersion: number; readonly viaProjectId?: string }
   ): Promise<SkillSubscription> {
-    const shared = await this.resolveSharedEntry(subscriberScope, skillId, "use");
+    const shared = await this.resolveSharedEntry(requesterFor(subscriberScope, options.viaProjectId), skillId, "use");
     if (!shared) {
       throw new SkillDomainError("NOT_AVAILABLE", "Skill is not shared for subscription.");
     }
-    if (!shared.entry.versions[String(options.pinnedVersion)]) {
+    // Only a published version can be pinned. An owner's unpublished draft is never exposed.
+    if (shared.entry.versions[String(options.pinnedVersion)]?.status !== "Active") {
       throw new SkillDomainError(
         "NOT_AVAILABLE",
         `Skill version ${options.pinnedVersion} does not exist.`
@@ -609,10 +853,12 @@ export class StudioSkillStore {
         const nextSeq = state.seq + 1;
         const sub: SkillSubscription = {
           subscriptionId: `sub-${nextSeq}`,
-          skillId,
+          skillId: shared.entry.latest.skillId,
           subscriberScope,
           pinnedVersion: options.pinnedVersion,
-          subscribedAt: now
+          subscribedAt: now,
+          shareId: shared.shareId,
+          ...(options.viaProjectId ? { viaProjectId: options.viaProjectId } : {})
         };
         return {
           state: {
@@ -638,7 +884,11 @@ export class StudioSkillStore {
     if (!sub || libraryScopeKey(sub.subscriberScope) !== libraryScopeKey(subscriberScope)) {
       return false;
     }
-    const shared = await this.resolveSharedEntry(subscriberScope, sub.skillId, "use");
+    // A project-offered subscription needs the caller's project access, which only a live check can show.
+    if (sub.viaProjectId) {
+      return false;
+    }
+    const shared = await this.resolveSharedEntry(subscriberScope, sub.shareId ?? sub.skillId, "use");
     if (!shared) {
       return false;
     }
@@ -648,16 +898,18 @@ export class StudioSkillStore {
   async cloneSharedSkill(
     targetScope: LibraryScope,
     sourceSkillId: string,
-    options: { readonly newName: string; readonly skillId?: string }
+    options: { readonly newName: string; readonly skillId?: string; readonly viaProjectId?: string }
   ): Promise<StoredSkillDefinition> {
-    const shared = await this.resolveSharedEntry(targetScope, sourceSkillId, "clone");
-    if (!shared) {
+    const shared = await this.resolveSharedEntry(requesterFor(targetScope, options.viaProjectId), sourceSkillId, "clone");
+    const published = shared?.entry.latest.publishedVersion;
+    // The copy is taken from the published version. An unpublished draft is never handed out.
+    const source = published ? shared.entry.versions[String(published)] : undefined;
+    if (!shared || !source) {
       throw new SkillDomainError(
         "NOT_AVAILABLE",
         "Skill is not shared with clone permission."
       );
     }
-    const source = shared.entry.latest;
     return this.createSkill(targetScope, {
       skillId: options.skillId,
       name: options.newName,
@@ -895,7 +1147,11 @@ export class StudioSkillStore {
           ledger
         };
       }
-      const shared = await this.resolveSharedEntry(scope, sub.skillId, "use");
+      // A project-offered skill runs only while the caller can still see that project.
+      const projectAllowed = !sub.viaProjectId || await input.hasProjectAccess?.(sub.viaProjectId) === true;
+      const shared = projectAllowed
+        ? await this.resolveSharedEntry(requesterFor(scope, sub.viaProjectId), sub.shareId ?? sub.skillId, "use")
+        : null;
       if (!shared) {
         return {
           status: "blocked",
@@ -971,7 +1227,11 @@ export class StudioSkillStore {
         };
       }
 
-      skill = scopeState.skills[decision.skillId]?.latest;
+      const owned = scopeState.skills[decision.skillId];
+      // While the next version is an unpublished draft, the published version keeps running.
+      skill = owned && owned.latest.status === "Draft" && owned.latest.publishedVersion !== null
+        ? owned.versions[String(owned.latest.publishedVersion)] ?? owned.latest
+        : owned?.latest;
       if (!skill) {
         return {
           status: "blocked",

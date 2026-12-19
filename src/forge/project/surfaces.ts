@@ -1,7 +1,7 @@
 import { checkInstructionDraft, draftKey, normaliseDraft } from "../../domain/review/instructions.js";
 import type { InstructionDraft } from "../../domain/review/instructions.js";
-import { issueTally, waitingOn } from "../../domain/requests/views.js";
-import type { IssueTally, WaitingGroup, WaitingTab } from "../../domain/requests/views.js";
+import { compareEntries, dueBucket, issueTally, waitingOn } from "../../domain/requests/views.js";
+import type { IssueTally, WaitingEntry, WaitingGroup, WaitingTab } from "../../domain/requests/views.js";
 import type { AccountId, AssessedRequest, IssueAssessment, RequestPolicy, StateReason } from "../../domain/requests/types.js";
 import type { ProjectRuntime } from "./runtime.js";
 import type { ActivityRow } from "./types.js";
@@ -188,6 +188,14 @@ export class ProjectReviewService {
     return visible;
   }
 
+  /** Personal-only projection. Apply team decisions first, then the viewer's hidden list. */
+  async personalRequests(viewer: AccountId): Promise<AssessedRequest[]> {
+    const hidden = this.hidden.get(viewer);
+    return (await this.visibleAssessments(viewer)).flatMap(a => a.requests.filter(r =>
+      r.issueId === a.issueId && (r.state === "waiting" || r.state === "needs_review") &&
+      !hidden?.has(r.id) && (r.requesterId === viewer || r.responderIds.includes(viewer))));
+  }
+
   async visibleIssueIds(viewer:AccountId) {
     return new Set((await this.visibleAssessments(viewer)).map(a=>a.issueId));
   }
@@ -236,11 +244,21 @@ export class ProjectReviewService {
   }
 
   /** Review inbox: unresolved requests and open reports, kept apart; reports are not counted as requests. */
-  async needsReview(viewer: AccountId): Promise<{ requests: AssessedRequest[]; reports: Report[] }> {
+  async needsReview(viewer: AccountId, options: { timeZone?: string } = {}): Promise<{ requests: Array<WaitingEntry & { issueKey: string }>; reports: Report[] }> {
     const visible = await this.visibleAssessments(viewer);
     const readable = new Set(visible.map(a => a.issueId));
+    const now = this.options.clock();
     return {
-      requests: visible.flatMap(a => a.requests.filter(r => r.state === "needs_review")),
+      requests: visible.flatMap(a => a.requests.filter(r => r.state === "needs_review").map(r => {
+        const { bucket, assumedUtc } = dueBucket(r, now, options.timeZone);
+        return {
+          ...r,
+          issueKey: a.issueKey,
+          bucket,
+          assumedUtc,
+          risks: bucket === "overdue" ? [...r.risks, "overdue" as const] : [...r.risks]
+        };
+      })).sort(compareEntries),
       reports: this.reports.filter(r => r.open && readable.has(r.issueId)).map(r => ({ ...r }))
     };
   }

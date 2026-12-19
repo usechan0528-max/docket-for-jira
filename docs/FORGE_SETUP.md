@@ -27,6 +27,12 @@ try {
 }
 ```
 
+## 선택적 Confluence 페이지 연결
+
+기본 패키지와 `npm run forge:stage`는 Jira 전용이다. P10에서 Confluence 페이지를 참조하는 빌드는 `npm run build` 후 `node scripts/forge-package.mjs --confluence`로 준비한다. 출력된 폴더에만 [Jira 필수·Confluence 선택 설정](https://developer.atlassian.com/platform/forge/app-compatibility/)과 [페이지 읽기 권한](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/#api-pages-id-get) `read:page:confluence`가 추가된다. Confluence 백그라운드 대리 조회와 쓰기 권한은 추가하지 않는다. 기존 설치에 반영하기 전 호환성 변경과 관리자 동의가 필요한지 확인한다.
+
+실사이트 검증에서는 같은 사이트에 Confluence를 연결하고 Knowledge에서 숫자 페이지 ID를 입력한다. 게시된 현재 버전의 제목과 섹션을 확인하고 Live와 Pinned에서 원문을 변경한 뒤 인용 상태를 비교한다. 사용자 권한이나 앱 연결을 회수하면 목록·검색·인용과 파생 건수에서 해당 페이지가 빠져야 한다. 다른 사이트의 ID나 페이지 본문을 직접 입력해 연결할 수 없다.
+
 ## 스토리지와 실행 점검
 
 - 현재 매니페스트에는 `read:jira-work`와 `storage:app`이 있다. 백그라운드 사용자 조회를 위해 [Forge 권한 명세](https://developer.atlassian.com/platform/forge/manifest-reference/permissions/)에 따라 read:jira-work에만 allowImpersonation을 설정했다. Jira 쓰기 권한은 요청하지 않는다. 시간별 `migration-hourly` 실행 전에 읽기에서 `SQL_EXECUTION_ERROR`가 발생하면 `CREATE TABLE IF NOT EXISTS`를 실행하고 한 번만 다시 읽는다. 재실행 시 기존 데이터가 유지되어야 한다.

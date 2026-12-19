@@ -1,6 +1,6 @@
 # Docket for Jira — Codegeist 2026 Submission Draft (English)
 
-> **Release Gate Notice**: This submission package is a pre-release draft synchronized with the Round 4 repository build (`manifest.yml`, `nodejs26.x`). Items marked `[PENDING]` require: (1) full two-site read-only verification (`M01`–`M10`, `T01`–`T08`), (2) authorized model & write verification, (3) Track C live Jira UI acceptance, (4) Track A same-build full regression (`P01`–`P19`, `A01`–`A37`), (5) Track B Rovo adoption decision, and (6) explicit owner approval before any external Devpost submission or public sharing.
+> Internal draft for the Round 5 review. The [development results](../qa/results/development/README.md) combine multiple builds. Of 180 cases, 169 passed and 11 remained blocked. Recheck the reviewer build, remove unverified claims and obtain owner approval before publication.
 
 ## 1. Track & Category Selection
 
@@ -26,35 +26,30 @@ Software teams routinely miss critical approvals, QA handoffs, and follow-up obl
 
 - **Registered Forge Modules (`manifest.yml`)**:
   - Surfaces: `jira:globalPage`, `jira:projectPage`, `jira:projectSettingsPage`, `jira:issuePanel` serving Custom UI bundle `ui/dist`.
-  - Storage & Async Runtime: `sql` (`docket-sql`, MySQL) optimistic-concurrency `RevisionStore`, lifecycle/Jira event triggers (`initialize-storage`, `jira-project-events`), scheduled triggers (`project-reconcile`, `scheduled-messages`, `migration-hourly`), and queue consumers (`messenger-worker`, `release-review-worker`, `run-worker`).
+  - Forge SQL stores versioned records. The project, messenger, release review and run workers process queued tasks. Scheduled reconciliation checks for missed changes.
   - Current Read-Only Permissions: `read:jira-work` (`allowImpersonation: true`) and `storage:app` only (`write:jira-work` and Guardian remain disabled until the two-site read-only gate passes).
-- **Round 4 Model Policy & Egress Transparency**:
-  - Deployed development build `2.3.0` currently declares Forge-hosted `llm: docket-model` (`claude`) with live model calls held pending explicit grants.
-  - Round 4 targets direct **Anthropic Claude API** (`https://api.anthropic.com`) via an operator-owned key supplied exclusively through Forge encrypted backend variable `ANTHROPIC_API_KEY` (never in client code, UI, logs, fixtures, or Git). Every call requires an exact active model ID, scoped per-installation grant, approved pricing, and budget reservation — with **no silent provider fallback** to Forge-hosted billing.
-  - **Runs on Atlassian Eligibility Note**: `[PENDING: Track A final egress & install-consent disclosure once backend egress to https://api.anthropic.com is authorized in manifest.yml]`.
-- **Strict Permission, Isolation & Recovery Guarantees (P01–P19)**:
-  - Every Jira read uses `asUser()` and revalidates project, issue, and comment access per request; restricted comments (`visibility !== "public"`) are excluded.
-  - Personal AI Teams and Project Shared AI Teams never auto-delegate to each other or exchange private material, notes, or memories.
-  - Partial evidence feeds or callers with > 50 projects render explicit **Unavailable** states rather than misleading zero counts; revoking access immediately purges Pinned knowledge chunks, invalidates derived ledger rows, and removes derived counts.
-  - Interrupted channel revocations are detected and retried before any channel restoration so revoked grants are never revived.
+- **Model access and data transfer**
+  - The manifest allows backend requests to `https://api.anthropic.com`. The operator supplies `ANTHROPIC_API_KEY` through an encrypted Forge variable. Scoped grants, pricing and budget checks apply, with **no silent provider fallback**.
+  - The last recorded development build `3.19.0` had temporary model grants removed. Installing the app alone does not enable paid analysis. The Forge CLI reported this build as ineligible for Runs on Atlassian. Recheck the final manifest and installation consent before sharing a link.
+  - Before activating analysis, explain which synthetic Jira content may leave Atlassian. Keep restricted comments out of shared analysis. If authorization expires, stop the exercise and ask the operator to check the grant.
 
 ## 4. Role-Based Reviewer Setup & Verification Guide
 
 > Use **synthetic test data only** (`docs/submission/SYNTHETIC_DEMO_SCRIPT.md`). Never connect customer projects or production credentials.
 
 ### Prerequisites
-- Install Docket via `[PENDING: live reviewer install link]` on a Jira Cloud test site.
-- Note on multi-account live testing: during Round 3/4 development, single-account baseline observations were verified on two Forge development sites (`QA KAN` and `Dev DD`, build `2.3.0`, read-only), while live second-account tests were deferred by owner request and covered via automated fake-Jira tests. Reviewers with two test accounts can verify both roles below:
+1. A site administrator opens [PENDING: verified reviewer installation link], selects the uninstalled Jira Cloud test site, checks the app identity and permissions, and installs the frozen build. Stop if the site or scopes differ from the release checklist.
+2. For the independent installation test, choose a fresh project key and create a synthetic issue. Record the key, open the project page and the issue's Completion Check panel, and verify both resolve to that issue. An existing installation with a new project only tests project discovery.
+3. If consent is declined, confirm that access remains unavailable. Reopen the link with the authorized site administrator and retry on the same site. If setup is incomplete, record the failed step and build. Never paste credentials into a Jira issue.
+4. Use two authorized test accounts. A project administrator checks Agent Settings and a project member checks the issue panel. If the model is disabled, limit the walkthrough to existing authorized results and record new analysis as blocked.
 
-### Role A — Project Admin (`Mina Park`)
-1. Open **Project Settings -> Agent Settings**: verify initial state (`Off`), toggle manual/automatic mode, pause/resume (existing results stay visible while paused), and restore settings cleanly.
-2. Open **Project Page -> Studio**: create, publish, and deploy one shared Project AI Team (max 15 AI members), manage explicit human participant grants (`Send` / `Pin`), and verify channel status & recovery controls.
-3. Open **Global Page -> My Workspace**: create a personal AI Team, test Playground preview (0 live writes), run Skills under the unified installation ledger, connect a Markdown doc in Knowledge, verify stale citation checks & Pinned revocation purge, and test opt-in Work Insights / Work Coach with My Tasks.
+### Project administrator
+Record the initial configuration. On an approved test project, check manual and automatic analysis, pause and resume, then restore the initial settings. Compare the project list with the issue panel after refresh.
 
-### Role B — Project Member, Non-Admin (`Jin Kim`)
-1. Open **Project Settings -> Agent Settings**: verify safe `AccessError` denial with zero admin controls leaked.
-2. Open **Project Page -> Waiting On / Completion Check** and **Issue Panel**: verify Jira status is separated from Docket fulfillment, restricted comments and admin-only issues are absent from summaries and counts, and zero Jira writes occur.
-3. Verify error recovery: trigger installation emergency stop (or revoke task/source access) and confirm derived counts immediately drop to `0` or `Unavailable` without stale UI remnants.
+### Project member
+Open a synthetic issue marked Done. Compare the named responder, quoted request and decision in Completion Check with Waiting On. A promise leaves approval outstanding. An explicit approval can fulfil it. A withdrawal requires review. Verify that a stale draft cannot be copied. Do not post a follow-up.
+
+Confirm that the member cannot access administrator controls. If the issue becomes inaccessible, reopen the panel and previous links. Record any stale quote, count or action as a failed access check. Ask the authorized administrator to restore the test state.
 
 ## 5. AI Tooling, Open-Source & Usability Disclosure
 

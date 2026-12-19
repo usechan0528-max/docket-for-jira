@@ -54,6 +54,32 @@ function allowedCommands(room: RoomView) {
   return MESSENGER_COMMANDS.filter(command => room.commands.includes(command));
 }
 
+const descriptions: Record<MessengerCommand, string> = {
+  "/task": "Ask an agent to help with a task.",
+  "/assign": "Delegate work. For a weekly task, try @qa PAY-142 every Monday 10:00 KST verify report link.",
+  "/status": "Reply to a task to check its progress.",
+  "/schedule": "Write a message and set the delivery date and time.",
+  "/stop": "Reply to pause a meeting or cancel a task or report.",
+  "/meeting": "Start a discussion with the agents you mention.",
+  "/review": "Ask agents to review your request.",
+  "/report": "Request a private draft. Start with High for a leader review or Normal for a batch.",
+  "/summary": "Show pinned messages and recent updates.",
+  "/skill": "Open Skills.",
+  "/remember": "Open Knowledge.",
+  "/approval": "Open the approval inbox.",
+  "/help": "Show commands available in this conversation."
+};
+
+export function CommandHelp({room}: {room: RoomView}) {
+  if (!room.canSend || !room.commands.includes("/help")) return null;
+  return <section aria-label="Command help">
+    <h3>Available commands</h3>
+    <ul>{allowedCommands(room).map(command => (
+      <li key={command}><strong>{command}</strong> {descriptions[command]}</li>
+    ))}</ul>
+  </section>;
+}
+
 export function composeMessage(room: RoomView, draft: Draft) {
   const text = draft.text.trim();
   if (!room.canSend || !text || text.length > 12000) return null;

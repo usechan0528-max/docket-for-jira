@@ -29,6 +29,8 @@ test("all four Docket entry points use the same Custom UI and server-bound read-
 test("project events and reconciliation use separate trusted handlers",()=>{
   const {modules}=parse(readFileSync("manifest.yml","utf8"));
   assert.ok(modules.function.some(f=>f.handler==="analysis.consume" && f.timeoutSeconds===120));
+  // QA and PM run in one delivery: two model timeouts plus writes, kept within the 180 s stage lease.
+  assert.ok(modules.function.some(f=>f.handler==="review.consume" && f.timeoutSeconds===180));
   const intake=modules.trigger.find(t=>t.function==="project-event");
   assert.ok(intake.events.includes("avi:jira:updated:issue"));
   assert.ok(modules.scheduledTrigger.some(t=>t.function==="project-sync"));

@@ -105,10 +105,13 @@ try {
             return {ok:true,data:{version:2}};
           }
           if(action==="activity")return {ok:true,data:{items:[{change:"approval_withdrawn",requestId:"31/C1#2",from:"fulfilled",
-            to:"needs_review",policyVersion:"policy-2",at:"2026-12-19T05:00:00Z"}]}};
+            to:"needs_review",policyVersion:"policy-2",resultVersion:2,at:"2026-12-19T05:00:00Z"}]}};
           if(action==="followUp.preview")return {ok:true,data:{text:"Please review PAY-42.",resultVersion:2}};
           if(action==="followUp.copy")return {ok:false,code:"STALE_DRAFT"};
-          if(action==="waitingOn") return {ok:true,data:[{requests:[{id:"Q1",kind:"approval",deliverable:"Review package",responderIds:["QA"],state:"waiting",replyLinked:true}]}]};
+          if(action==="needsReview") return {ok:true,data:{requests:[{id:"Q2",issueKey:"PAY-43",kind:"approval",deliverable:"Release",
+            due:{kind:"explicit",date:"2026-12-17"},bucket:args.payload.timeZone?"today":"overdue",assumedUtc:!args.payload.timeZone,
+            responderIds:["QA"],state:"needs_review",reasons:["conditional"],replyLinked:true}],reports:[]}};
+          if(action==="waitingOn") return {ok:true,data:[{requests:[{id:"Q1",kind:"approval",deliverable:"Review package",due:{kind:"explicit",date:"2026-12-17"},bucket:"overdue",assumedUtc:true,responderIds:["QA"],state:"waiting",reasons:["promised"],replyLinked:true}]}]};
           if(action==="analysis.analyzeNow") return {ok:false,code:"DISABLED"};
           if(action==="completionCheck") return {ok:true,data:{label:"0/1 fulfilled",jiraStatus:{name:"Done"},sections:{waiting:[]}}};
           return {ok:false};
@@ -160,6 +163,8 @@ try {
   await button("Back to project").click();
   await button("Waiting On").click();
   await page.getByText("Review package",{exact:true}).waitFor();
+  assert.equal(await page.getByText("Overdue · 2026-12-17 (UTC)",{exact:true}).count(),1);
+  assert.equal(await page.getByText("Reason · promised",{exact:true}).count(),1);
   await button("Preview follow-up").click();
   await page.getByText("Please review PAY-42.").waitFor();
   await button("Copy draft").click();
@@ -167,12 +172,31 @@ try {
   assert.equal(await page.getByText("Please review PAY-42.").count(),0);
   await button("Needs my reply").click();
   await page.getByText("Review package",{exact:true}).waitFor();
+  assert.equal(await page.getByText("Overdue · 2026-12-17 (UTC)",{exact:true}).count(),1);
+  assert.equal(await page.getByText("Reason · promised",{exact:true}).count(),1);
   assert.equal(await button("Preview follow-up").count(),0);
   await responsive("waiting");
+  await button("Back to project").click();
+  await button("Risks").click();
+  await page.getByText(/PAY-43 .* Release/).waitFor();
+  const zone = page.getByRole("combobox",{name:"Deadline time zone"});
+  await zone.selectOption("utc");
+  await page.getByText(/Overdue .*2026-12-17 .*UTC/).waitFor();
+  await zone.selectOption("Asia/Seoul");
+  await page.getByText(/Due today .*2026-12-17/).waitFor();
+  await page.getByText(/Reason .* conditional/).waitFor();
+  await responsive("risks");
   await button("Back to project").click();
   await button("Agent Activity").click();
   await page.getByText(/fulfilled → needs review/).waitFor();
   await page.getByText(/policy-2/).waitFor();
+  await page.getByText(/Result v2/).waitFor();
+  const activityResult = page.locator('[data-page="Agent Activity"] .docket-reveal');
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  assert.equal(await activityResult.evaluate(el=>getComputedStyle(el).animationDuration),"0.18s");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  assert.equal(await activityResult.evaluate(el=>getComputedStyle(el).animationName),"none");
+  await page.emulateMedia({reducedMotion:"no-preference"});
   await button("Back to project").click();
   await button("Private release team").click();
   await button("Create team").click();
@@ -346,10 +370,24 @@ try {
   await button("Check status").click();
   await page.getByText("Checking conversations…").waitFor();
   assert.doesNotMatch(await page.locator("body").textContent(), /Check release|Check pending approvals/);
+  const placeholder = page.locator('[data-skeleton="Messenger"] .skeleton-content');
+  await placeholder.waitFor();
+  await placeholder.locator(".skeleton-composer").waitFor();
+  await responsive("messenger loading");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  assert.equal(await placeholder.evaluate(el=>getComputedStyle(el).animationName),"none");
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  assert.equal(await placeholder.evaluate(el=>getComputedStyle(el).animationName),"docket-pulse");
   verifyRoom.resolve();
   verifyRoom=undefined;
   await page.getByText(/T1.*paused/).waitFor();
   await page.getByText("Review the build",{exact:true}).waitFor();
+  assert.equal(await placeholder.count(),0);
+  const reveal = page.locator(".docket-reveal").filter({has:page.locator(".messenger-grid")});
+  assert.equal(await reveal.evaluate(el=>getComputedStyle(el).animationName),"docket-reveal");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  assert.equal(await reveal.evaluate(el=>getComputedStyle(el).animationName),"none");
+  await page.emulateMedia({reducedMotion:"no-preference"});
   await responsive("messenger");
   await button("Close").focus();
   await page.keyboard.press("Escape");

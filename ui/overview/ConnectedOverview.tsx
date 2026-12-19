@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "../components/Skeleton";
 import React, { useEffect, useState } from "react";
 import { DEFAULT_PERSONAL_WIDGET_ORDER, type OverviewViewModel } from "../../src/domain/overview/index";
 import { AccessError, StatusNote } from "../components/Workspace";
@@ -51,7 +52,7 @@ export function ConnectedOverview({
   }
 
   if (status === "error") return <AccessError onRetry={() => void refresh()} />;
-  if (status === "loading" || !overview) return <p role="status">Loading Overview…</p>;
+  if (status === "loading" || !overview) return <LoadingSkeleton layout="Overview" shared={scope === "shared"}>Loading Overview…</LoadingSkeleton>;
 
   return (
     <div className="overview-connected">

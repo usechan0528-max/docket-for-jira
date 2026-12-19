@@ -47,8 +47,18 @@ const FORBIDDEN_COMMON_MEMORY_PATTERNS: readonly RegExp[] = [
   /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/, // Email addresses
   /\bacc-[a-z0-9_-]+\b/i, // Account IDs
   /\bproj-[a-z0-9_-]+\b/i, // Project IDs
-  /@[A-Za-z0-9_.-]+/ // Mentions
+  /@[A-Za-z0-9_.-]+/, // Mentions
+  /\bhttps?:\/\/|\bwww\./i, // Links back to a source
+  /\b[0-9a-f]{24}\b/i, // Atlassian account IDs (legacy form)
+  /\b\d{3,}:[0-9a-f-]{8,}\b/i, // Atlassian account IDs (prefixed form)
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i, // UUIDs
+  /\b\d{5,}\b/, // Long numeric identifiers
+  /["\u201c\u300c][^"\u201d\u300d\n]{40,}["\u201d\u300d]/, // Quoted passages copied from a source
+  /^\s*>/m // Quoted source lines
 ];
+
+// A reusable preference is short. Longer text is treated as copied source material.
+const MAX_COMMON_MEMORY_LENGTH = 500;
 
 interface PersistedKnowledgeRecord {
   source: StoredKnowledgeSource;
@@ -113,7 +123,8 @@ function hasDirectivePattern(text: string): boolean {
 }
 
 function containsProjectOrPersonalIdentifier(text: string): boolean {
-  return FORBIDDEN_COMMON_MEMORY_PATTERNS.some((pattern) => pattern.test(text));
+  return text.length > MAX_COMMON_MEMORY_LENGTH ||
+    FORBIDDEN_COMMON_MEMORY_PATTERNS.some((pattern) => pattern.test(text));
 }
 
 function utcDayKey(ms: number): string {
@@ -544,6 +555,29 @@ export class StudioKnowledgeMemoryStore {
    * or structured PDF/DOCX/Excel/user-authored/approved-decision sources.
    * Records parse_failed cleanly without throwing when parsing fails.
    */
+  /**
+   * Replaces a connected source with its current revision. Nothing is written when the source
+   * was disconnected, revoked or already changed meanwhile, so a removed source never returns.
+   */
+  async refreshDocument(
+    scope: LibraryScope,
+    docInput: ConnectDocumentInput,
+    fromRevision: string
+  ): Promise<StoredKnowledgeSource | null> {
+    const parsed = parseDocumentSections(docInput);
+    if (!parsed.ok) return null;
+    const record = buildPersistedRecord(scope, { ...docInput, parseStatus: "synced", sections: parsed.sections }, this.nowIso());
+    return this.updateResource<PersistedKnowledgeState, StoredKnowledgeSource | null>(
+      toStorageScope(scope), KNOWLEDGE_STATE_RESOURCE, emptyKnowledgeState(), (state) => {
+        const existing = state.records[docInput.sourceId]?.source;
+        if (!existing || existing.syncStatus === "revoked" || existing.revision !== fromRevision) {
+          throw new Unchanged<StoredKnowledgeSource | null>(null);
+        }
+        return { state: { records: { ...state.records, [docInput.sourceId]: record } }, result: record.source };
+      }
+    );
+  }
+
   async connectDocument(
     scope: LibraryScope,
     docInput: ConnectDocumentInput
@@ -990,6 +1024,11 @@ export class StudioKnowledgeMemoryStore {
         if (cooldownUntil !== undefined && now < cooldownUntil) {
           throw new Unchanged<MemoryProposal | null>(null);
         }
+        // A pattern that is waiting or was approved is settled, including after its memory was deleted.
+        if (Object.values(state.proposals).some((p) => libraryScopeKey(p.scope) === sKey &&
+            p.agentId === input.agentId && p.patternKey === input.patternKey && p.status !== "Rejected")) {
+          throw new Unchanged<MemoryProposal | null>(null);
+        }
 
         const timestamps = (state.patternHistory[patId] ?? []).filter(
           (ts) => ts >= now - THIRTY_DAYS_MS && ts <= now
@@ -1141,7 +1180,8 @@ export class StudioKnowledgeMemoryStore {
           status: "Active",
           expiresAtMs: decision.expiresAtMs ?? null,
           createdAtMs: now,
-          updatedAtMs: now
+          updatedAtMs: now,
+          history: [{ action: "create", version: 1, atMs: now }]
         };
 
         return {
@@ -1236,7 +1276,9 @@ export class StudioKnowledgeMemoryStore {
         const entry = state.longTerm[memoryId];
         if (!entry || libraryScopeKey(entry.scope) !== libraryScopeKey(scope) ||
             entry.status !== "Active" || entry.version !== expectedVersion ||
-            (entry.expiresAtMs !== null && now >= entry.expiresAtMs) || !text.trim()) {
+            (entry.expiresAtMs !== null && now >= entry.expiresAtMs) || !text.trim() ||
+            // An edit must not smuggle identifiers into memory reused across projects.
+            (entry.memoryScope === "agent_common" && containsProjectOrPersonalIdentifier(text))) {
           throw new MemoryDomainError("NOT_AVAILABLE", "Memory edit unavailable.");
         }
         const version = entry.version + 1;
@@ -1261,13 +1303,15 @@ export class StudioKnowledgeMemoryStore {
       emptyMemoryState(),
       (state) => {
         const entry = state.longTerm[memoryId];
-        if (!entry || libraryScopeKey(entry.scope) !== target) {
+        // Deleted or expired entries stay as they are and cannot be revived as Disabled.
+        if (!entry || libraryScopeKey(entry.scope) !== target || entry.status !== "Active") {
           throw new MemoryDomainError("NOT_AVAILABLE", "Memory not found.");
         }
         const disabled: LongTermMemoryEntry = {
           ...entry,
           status: "Disabled",
-          updatedAtMs: now
+          updatedAtMs: now,
+          history: [...(entry.history ?? []), { action: "disable", version: entry.version, atMs: now }]
         };
         return {
           state: {
@@ -1278,6 +1322,84 @@ export class StudioKnowledgeMemoryStore {
             }
           },
           result: disabled
+        };
+      }
+    );
+  }
+
+  /** Only the owner's explicit action returns a disabled entry to use. Deleted or expired entries stay gone. */
+  async enableMemory(scope: LibraryScope, memoryId: string): Promise<LongTermMemoryEntry> {
+    const now = this.nowMs();
+    const target = libraryScopeKey(scope);
+    return this.updateResource<PersistedMemoryState, LongTermMemoryEntry>(
+      toStorageScope(scope),
+      MEMORY_STATE_RESOURCE,
+      emptyMemoryState(),
+      (state) => {
+        const entry = state.longTerm[memoryId];
+        if (!entry || libraryScopeKey(entry.scope) !== target || entry.status !== "Disabled" ||
+            entry.text === null || (entry.expiresAtMs !== null && now >= entry.expiresAtMs)) {
+          throw new MemoryDomainError("NOT_AVAILABLE", "Memory not found.");
+        }
+        const enabled: LongTermMemoryEntry = {
+          ...entry,
+          status: "Active",
+          updatedAtMs: now,
+          history: [...(entry.history ?? []), { action: "enable", version: entry.version, atMs: now }]
+        };
+        return { state: { ...state, longTerm: { ...state.longTerm, [memoryId]: enabled } }, result: enabled };
+      }
+    );
+  }
+
+  /**
+   * An improvement an agent proposes on its own. It is only ever a pending proposal:
+   * nothing is stored or applied until the owner approves it. A pattern that is waiting,
+   * was already approved (even if its memory was later deleted) or was recently rejected
+   * is not proposed again.
+   */
+  async proposeAgentMemory(
+    scope: LibraryScope,
+    input: { readonly agentId: string; readonly patternKey: string; readonly text: string }
+  ): Promise<MemoryProposal | null> {
+    const now = this.nowMs();
+    const sKey = libraryScopeKey(scope);
+    const patId = `${sKey}:${input.agentId}:${input.patternKey}`;
+    const agentDayKey = `${sKey}:${input.agentId}`;
+    const text = input.text.trim();
+    return this.updateResource<PersistedMemoryState, MemoryProposal | null>(
+      toStorageScope(scope),
+      MEMORY_STATE_RESOURCE,
+      emptyMemoryState(),
+      (state) => {
+        const cooldownUntil = state.rejectionCooldownUntil[patId];
+        const today = utcDayKey(now);
+        if (!text || (cooldownUntil !== undefined && now < cooldownUntil) ||
+            state.lastProposalDayByAgent[agentDayKey] === today ||
+            Object.values(state.proposals).some((p) => libraryScopeKey(p.scope) === sKey &&
+              p.agentId === input.agentId && p.patternKey === input.patternKey && p.status !== "Rejected")) {
+          throw new Unchanged<MemoryProposal | null>(null);
+        }
+        const nextSeq = state.seq + 1;
+        const proposal: MemoryProposal = {
+          proposalId: `memprop-${nextSeq}`,
+          scope,
+          agentId: input.agentId,
+          patternKey: input.patternKey,
+          suggestedText: text,
+          source: "pattern_suggestion",
+          recommendedScope: "project_only",
+          status: "Pending",
+          createdAtMs: now
+        };
+        return {
+          state: {
+            ...state,
+            seq: nextSeq,
+            lastProposalDayByAgent: { ...state.lastProposalDayByAgent, [agentDayKey]: today },
+            proposals: { ...state.proposals, [proposal.proposalId]: proposal }
+          },
+          result: proposal
         };
       }
     );
@@ -1301,28 +1423,53 @@ export class StudioKnowledgeMemoryStore {
         }
         const nextProposals = { ...state.proposals };
         const linkedProposalId = state.memoryToProposal[memoryId];
+        const nextHistory = { ...state.patternHistory };
         if (linkedProposalId && nextProposals[linkedProposalId]) {
-          nextProposals[linkedProposalId] = {
-            ...nextProposals[linkedProposalId],
-            suggestedText: ""
-          };
+          const linked = nextProposals[linkedProposalId];
+          nextProposals[linkedProposalId] = { ...linked, suggestedText: "" };
+          // Earlier observations of the deleted preference must not count toward proposing it again.
+          delete nextHistory[`${target}:${linked.agentId}:${linked.patternKey}`];
         }
         return {
           state: {
             ...state,
             proposals: nextProposals,
+            patternHistory: nextHistory,
             longTerm: {
               ...state.longTerm,
               [memoryId]: {
                 ...entry,
                 text: null,
                 status: "Deleted",
-                updatedAtMs: now
+                updatedAtMs: now,
+                history: [...(entry.history ?? []), { action: "delete", version: entry.version, atMs: now }]
               }
             }
           },
           result: undefined
         };
+      }
+    );
+  }
+
+  /** Purges every memory and proposal text kept for an agent that was removed. */
+  async forgetAgent(scope: LibraryScope, agentId: string): Promise<void> {
+    const now = this.nowMs();
+    const target = libraryScopeKey(scope);
+    await this.updateResource<PersistedMemoryState, void>(
+      toStorageScope(scope), MEMORY_STATE_RESOURCE, emptyMemoryState(), (state) => {
+        const mine = (item: { scope: LibraryScope; agentId: string }) =>
+          libraryScopeKey(item.scope) === target && item.agentId === agentId;
+        if (![...Object.values(state.longTerm), ...Object.values(state.proposals)].some(mine)) {
+          throw new Unchanged(undefined);
+        }
+        const longTerm = Object.fromEntries(Object.entries(state.longTerm).map(([id, entry]) =>
+          [id, mine(entry) && entry.status !== "Deleted" ? { ...entry, text: null, status: "Deleted" as const, updatedAtMs: now,
+            history: [...(entry.history ?? []), { action: "delete" as const, version: entry.version, atMs: now }] } : entry]));
+        const proposals = Object.fromEntries(Object.entries(state.proposals).map(([id, proposal]) =>
+          [id, mine(proposal) ? { ...proposal, suggestedText: "",
+            status: proposal.status === "Pending" ? "Rejected" as const : proposal.status } : proposal]));
+        return { state: { ...state, longTerm, proposals }, result: undefined };
       }
     );
   }

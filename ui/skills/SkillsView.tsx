@@ -19,6 +19,9 @@ export interface SkillsViewProps {
   readonly builderFields?:React.ReactNode;
   readonly onPreviewDraft?:(payload:{name:string;kind:"Instruction"|"Action"|"Workflow"})=>void;
   readonly onSaveDraft: (payload: { name: string; kind: "Instruction" | "Action" | "Workflow" }) => void;
+  /** Saves the builder as the next version of the selected skill. */
+  readonly onSaveVersion?: (payload: { name: string; kind: "Instruction" | "Action" | "Workflow" }) => void;
+  readonly saveVersionLabel?: string;
   readonly onExportJson: () => void;
   readonly onExportMarkdown: () => void;
 }
@@ -33,6 +36,8 @@ export function SkillsView({
   builderFields,
   onPreviewDraft,
   onSaveDraft,
+  onSaveVersion,
+  saveVersionLabel,
   onExportJson,
   onExportMarkdown
 }: SkillsViewProps) {
@@ -167,6 +172,9 @@ export function SkillsView({
                 <button className="docket-primary" type="submit">
                   Save draft
                 </button>
+                {onSaveVersion && <button type="button" onClick={() => onSaveVersion({ name: skillName, kind: skillKind })}>
+                  {saveVersionLabel ?? "Save as new version"}
+                </button>}
                 <button type="button" onClick={onExportJson}>
                   Export JSON
                 </button>

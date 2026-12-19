@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "../components/Skeleton";
 import React, {useEffect, useRef, useState} from "react";
 import {z} from "zod";
 
@@ -86,7 +87,7 @@ export function ProjectRules({version,call,refresh}:{version:number;call:Call;re
         </div>
       </section>}
     </>}
-    {busy && <p role="status">Checking project rules…</p>}
+    {busy && <LoadingSkeleton layout="inline">Checking project rules…</LoadingSkeleton>}
     {error && <p role="alert">{error}</p>}
   </>;
 }

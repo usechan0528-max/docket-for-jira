@@ -26,11 +26,19 @@ describe("Round 4 Track C — Submission kit alignment with actual build & model
     expect(devpost).toContain("https://api.anthropic.com");
     expect(devpost).toContain("no silent provider fallback");
     expect(checklist).toContain("Runs on Atlassian");
+    expect(devpost).not.toContain("currently declares Forge-hosted");
+    expect(devpost).toContain("3.19.0");
+    expect(devpost).toContain("independent installation");
+    expect(devpost).not.toContain("trigger installation emergency stop");
+    expect(storyboard).toContain("withdrawal");
+    expect(checklist).not.toContain("Implement server-only Anthropic");
 
     // Missing live links, video, Rovo decision remain explicitly pending; T09 remains excluded with 0 fabricated data
     expect(devpost).toContain("[PENDING:");
     expect(storyboard).toContain("[PENDING:");
     expect(demo).toContain("KAN-1");
+    expect(demo).toContain("Never seed KAN or DD");
+    expect(demo).toContain("I withdraw my approval");
     expect(T09_CODEGEIST_2026_EXCLUSION.status).toBe("excluded");
     expect(T09_CODEGEIST_2026_EXCLUSION.fabricatedParticipantCount).toBe(0);
 

@@ -290,19 +290,28 @@ export class ProjectRuntime {
   // ── Processing ────────────────────────────────────────────────────────────
 
   /** Processes queued issues in priority order. Manual mode runs only with manualRun. */
-  async runPending(options: { manualRun?: boolean; max?: number } = {}): Promise<void> {
+  async runPending(options: { manualRun?: boolean; max?: number; until?: () => boolean } = {}): Promise<void> {
+    await this.runPendingBatch(options);
+  }
+
+  /** Count attempted analyses so the event worker can bound its retry pass. */
+  async runPendingBatch(options: { manualRun?: boolean; max?: number; until?: () => boolean }): Promise<number> {
     await this.settle();
-    if (!this.enabled || this.paused) return;
-    if (this.mode === "manual" && !options.manualRun) return;
+    if (!this.enabled || this.paused) return 0;
+    if (this.mode === "manual" && !options.manualRun) return 0;
     const eligible = (issue: Tracked) =>
       issue.phase === "pending" || issue.phase === "held" || (options.manualRun === true && issue.phase === "stale")
       || (issue.phase === "failed" && issue.failures < MAX_AUTOMATIC_RETRIES);
-    const queue = this.ordered().filter(eligible).slice(0, options.max);
+    const limit = Math.max(0, options.max ?? Infinity);
+    const queue = this.ordered().filter(eligible).slice(0, limit);
+    let attempts = 0;
     for (const issue of queue) {
-      if (!this.enabled || this.paused) return;
+      if (!this.enabled || this.paused || options.until?.()) break;
       if (issue.phase === "held" && !this.budgetAvailable()) continue;
+      attempts++;
       await this.analyze(issue.issueId);
     }
+    return attempts;
   }
 
   /** Analyze now: one issue first. Respects pause, disable, exclusion and limits. */
@@ -413,18 +422,22 @@ export class ProjectRuntime {
     | { ok: false; code: "STOPPED" | "BUDGET_HELD" }
   > {
     if (!this.enabled || this.paused) return { ok: false, code: "STOPPED" };
+    const generation = this.generation;
     const targets = [...this.issues.values()]
       .filter(issue => issue.phase === "current" && (!issueIds || issueIds.includes(issue.issueId)));
     const issues: Array<{ issueId: string; changes: Array<{ requestId: string; from: string; to: string; reasons: string[] }> }> = [];
     for (const issue of targets) {
+      if (!this.enabled || this.paused || generation !== this.generation) return { ok: false, code: "STOPPED" };
       const stored = await this.options.store.get(issue.issueId);
       const fetched = await this.options.jira.getIssue(issue.issueId);
-      if (!stored || fetched.kind !== "facts") continue;
+      if (!this.enabled || this.paused || generation !== this.generation) return { ok: false, code: "STOPPED" };
+      if (!stored || fetched.kind !== "facts" || fetched.facts.projectId !== this.options.projectId) continue;
       const result = await analyzeIssue(fetched.facts, policy, {
         interpreter: this.options.interpreter, budget: this.limitedBudget(),
         rootTaskId: `preview:${this.options.projectId}:${issue.issueId}`, cache: this.cacheFor(issue.issueId),
         ...(this.options.roles ? { roles: this.options.roles } : {})
       }, stored.assessment);
+      if (!this.enabled || this.paused || generation !== this.generation) return { ok: false, code: "STOPPED" };
       if (result.assessment.status === "held") {
         if (result.assessment.heldReason === "budget_unavailable") return { ok: false, code: "BUDGET_HELD" };
         continue;

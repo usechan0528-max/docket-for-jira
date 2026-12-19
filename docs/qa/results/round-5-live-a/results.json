@@ -1,0 +1,457 @@
+{
+  "round": "round-5-live-a",
+  "owner": "Agent A",
+  "branch": "codex/round-5-live-a",
+  "baseCommit": "c76cc5bc26e8413ee4bd80a06a210da75121c2e0",
+  "recordedAt": "2026-12-19T08:50:00Z",
+  "environment": {
+    "name": "r5-live-a",
+    "id": "a7001aee-75b1-4669-9b62-c3813b847f8d",
+    "type": "DEVELOPMENT",
+    "build": "2.9.0",
+    "revision": "932819d64ccf70cace05a36e757804174a29c393",
+    "deployedAt": "2026-12-19T08:43:18Z",
+    "package": "node scripts/forge-package.mjs --openai-trial",
+    "manifestEgress": [
+      "https://api.openai.com"
+    ],
+    "scopes": [
+      "read:jira-work",
+      "storage:app"
+    ],
+    "variables": {
+      "OPENAI_API_KEY": "encrypted, set by the coordinator, never read or replaced by this worker"
+    },
+    "runtimeGrants": "none set now. DOCKET_SOL_GRANTS, DOCKET_REVIEW_GRANT, DOCKET_SOL_PROJECT_GRANT and DOCKET_TEST_CONTROLS were set for the test window only and unset at 08:43Z.",
+    "installations": {
+      "QA": {
+        "site": "docket-jira-qa-2026.atlassian.net",
+        "project": "DVQ",
+        "installationId": "119b53c3-ebc1-4376-8969-b69ad0da32dc",
+        "majorVersion": 2,
+        "status": "Up-to-date"
+      },
+      "Dev": {
+        "site": "docket-jira-dev-2026.atlassian.net",
+        "project": "DVD",
+        "installationId": "32eac300-4762-4847-99a8-239992a6aa87",
+        "majorVersion": 2,
+        "status": "Up-to-date"
+      }
+    },
+    "earlierDeployments": [
+      {
+        "at": "2026-12-19T06:58:03.875Z",
+        "build": "2.0.0",
+        "revision": "c76cc5bc26e8413ee4bd80a06a210da75121c2e0",
+        "by": "coordinator"
+      },
+      {
+        "at": "2026-12-19T07:06:58.045Z",
+        "build": "2.1.0",
+        "revision": "c76cc5bc26e8413ee4bd80a06a210da75121c2e0",
+        "by": "coordinator (encrypted key applied)"
+      }
+    ],
+    "testBuilds": [
+      {
+        "at": "2026-12-19T07:15:04Z",
+        "build": "2.2.0",
+        "revision": "f1ed7a1499f65c816eff6e5779bd3ad22d5d9bcb",
+        "note": "no grants"
+      },
+      {
+        "at": "2026-12-19T07:28:50Z",
+        "build": "2.3.0",
+        "revision": "75d67e89a394bf6112a15c21357bceb18ccfe920",
+        "note": "QA grants and test controls, generation 1"
+      },
+      {
+        "at": "2026-12-19T07:40:07Z",
+        "build": "2.4.0",
+        "revision": "4ed154594660b940efbe431e871a5ed104bb7caa",
+        "note": "bounded hops for the full check"
+      },
+      {
+        "at": "2026-12-19T07:44:47Z",
+        "build": "2.5.0",
+        "revision": "a136468e503cdb067d4a0db32f2ab181aed1b8a8",
+        "note": "project grant limited to 26 issue ids"
+      },
+      {
+        "at": "2026-12-19T07:50:45Z",
+        "build": "2.6.0",
+        "revision": "a136468e503cdb067d4a0db32f2ab181aed1b8a8",
+        "note": "grants re-issued for generation 3"
+      },
+      {
+        "at": "2026-12-19T07:53:48Z",
+        "build": "2.7.0",
+        "revision": "932819d64ccf70cace05a36e757804174a29c393",
+        "note": "first full check queued"
+      },
+      {
+        "at": "2026-12-19T08:20:38Z",
+        "build": "2.8.0",
+        "revision": "932819d64ccf70cace05a36e757804174a29c393",
+        "note": "grants and test controls re-scoped to the Dev installation"
+      },
+      {
+        "at": "2026-12-19T08:43:18Z",
+        "build": "2.9.0",
+        "revision": "932819d64ccf70cace05a36e757804174a29c393",
+        "note": "restoration build, temporary variables unset"
+      }
+    ]
+  },
+  "budget": {
+    "limitUsd": 8,
+    "priorRound5SpendUsd": 0,
+    "reviewProviderCalls": {
+      "QA": 2,
+      "Dev": 2,
+      "reservePerCallUsd": 0.054,
+      "countedUsd": 0.216
+    },
+    "projectAnalysisCalls": {
+      "QA": "not read exactly; 9 confirmed by 07:46Z; estimated 40-45; daily cap 100",
+      "Dev": "not read exactly; estimated about 30; daily cap 50",
+      "reservePerCallUsd": 0.015872,
+      "countedUsd": 2.381,
+      "countingRule": "full daily cap of each grant, because the exact count was not readable"
+    },
+    "spentUsdConservative": 2.597,
+    "estimatedUsdAtReserve": 1.4,
+    "remainingUsdAtLeast": 5.403,
+    "note": "Actual token charges are not visible to this worker. Every call is counted at its reserved worst case. The limit is an instruction, not a provider-side cap; the key owner should confirm the provider usage page."
+  },
+  "liveMutations": {
+    "jira": {
+      "issuesCreated": 52,
+      "keys": "DVQ-33..58, DVD-33..58 (ids 10035..10060 on both sites), label r5a",
+      "transitions": "DVQ-33 and DVD-33 to Done",
+      "comments": "DVQ-33,34,35,40,45,46,47 and DVD-33,34,35,45,46,47 (13)",
+      "existingFixturesChanged": 0,
+      "deleted": 0,
+      "writesByApp": 0
+    },
+    "settings": "analysis enabled, paused, resumed, daily limit 0/9/blank on DVQ; enabled on DVD; all returned to Off, blank labels, blank limit",
+    "grants": "review grant, project grant and model switch set and removed; background reads allowed and withdrawn on both projects",
+    "testControls": "delivery hold/release/discard and one QA-stage fault per site; removed",
+    "note": "The authorization generation counter cannot be reset (DVQ 0 -> 4, DVD 0 -> 2)."
+  },
+  "sharedWindow": {
+    "status": "used 2026-12-19T07:23:41Z to 08:44Z, then released to worker B",
+    "handoff": ".forge/r5-handoff/A-restored.txt",
+    "note": "B-active.txt appeared at 08:44Z. A made no shared change after that; the 08:46Z source-link check was read-only."
+  },
+  "localEvidence": {
+    "note": "Fake Jira, fake model and fake clock. This is not live evidence and passes no live case.",
+    "revision": "932819d64ccf70cace05a36e757804174a29c393",
+    "check": "npm run check: Node 338 pass, Vitest 94 files / 551 tests pass, pytest 70 pass (exit 0)",
+    "integration": "npm run test:integration: exit 0 (local browser harness, liveJiraSiteVerified=false)"
+  },
+  "results": [
+    {
+      "id": "TC-A-M02",
+      "status": "Pass",
+      "sites": {
+        "QA": "Pass",
+        "Dev": "Pass"
+      },
+      "build": "QA 2.3.0, Dev 2.8.0",
+      "revision": "QA 75d67e8, Dev 932819d",
+      "role": "site administrator and project administrator (one account, also the personal team owner) on both sites",
+      "preconditions": "Signed-in owner session; personal Release Review team; R5A issue with one request comment (DVQ-34, DVD-34); review grant bound to installation, owner, team, project, issue and generation with an expiry; QA fault on attempt 1.",
+      "expected": "팀방 한 개에서 지시 → QA 검토 → PM 종합 → 원문 이동. 작업 중·완료·부분 실패 및 재시도 표시. 결과를 고정 문구로 대체하지 않음",
+      "localEvidence": [
+        "test/review-runtime.test.ts",
+        "test/host-release-review.test.ts",
+        "test/release-room.test.tsx",
+        "test/review-grant.test.ts",
+        "test/round5-test-controls.test.ts"
+      ],
+      "openFindings": [
+        "The room does not reload a review after the page is reopened; starting the same issue again returns the existing task.",
+        "Opening the Jira source through router.open is untested on a live site."
+      ],
+      "blocker": "",
+      "restored": true,
+      "restoration": "Review grant and fault control removed at 08:43Z. Team and finished review left in r5-live-a storage.",
+      "actual": "Both sites: waiting for model access without a grant (0 calls) -> partly failed after the injected QA failure (QA attempts 1, PM not run) -> Retry QA check -> completed (QA attempts 2, PM attempts 1) -> report 'Not ready' with one unresolved request taken from the issue -> source link opened the issue. Report content came from the issue, not from fixed wording.",
+      "executionCounts": {
+        "reviewsStarted": {
+          "QA": 1,
+          "Dev": 1
+        },
+        "qaAttempts": {
+          "QA": 2,
+          "Dev": 2
+        },
+        "pmAttempts": {
+          "QA": 1,
+          "Dev": 1
+        },
+        "providerCalls": {
+          "QA": 2,
+          "Dev": 2
+        },
+        "injectedFailures": {
+          "QA": 1,
+          "Dev": 1
+        }
+      },
+      "budget": "USD 0.216 counted (4 provider calls at the USD 0.054 reserve); root cap 4 calls / USD 0.216 per review",
+      "evidence": [
+        "evidence/live-qa-dvq.txt",
+        "evidence/live-dev-dvd.txt"
+      ],
+      "notObserved": [
+        "comment focus after the source link",
+        "a second user's view of the room"
+      ],
+      "requiredIntervention": ""
+    },
+    {
+      "id": "TC-A-M10",
+      "status": "Blocked",
+      "sites": {
+        "QA": "Blocked",
+        "Dev": "Blocked",
+        "Clean": "Blocked"
+      },
+      "build": "not installed on the clean site by this worker",
+      "revision": "932819d64ccf70cace05a36e757804174a29c393",
+      "role": "none",
+      "preconditions": "Independent human reviewer, uninstalled site docket-r5-clean-2026.atlassian.net, frozen English guide and verified link.",
+      "expected": "심사자 설치 링크와 권한별 영문 안내, 재현할 실제 예시, 새 입력 테스트, 오류 복구 절차를 검증한다",
+      "actual": "Not run. docket-r5-clean-2026.atlassian.net was not opened. No reviewer record exists in .forge/r5-handoff yet. QA and Dev installations are not counted as clean installs.",
+      "independentTester": false,
+      "cleanInstall": false,
+      "cleanSiteEvidence": "",
+      "evidence": "",
+      "prepared": [
+        "docs/submission/REVIEWER_INSTALL.md (draft with troubleshooting table; the frozen guide given to the reviewer is .forge/r5-handoff/reviewer.md)"
+      ],
+      "openFindings": [
+        "The frozen guide and this draft name different menu paths for the project page and settings; neither has been checked on a clean site.",
+        "The frozen guide has no troubleshooting section."
+      ],
+      "blocker": "No independent reviewer record on a clean site.",
+      "restored": true,
+      "restoration": "Nothing to restore."
+    },
+    {
+      "id": "TC-A-T01",
+      "status": "Blocked",
+      "sites": {
+        "QA": "Blocked",
+        "Dev": "Blocked",
+        "Clean": "Blocked"
+      },
+      "build": "not installed on the clean site by this worker",
+      "revision": "932819d64ccf70cace05a36e757804174a29c393",
+      "role": "none",
+      "preconditions": "Same as TC-A-M10. QA and Dev already hold four installations of this app and cannot count as clean.",
+      "expected": "두 번째 테스트 환경에서 안내만으로 설치·연결·이슈 조회 성공. 임의의 프로젝트명과 키로 재현",
+      "actual": "Not run. docket-r5-clean-2026.atlassian.net was not opened. No reviewer record exists in .forge/r5-handoff yet. QA and Dev installations are not counted as clean installs.",
+      "independentTester": false,
+      "cleanInstall": false,
+      "cleanSiteEvidence": "",
+      "evidence": "",
+      "blocker": "No clean-site installation record.",
+      "restored": true,
+      "restoration": "Nothing to restore."
+    },
+    {
+      "id": "TC-A-T03",
+      "status": "Pass",
+      "sites": {
+        "QA": "Pass",
+        "Dev": "Pass"
+      },
+      "build": "QA 2.3.0, Dev 2.8.0",
+      "revision": "QA 75d67e8, Dev 932819d",
+      "role": "site administrator and project administrator (one account, also the personal team owner) on both sites",
+      "preconditions": "Same as TC-A-M02.",
+      "expected": "QA 결과가 PM 입력에 연결된다. QA 중단 시 PM은 근거를 꾸며내지 않는다. 이중 클릭으로 업무 중복 0건",
+      "localEvidence": [
+        "test/round5-test-controls.test.ts (QA fault: 0 provider calls, PM blocked, no QA result; retry: QA 1 call, PM 1 call, ledger unknown/settled/settled)",
+        "test/review-runtime.test.ts"
+      ],
+      "blocker": "",
+      "restored": true,
+      "restoration": "Same as TC-A-M02.",
+      "actual": "QA failure: PM 'Not run', no report, no provider call, no invented QA basis. After the retry the PM report carried the QA verdict and the same request. Double-clicking Start review and Retry QA check produced one review and one retry on each site. Re-submitting a finished review returned the same review.",
+      "executionCounts": {
+        "doubleSubmits": {
+          "QA": 2,
+          "Dev": 2
+        },
+        "duplicateTasks": 0,
+        "duplicateRetries": 0,
+        "providerCallsWhileQaFailed": 0
+      },
+      "budget": "shared with TC-A-M02 (same four provider calls)",
+      "evidence": [
+        "evidence/live-qa-dvq.txt",
+        "evidence/live-dev-dvd.txt"
+      ],
+      "notObserved": [
+        "stall-mode fault and lease recovery",
+        "QA attempt-limit exhaustion"
+      ],
+      "requiredIntervention": ""
+    },
+    {
+      "id": "TC-A-T06",
+      "status": "Blocked",
+      "sites": {
+        "QA": "Pass",
+        "Dev": "Blocked"
+      },
+      "build": "QA 2.3.0-2.7.0, Dev 2.8.0",
+      "revision": "QA 75d67e8, 4ed1545, a136468, 932819d; Dev 932819d",
+      "role": "site administrator and project administrator (one account, also the personal team owner) on both sites",
+      "preconditions": "58 issues per project (26 R5A incl. one Done, plus older Done fixtures); background reads allowed; project grant limited to the 26 R5A issue ids; delivery test controls.",
+      "expected": "25건 이상, 과거 완료 건, 중복·역순·유실 이벤트, 중지와 재개를 시험한다. 목록 대조 후 누락 0건",
+      "localEvidence": [
+        "test/round5-test-controls.test.ts (hold, reversed and doubled replay, discard, reconcile: one result per issue)",
+        "test/host-project-events.test.ts",
+        "test/host-project.test.ts (inventory)"
+      ],
+      "openFindings": [
+        "A closed issue cannot be back-dated 60 days through the Jira API; the live fixture can only be a closed issue created during the window."
+      ],
+      "blocker": "Dev pause/resume not run before the window was released to B.",
+      "restored": true,
+      "restoration": "Background reads withdrawn, analysis Off, labels and limit blank, grants and test controls removed. Generation counter not resettable.",
+      "actual": "QA: reversed and doubled deliveries gave one processed run and one 'duplicate' per issue; a discarded delivery was recovered by the full check; pause fenced the in-flight run ('ignored') and parked the comment made while paused, which was analysed after resume; app inventory 58 = JQL 58 with no missing or duplicate key. The first build lost a full check to the 120 s limit; fixed and re-verified. Dev: full check in 4 bounded invocations, reversed/doubled/discarded deliveries handled, inventory 58 = 58. Pause/resume not run on Dev; the second copy of one doubled delivery had no log row at the last reading.",
+      "executionCounts": {
+        "issuesTracked": {
+          "QA": 58,
+          "Dev": 58
+        },
+        "maxAnalysesPlusRetryPerInvocation": 31,
+        "limit": 50,
+        "omissions": 0,
+        "duplicateInventoryKeys": 0,
+        "duplicateRowsSeen": {
+          "QA": 2,
+          "Dev": 1
+        }
+      },
+      "budget": "project analysis counted at the full daily caps: QA USD 1.587, Dev USD 0.794",
+      "evidence": [
+        "evidence/live-qa-dvq.txt",
+        "evidence/live-dev-dvd.txt"
+      ],
+      "notObserved": [
+        "a completed issue older than 60 days (cannot be created)",
+        "Dev pause/resume"
+      ],
+      "requiredIntervention": "One more shared window for A after B."
+    },
+    {
+      "id": "TC-B-M03",
+      "status": "Blocked",
+      "sites": {
+        "QA": "Blocked",
+        "Dev": "Blocked"
+      },
+      "build": "QA 2.3.0-2.7.0, Dev 2.8.0",
+      "revision": "QA 75d67e8, 4ed1545, a136468, 932819d; Dev 932819d",
+      "role": "site administrator and project administrator (one account, also the personal team owner) on both sites",
+      "preconditions": "Same as TC-A-T06.",
+      "expected": "프로젝트 자동 분석을 활성화하고 탐색 중·최신·실패·한도 보류를 구분. 중지·재개, 변경분 재분석과 단일 이슈 Analyze now 제공",
+      "localEvidence": [
+        "test/round5-test-controls.test.ts (60 issues: attempts plus retry allowance never above 50 per invocation)",
+        "test/round5-project-status.test.tsx",
+        "test/host-project.test.ts"
+      ],
+      "eventReplayForBM07": "Not produced. No delivery was replayed live.",
+      "blocker": "No live way to produce the 'failed' analysis state.",
+      "restored": true,
+      "restoration": "Same as TC-A-T06.",
+      "actual": "Observed on QA: enable automatic analysis; current / held / pending states; daily limit 9 allowed exactly 3 further calls then 'Daily limit reached'; pause and resume; changed issues re-analysed; Analyze now on DVQ-47 double-clicked with one unchanged result. Observed on Dev: enable, 'Discovering issues - not complete yet', states, re-analysis. The 'failed' state was never shown because nothing live can make project analysis fail. Defect: the per-state table is hidden while the limit banner shows.",
+      "executionCounts": {
+        "limitCheck": {
+          "limit": 9,
+          "usedBefore": 6,
+          "furtherCalls": 3
+        },
+        "analyzeNowClicks": 2,
+        "pauseResume": {
+          "QA": 1,
+          "Dev": 0
+        }
+      },
+      "budget": "shared with TC-A-T06",
+      "evidence": [
+        "evidence/live-qa-dvq.txt",
+        "evidence/live-dev-dvd.txt"
+      ],
+      "notObserved": [
+        "failed state",
+        "excluded labels",
+        "Dev pause/resume, limit and Analyze now"
+      ],
+      "requiredIntervention": "Approve a project-analysis fault control and retest, or accept local evidence for that element."
+    }
+  ],
+  "blockers": [
+    {
+      "cases": [
+        "TC-A-M10",
+        "TC-A-T01"
+      ],
+      "summary": "No record yet from the independent reviewer's clean-site installation. This worker must not install on docket-r5-clean-2026.",
+      "requiredIntervention": "Coordinator supplies the reviewer record (consent refusal and recovery, new project key, panel observation, UTC times, build)."
+    },
+    {
+      "cases": [
+        "TC-A-T06"
+      ],
+      "summary": "Pause/resume was not run on the Dev site before the window was released.",
+      "requiredIntervention": "Give A the shared window once more after B (about 15 minutes, about USD 0.02)."
+    },
+    {
+      "cases": [
+        "TC-B-M03"
+      ],
+      "summary": "The 'failed' analysis state cannot be produced live: no project-analysis fault control exists.",
+      "requiredIntervention": "Approve adding such a control and a retest, or accept local evidence for that element."
+    }
+  ],
+  "liveFindingsFixed": [
+    {
+      "revision": "4ed1545",
+      "summary": "A 58-issue full check hit the 120 s consumer limit and lost all progress; it now saves after 75 s and continues in up to 8 hops.",
+      "verifiedLive": "QA 2.4.0+, Dev 2.8.0"
+    },
+    {
+      "revision": "a136468",
+      "summary": "A project model grant covered the whole project; it can now name issue ids, and other issues are held before any model input is built.",
+      "verifiedLive": "QA 2.5.0+, Dev 2.8.0"
+    },
+    {
+      "revision": "932819d",
+      "summary": "Allowing background reads ran the first full check inside the request and timed out; it is queued now.",
+      "verifiedLive": "QA 2.7.0, Dev 2.8.0"
+    }
+  ],
+  "liveFindingsOpen": [
+    "Dev: 'Check model access again' did not release the review for about 7 minutes while the first full check ran, and the frame fell back to the project home twice. Cause not established.",
+    "One issue outside the grant stays 'pending' instead of 'held', so every run reports one queued issue and re-queues hops. No model call results.",
+    "Released or bursty deliveries are processed serially at about 80 s each; one was seen 10 minutes late.",
+    "The settings frame re-renders on live signals: clicks are lost and the inventory and log panels close.",
+    "Re-opening the room does not show the review in progress; the issue key must be entered again.",
+    "The report quote line shows the author's account id instead of a name.",
+    "'Model calls in this review' counts an injected attempt that made no provider call.",
+    "An unexplained error banner appeared once right after enabling analysis (QA).",
+    "Three identical 'Completion Check' entries (one per environment) in the issue apps menu; first load about 30 s.",
+    "With the daily limit reached the per-state count table is hidden.",
+    "Under a limit, held issues can take the 50-item slice before pending ones.",
+    "The source link opens the issue without a comment focus in the URL."
+  ]
+}

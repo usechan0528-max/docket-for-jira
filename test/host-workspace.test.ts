@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { workSnapshot } from "../ui/shell/WorkView";
 import { expect, test } from "vitest";
 import type { Caller } from "../src/forge/hosts/common";
 import { workspaceHost, type WorkspaceHostDeps } from "../src/forge/hosts/workspace";
@@ -21,7 +22,7 @@ const ISSUES = [
     assigneeId: USER, priority: null, dueDate: null }
 ];
 
-function setup() {
+function setup(zone:string|null="Asia/Seoul") {
   const db = new DatabaseSync(":memory:");
   db.exec(schema);
   const revisions = new RevisionStore({
@@ -38,7 +39,7 @@ function setup() {
       async canRead(_ctx, issueId) { return readable(issueId); }
     }),
     requests: { async requestsFor() { return []; } },
-    timeZone: async () => "Asia/Seoul"
+    timeZone: async () => zone ?? undefined
   };
   return {
     db, jiraCalls, host: (payload: unknown, caller: Caller | null = who()) => workspaceHost(deps, caller, payload),
@@ -52,6 +53,21 @@ const data = <T>(result: unknown): T => {
   expect(result, JSON.stringify(result)).toMatchObject({ ok: true });
   return (result as { data: T }).data;
 };
+
+test("viewer calendar hints align Quick add, lists and My Day without changing identity or overriding a profile",async()=>{
+  const env=setup(null);
+  env.advance(15*3600000);
+  const hint={timeZone:"Asia/Seoul"};
+  const task=data<{id:string;dueDate:string}>(await env.host({...hint,action:"quickAdd",idempotencyKey:key(),input:{text:"Call today"}}));
+  expect(task.dueDate).toBe("2026-12-19");
+  expect(await env.host({...hint,action:"myTasks"})).toMatchObject({data:{today:"2026-12-19",assumedUtc:false}});
+  expect(await env.host({...hint,action:"previewMyDay"})).toMatchObject({data:{date:"2026-12-19"}});
+  expect(await env.host({...hint,action:"applyMyDay",expectedVersion:0,idempotencyKey:key(),
+    input:{date:"2026-12-19",itemIds:["task:"+task.id]}})).toMatchObject({ok:true});
+  expect(await env.host({action:"myTasks",timeZone:"Invalid/Place"})).toMatchObject({data:{today:"2026-12-18",assumedUtc:true}});
+  expect(await setup().host({action:"myTasks",timeZone:"America/New_York"})).toMatchObject({data:{timeZone:"Asia/Seoul"}});
+  expect(await env.host({...hint,action:"myTasks",accountId:OTHER})).toMatchObject({ok:false});
+});
 
 test("private task CRUD, checklist, recurrence, time entries and the timer are owner-only", async () => {
   const env = setup();
@@ -98,6 +114,16 @@ test("Quick add parses trailing words and replays the same idempotency key", asy
     .toBe(added.id);
 });
 
+test("Quick add rejects a stale access default before creating a task and preserves idempotent replays",async()=>{
+  const env=setup();
+  const first={action:"quickAdd",expectedVersion:0,idempotencyKey:key(),input:{text:"Initial task"}};
+  const {id}=data<Task>(await env.host(first));
+  data(await env.host({action:"setDefaultTeam",teamId:null,idempotencyKey:key(),expectedVersion:0}));
+  expect(await env.host(first)).toMatchObject({ok:true,data:{id}});
+  expect(await env.host({...first,idempotencyKey:key()})).toMatchObject({ok:false,code:"VERSION_CONFLICT"});
+  expect(data<{items:Task[]}>(await env.host({action:"list"})).items).toHaveLength(1);
+});
+
 test("My Work merges readable Jira items with private tasks across views and remembers the last view", async () => {
   const env = setup();
   data(await env.host({ action: "create", idempotencyKey: key(), input: { title: "Private prep", dueDate: "2026-12-18" } }));
@@ -109,8 +135,11 @@ test("My Work merges readable Jira items with private tasks across views and rem
   expect(JSON.stringify(list)).not.toContain("SEC-9");
   expect(env.jiraCalls).toEqual([USER]);
 
-  for (const view of ["board", "calendar", "timeline"]) {
-    expect(await env.host({ action: "myTasks", view })).toMatchObject({ ok: true, data: { view, total: 2 } });
+  for (const view of ["list", "board", "calendar", "timeline"]) {
+    const result = await env.host({ action: "myTasks", view,filters:{statuses:["todo","in_progress","done"]} });
+    const work = workSnapshot.parse(data(result));
+    expect(work).toMatchObject({view,total:2,dayPreview:{date:"2026-12-18"}});
+    expect(JSON.stringify(work)).not.toContain("SEC-9");
   }
   data(await env.host({ action: "savePreferences", idempotencyKey: key(), input: { lastView: "board" } }));
   expect(await env.host({ action: "myTasks" })).toMatchObject({ ok: true, data: { view: "board" } });
@@ -118,5 +147,7 @@ test("My Work merges readable Jira items with private tasks across views and rem
   // Access lost between calls: the item and its count disappear on the next read.
   env.setReadable(() => false);
   expect(await env.host({ action: "myTasks", view: "list" })).toMatchObject({ ok: true, data: { total: 1, summary: { total: 1 } } });
+  expect(await env.host({action:"applyMyDay",expectedVersion:1,idempotencyKey:key(),
+    input:{date:"2026-12-18",itemIds:["jira:20001"]}})).toMatchObject({ok:false,code:"INVALID_INPUT"});
   expect(await env.host({ action: "myTasks", view: "agenda" })).toMatchObject({ ok: false, code: "INVALID_INPUT" });
 });

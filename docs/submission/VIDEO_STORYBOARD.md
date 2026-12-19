@@ -7,12 +7,14 @@
 
 | Timecode | Duration | Jira Surface | Narration & Key Visual Proof |
 |---|---|---|---|
-| `00:00–00:35` | 35s | `jira:issuePanel` on `KAN-1` | **The Problem**: Jira shows `KAN-1` as `Done`, yet QA sign-off is still unresolved in comments. Open the 320px Completion Check panel: Docket separates Jira status from request fulfillment, quotes the original Korean/English comment verbatim, omits restricted comments, and performs zero Jira writes. |
-| `00:35–01:20` | 45s | `jira:projectPage` (`Project AI Team`) | **Shared Project Governance**: Show `Overview`, `Waiting On`, and `Private release team` (`PM -> QA -> PM`). Explain per-request `asUser()` revalidation, restricted issue/comment exclusion, and strict separation between private and shared teams. |
-| `01:20–02:15` | 55s | `jira:globalPage` (`AI Studio` + `Playground` + `Messenger`) | **Customizable AI Teams**: Build a team from templates (11 base roles + Custom, 9 team templates, max 15 AI members), run a zero-write Playground preview, deploy to scoped Messenger channels, and show participant grants & safe channel recovery controls. |
-| `02:15–03:05` | 50s | `jira:globalPage` (`Skills` + `Knowledge & Memory`) | **Guarded Skills, Citations & Memory**: Show 57 base skills and Skill Builder running on the unified installation safety/budget ledger. Connect a Pinned doc, demonstrate stale citation detection (`Stale citation. Search again.`), instant Pinned purge on revocation, and explicit `/remember` approval with `Run without memory`. |
-| `03:05–03:55` | 50s | `jira:globalPage` (`My Tasks`, `Overview`, `Work Insights & Coach`) | **Personal Workspace & Honest Availability**: Share a personal task (`0 -> 1`), show private notes stay hidden, opt in to Work Insights (accessible 30-day table, zero rankings) and Work Coach (`Balanced`, <= 3/week, zero auto-mutations), highlight explicit `Unavailable` vs `Empty` handling for partial/50+ project feeds, and revoke access (`1 -> 0`). |
-| `03:55–04:30` | 35s | `jira:projectSettingsPage` & Execution Control | **Safety Controls & Close**: Show Project Admin settings (pause/resume), installation emergency stop/resume, and recap native Forge architecture (`P01`–`P19`, direct Anthropic backend grant model with no silent fallback). Close with frozen App ID and reviewer guide pointer. |
+| `00:00–00:35` | 35s | Issue panel | Open a synthetic issue marked Done. Ask “Who still needs to approve this release?” Show the original request and named responder. |
+| `00:35–01:20` | 45s | Project page | Find the same request in Waiting On. Point out the due date and the exact words of the promise. Show why the request remains open. |
+| `01:20–02:15` | 55s | Issue panel | Use verified footage from the authorized responder. Compare the explicit approval with the earlier promise. Read the updated count while Jira status stays unchanged. |
+| `02:15–03:05` | 50s | Activity and Risks | Show the withdrawal and its source. Trace the change back to the panel and verify that the old follow-up draft is unavailable. |
+| `03:05–03:55` | 50s | Project settings and member view | Compare administrator and member access. Show the same issue in both views, keeping private material off screen. |
+| `03:55–04:30` | 35s | Project page | Return to the unresolved approval. Explain the next human action and point reviewers to the installation guide. |
+
+Use one approved test project throughout. Omit any segment that cannot be reproduced on the frozen build. Do not replay a model call solely for recording without an approved budget.
 
 ## Pre-Recording Verification Checklist
 

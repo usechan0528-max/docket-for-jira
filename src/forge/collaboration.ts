@@ -122,7 +122,11 @@ function advance(previous: RecordState|null, command: Command, grant: Collaborat
   if (command.type === 'report' && (!current || current.type==='report') &&
       (command.event ? command.event.taskId===grant.taskId : !!current)) {
     const step=routeReport(current?.value ?? initialReports(),command.event,grant);
-    return next({type:'report',value:step.state,status:step.status},step.plans,pending.filter(i=>!i.claimed && currentReportDraft(i.plan,step.state)));
+    // Workers and settled draft reads both require the original claim. Only
+    // unclaimed intents appear in receipts, so retaining a claim cannot requeue it.
+    const retained=pending.filter(i=>currentReportDraft(i.plan,step.state));
+    const status=step.status==='idle' && retained.length ? 'draft' : step.status;
+    return next({type:'report',value:step.state,status},step.plans,retained);
   }
   throw Error('INVALID_TRANSITION');
 }

@@ -1,3 +1,4 @@
+import { sha256Hex } from "../actions/hash.js";
 import type { AssessedRequest } from "../requests/types.js";
 import type { PersonalScope, Revision } from "./ports.js";
 import { createPrivateTasks, SETTINGS, defaultSettings, type PrivateTaskDeps } from "./private-tasks.js";
@@ -16,12 +17,15 @@ import { mergeWorkItems, type JiraWorkItem, type WorkItem } from "./work-items.j
 /** Jira adapter port. Reads run as the viewer (asUser); canRead re-checks current access. */
 export interface JiraWorkPort {
   workItems(ctx: CallerContext): Promise<{ items: JiraWorkItem[]; complete: boolean }>;
+  /** Fresh viewer-scoped rows, including linked targets. Missing IDs are never readable. */
+  recheckWorkItems?(ctx: CallerContext, ids: string[]): Promise<{ items: JiraWorkItem[]; complete: boolean }>;
   canRead(ctx: CallerContext, issueId: string): Promise<boolean>;
 }
 
 /** Request engine port: confirmed assessments relevant to the viewer (src/domain/requests). */
 export interface RequestSourcePort {
-  requestsFor(ctx: CallerContext): Promise<AssessedRequest[]>;
+  requestsFor(ctx: CallerContext, issues: readonly Pick<JiraWorkItem,"issueId"|"projectId">[]):
+    Promise<AssessedRequest[] | { items: AssessedRequest[]; complete: boolean; verifiedOrigins?: readonly string[] }>;
 }
 
 export interface MyWorkDeps extends PrivateTaskDeps {
@@ -31,8 +35,16 @@ export interface MyWorkDeps extends PrivateTaskDeps {
 
 export const CANDIDATES = "candidates";
 
+const FOLLOW_UP = "request-follow-up:";
+const followUpTitles: Record<AssessedRequest["kind"], string> = {
+  approval: "Review an approval request", answer: "Prepare a reply", review: "Prepare review feedback",
+  delivery: "Follow up on a requested deliverable", action: "Follow up on a requested action",
+  promise: "Check progress on a commitment"
+};
+
 interface CandidateBook {
   items: TaskCandidate[];
+  reservations?: { id: string; signature: string; key: string }[];
 }
 
 export function defaultPreferences(): MyWorkPreferences {
@@ -46,6 +58,7 @@ export interface CandidateView {
   id: string;
   title: string;
   evidence: TaskCandidate["evidence"];
+  sourceIssueKey?: string;
   suggestedDueDate?: IsoDate;
 }
 
@@ -60,11 +73,15 @@ export interface MyTasksSummary {
 }
 
 export interface MyTasksView extends TaskViewModel {
+  projects: { id: string; key: string; included: boolean; importance: number | null }[];
+  sort: MyWorkPreferences["sort"];
+  defaultTeamId: string | null;
   today: IsoDate;
   timeZone: string;
   assumedUtc: boolean;
   summary: MyTasksSummary;
   myDay: string[];
+  dayPreview: MyDayPreview;
   conflicts: Conflict[];
   candidates: CandidateView[];
   smartLists: SmartList[];
@@ -114,7 +131,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
   }
 
   /** Loads everything for one viewer, re-checking issue access for items, requests and candidates. */
-  async function load(ctx: CallerContext, scope: PersonalScope) {
+  async function load(ctx: CallerContext, scope: PersonalScope, replayId?: string) {
     const zone = resolveTimeZone(ctx.timeZone);
     const now = clock.now();
     const today = calendarDate(now, zone.timeZone);
@@ -123,23 +140,92 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
     const canRead = readerFor(ctx);
     const fetched = await jira.workItems(ctx);
     const jiraItems: JiraWorkItem[] = [];
-    for (const item of fetched.items) if (await canRead(item.issueId)) jiraItems.push(item);
+    const sourceIds = new Set(fetched.items.map(item => item.issueId));
+    const ids = new Set(sourceIds);
+    for (const item of fetched.items) {
+      if (item.assigneeId === ctx.accountId) for (const link of item.links ?? []) ids.add(link.issueId);
+    }
+    const book = await store.read<CandidateBook>(scope, CANDIDATES);
+    const pending = book?.value.items.filter(c => !c.id.startsWith(FOLLOW_UP) &&
+      (c.status === "pending" || c.id === replayId)) ?? [];
+    for (const candidate of pending) for (const evidence of candidate.evidence) ids.add(evidence.issueId);
+    const checked = await jira.recheckWorkItems?.(ctx, [...ids]);
+    const current = new Map((checked?.items ?? fetched.items).map(item => [item.issueId, item]));
+    const projects = new Map<string, MyTasksView["projects"][number]>();
+    for (const id of sourceIds) {
+      const item = current.get(id);
+      if (!item || (!checked && !await canRead(id))) continue;
+      const projectId = item.projectId;
+      const included = !prefs.excludedProjectIds.includes(projectId);
+      projects.set(projectId, {
+        id: projectId, key: item.issueKey.replace(/-\d+$/, ""), included,
+        importance: Object.hasOwn(prefs.projectImportance, projectId) ? prefs.projectImportance[projectId]! : null
+      });
+      // Keep the issue-to-project mapping until converted tasks and requests are reconciled.
+      if (!included) {
+        jiraItems.push({...item, links: []});
+        continue;
+      }
+      const links: NonNullable<JiraWorkItem["links"]>[number][] = [];
+      for (const link of item.links ?? []) {
+        if (item.assigneeId !== ctx.accountId || link.issueId === id || !ids.has(link.issueId)) continue;
+        const target = current.get(link.issueId);
+        if (target && prefs.excludedProjectIds.includes(target.projectId)) continue;
+        if (checked ? !target : !await canRead(link.issueId)) continue;
+        links.push({...link, assigneeId: target ? target.assigneeId : link.assigneeId ?? null});
+      }
+      jiraItems.push({...item, links});
+    }
     const readableRequests: AssessedRequest[] = [];
-    for (const request of await requests.requestsFor(ctx)) if (await canRead(request.issueId)) readableRequests.push(request);
+    const targets = jiraItems.filter(item => !prefs.excludedProjectIds.includes(item.projectId))
+      .map(({issueId,projectId}) => ({issueId,projectId}));
+    const result = await requests.requestsFor(ctx, targets);
+    for (const request of Array.isArray(result) ? result : result.items) {
+      if (await canRead(request.issueId)) readableRequests.push(request);
+    }
     const owned = (await ownedTasks(scope)).map(rev => rev.value);
     const merged = mergeWorkItems({
       viewerId: scope.ownerId, jiraItems, requests: readableRequests, tasks: owned,
       excludedProjectIds: prefs.excludedProjectIds, now
     });
-    const book = await store.read<CandidateBook>(scope, CANDIDATES);
-    const projectOf = new Map(fetched.items.map(i => [i.issueId, i.projectId]));
-    const candidates: TaskCandidate[] = [];
-    for (const candidate of book?.value.items ?? []) {
-      if (candidate.status !== "pending") continue;
+    const candidates: (TaskCandidate & {sourceIssueKey?: string})[] = [];
+    // Derive suggestions on read. Neither an analysis run nor a personal write is needed.
+    const verified = new Set(Array.isArray(result) ? [] : result.verifiedOrigins);
+    const linked = new Set(owned.flatMap(task => task.links.requestIds));
+    const decided = new Map(book?.value.items.map(c => [c.id,c]));
+    const seen = new Set<string>();
+    for (const request of readableRequests) {
+      if (!verified.has(request.id) || seen.has(request.id) || request.state !== "waiting" ||
+        request.assignment !== "single" || request.responderIds.length !== 1 ||
+        request.responderIds[0] !== scope.ownerId) continue;
+      const issue = current.get(request.issueId);
+      const origin = request.evidence.find(e => e.relation === "request");
+      if (!issue || !sourceIds.has(issue.issueId) || prefs.excludedProjectIds.includes(issue.projectId) ||
+        !origin || !origin.quote.trim() || origin.quote.length > 500) continue;
+      const due = request.due?.date;
+      const id = FOLLOW_UP + sha256Hex(JSON.stringify([issue.projectId, issue.issueId, request.id,
+        request.kind, origin.sourceId, origin.revision, origin.quote, due]));
+      const prior = decided.get(id);
+      if (prior && id !== replayId) continue;
+      if (linked.has(request.id) && !prior && !book?.value.reservations?.some(r => r.id === id)) continue;
+      seen.add(request.id);
+      candidates.push({
+        id, sourceIssueKey:issue.issueKey, title: followUpTitles[request.kind], proposedAt: request.requestedAt,
+        status: prior?.status ?? "pending", ...(prior?.taskId ? {taskId:prior.taskId} : {}),
+        evidence: [{issueId:issue.issueId, projectId:issue.projectId, requestId:request.id, quote:origin.quote}],
+        ...(due && isIsoDate(due) ? {suggestedDueDate:due} : {})
+      });
+    }
+    for (const candidate of pending) {
       let visible = true;
       for (const evidence of candidate.evidence) {
-        const project = evidence.projectId ?? projectOf.get(evidence.issueId);
-        if (!await canRead(evidence.issueId) || (project && prefs.excludedProjectIds.includes(project))) {
+        const issue = current.get(evidence.issueId);
+        const project = issue?.projectId ?? evidence.projectId;
+        // A viewer-scoped issue row proves only its current summary, never a comment or request.
+        const readable = checked ? issue && !evidence.requestId && issue.summary === evidence.quote
+          : await canRead(evidence.issueId);
+        if (!readable || (evidence.projectId && evidence.projectId !== project) ||
+          (project && prefs.excludedProjectIds.includes(project))) {
           visible = false;
           break;
         }
@@ -147,8 +233,9 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       if (visible) candidates.push(candidate);
     }
     return {
+      projects: [...projects.values()].sort((a,b) => a.key.localeCompare(b.key)),
       zone, now, today, settings, prefs, items: merged.items, unresolvedRequests: merged.unresolvedRequests,
-      jiraComplete: fetched.complete, book, candidates, owned
+      jiraComplete: fetched.complete && (checked?.complete ?? true) && (Array.isArray(result) || result.complete), book, candidates, owned
     };
   }
 
@@ -168,7 +255,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
 
   async function commitSettings(
     scope: PersonalScope, env: { requestId: string; idempotencyKey: string; expectedVersion?: number; input: unknown },
-    action: string, update: (prefs: MyWorkPreferences, settings: WorkspaceSettings) => MyWorkPreferences
+    action: string, update: (prefs: MyWorkPreferences, settings: WorkspaceSettings) => MyWorkPreferences | string
   ): Promise<Result<{ preferences: MyWorkPreferences; version: number }>> {
     const current = await readSettings(scope);
     const replay = current?.history.find(h => h.commandId === env.idempotencyKey);
@@ -179,6 +266,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
     }
     const base = { ...defaultSettings(), ...(current?.value ?? {}) };
     const preferences = update(prefsOf(current), base);
+    if (typeof preferences === "string") return fail("INVALID_INPUT", env.requestId, preferences);
     try {
       const rev = await store.commit<WorkspaceSettings>(scope, SETTINGS, env.expectedVersion ?? 0, {
         commandId: env.idempotencyKey, actor: scope.ownerId, action, signature, at: clock.now(), value: { ...base, preferences }
@@ -236,6 +324,34 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
     return fail("WRITE_UNKNOWN", requestId);
   }
 
+  function dayPreview(data: Awaited<ReturnType<typeof load>>): MyDayPreview {
+    const planned = data.prefs.myDay?.date === data.today ? data.prefs.myDay.itemIds : [];
+    const pool = data.items.filter(i => i.status !== "done" &&
+      (isDueToday(i, data.today) || isOverdue(i, data.today) || planned.includes(i.id)));
+    const rows = orderedRows(pool, {
+      today: data.today, sort: "recommended", projectImportance: data.prefs.projectImportance, capacityMinutes: data.prefs.capacityMinutes
+    });
+    const byId = new Map(pool.map(i => [i.id, i]));
+    const suggestions: MyDayPreview["suggestions"] = [];
+    const defer: string[] = [];
+    const missingEstimates: string[] = [];
+    let total = 0;
+    for (const row of rows) {
+      const estimate = byId.get(row.itemId)?.estimateMinutes ?? null;
+      if (estimate === null) missingEstimates.push(row.itemId);
+      if (estimate !== null && total + estimate > data.prefs.capacityMinutes && suggestions.length > 0) {
+        defer.push(row.itemId);
+        continue;
+      }
+      total += estimate ?? 0;
+      suggestions.push({ itemId: row.itemId, order: suggestions.length, estimateMinutes: estimate, score: row.priority.score });
+    }
+    return {
+      date: data.today, suggestions, defer, missingEstimates, totalMinutes: total, capacityMinutes: data.prefs.capacityMinutes,
+      conflicts: detectConflicts(pool, { from: data.today, to: data.today, capacityMinutes: data.prefs.capacityMinutes })
+    };
+  }
+
   const handlers = {
     /** tasks.list for My Tasks: List, Board, Calendar or Timeline with summary, conflicts and candidates. */
     async listMyTasks(ctx: CallerContext, payload: {
@@ -270,14 +386,19 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       const plan = data.prefs.myDay && data.prefs.myDay.date === data.today ? data.prefs.myDay.itemIds.filter(id => ids.has(id)) : [];
       return success(requestId, {
         ...model,
+        projects: data.projects,
+        sort: data.prefs.sort,
+        defaultTeamId: data.settings?.value.defaultTeamId ?? null,
         today: data.today,
         timeZone: data.zone.timeZone,
         assumedUtc: data.zone.assumedUtc,
         summary: summarize(items, data.prefs, data.today),
         myDay: plan,
+        dayPreview: dayPreview({ ...data, items }),
         conflicts: detectConflicts(items, { from, to, capacityMinutes: data.prefs.capacityMinutes }),
         candidates: data.candidates.map(c => ({
-          id: c.id, title: c.title, evidence: c.evidence, ...(c.suggestedDueDate ? { suggestedDueDate: c.suggestedDueDate } : {})
+          id: c.id, title: c.title, evidence: c.evidence, ...(c.sourceIssueKey ? {sourceIssueKey:c.sourceIssueKey} : {}),
+          ...(c.suggestedDueDate ? { suggestedDueDate: c.suggestedDueDate } : {})
         })),
         smartLists: data.prefs.smartLists,
         versions: { settings: data.settings?.version ?? 0, candidates: data.book?.version ?? 0 },
@@ -314,9 +435,32 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       if (!scope) return fail("NOT_AVAILABLE", requestId);
       const env = parseEnvelope(payload, false);
       if (typeof env === "string") return fail("INVALID_INPUT", requestId, env);
-      const patch = parsePreferencePatch(env.input);
+      const { projectChanges, ...fields } = env.input;
+      const patch = parsePreferencePatch(fields);
       if (typeof patch === "string") return fail("INVALID_INPUT", env.requestId, patch);
-      return commitSettings(scope, env, "preferences.save", prefs => ({ ...prefs, ...patch }));
+      return commitSettings(scope, env, "preferences.save", prefs => {
+        if (projectChanges === undefined) return { ...prefs, ...patch };
+        if (!Array.isArray(projectChanges) || projectChanges.length > 100 ||
+          patch.projectImportance || patch.excludedProjectIds) return "Invalid project changes.";
+        // An incomplete Jira page must never replace preferences for projects outside that page.
+        const excluded = new Set(prefs.excludedProjectIds);
+        const weights = new Map(Object.entries(prefs.projectImportance));
+        const seen = new Set<string>();
+        for (const change of projectChanges) {
+          if (!isRecord(change) || Object.keys(change).length !== 3) return "Invalid project change.";
+          const { id, included, importance } = change;
+          if (typeof id !== "string" || !id.trim() || id.length > 200 || seen.has(id) ||
+            typeof included !== "boolean" || (importance !== null &&
+              (typeof importance !== "number" || !(importance >= 0 && importance <= 1)))) return "Invalid project change.";
+          seen.add(id);
+          if (included) excluded.delete(id);
+          else excluded.add(id);
+          if (importance === null) weights.delete(id);
+          else weights.set(id, importance);
+        }
+        if (excluded.size > 100 || weights.size > 100) return "Too many project settings.";
+        return { ...prefs, ...patch, excludedProjectIds: [...excluded], projectImportance: Object.fromEntries(weights) };
+      });
     },
 
     /** Saves (creates or replaces) a Smart List of filter combinations. */
@@ -364,31 +508,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       const scope = personalScope(ctx);
       if (!scope) return fail("NOT_AVAILABLE", payload?.requestId);
       const data = await load(ctx, scope);
-      const planned = data.prefs.myDay?.date === data.today ? data.prefs.myDay.itemIds : [];
-      const pool = data.items.filter(i => i.status !== "done" &&
-        (isDueToday(i, data.today) || isOverdue(i, data.today) || planned.includes(i.id)));
-      const rows = orderedRows(pool, {
-        today: data.today, sort: "recommended", projectImportance: data.prefs.projectImportance, capacityMinutes: data.prefs.capacityMinutes
-      });
-      const byId = new Map(pool.map(i => [i.id, i]));
-      const suggestions: MyDayPreview["suggestions"] = [];
-      const defer: string[] = [];
-      const missingEstimates: string[] = [];
-      let total = 0;
-      for (const row of rows) {
-        const estimate = byId.get(row.itemId)?.estimateMinutes ?? null;
-        if (estimate === null) missingEstimates.push(row.itemId);
-        if (estimate !== null && total + estimate > data.prefs.capacityMinutes && suggestions.length > 0) {
-          defer.push(row.itemId);
-          continue;
-        }
-        total += estimate ?? 0;
-        suggestions.push({ itemId: row.itemId, order: suggestions.length, estimateMinutes: estimate, score: row.priority.score });
-      }
-      return success(payload.requestId, {
-        date: data.today, suggestions, defer, missingEstimates, totalMinutes: total, capacityMinutes: data.prefs.capacityMinutes,
-        conflicts: detectConflicts(pool, { from: data.today, to: data.today, capacityMinutes: data.prefs.capacityMinutes })
-      });
+      return success(payload.requestId, dayPreview(data));
     },
 
     /** Applies the owner's selection as today's My Day. Never changes Jira due dates or priorities. */
@@ -399,8 +519,9 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       const env = parseEnvelope(payload, false);
       if (typeof env === "string") return fail("INVALID_INPUT", requestId, env);
       const itemIds = idList(env.input.itemIds, 100);
-      if (!itemIds || Object.keys(env.input).some(k => k !== "itemIds")) return fail("INVALID_INPUT", env.requestId, "Invalid plan.");
+      if (!itemIds || Object.keys(env.input).some(k => k !== "itemIds" && k !== "date")) return fail("INVALID_INPUT", env.requestId, "Invalid plan.");
       const data = await load(ctx, scope);
+      if (env.input.date !== undefined && env.input.date !== data.today) return fail("VERSION_CONFLICT", env.requestId);
       const known = new Set(data.items.filter(i => i.status !== "done").map(i => i.id));
       if (itemIds.some(id => !known.has(id))) return fail("INVALID_INPUT", env.requestId, "Some items are no longer available.");
       return commitSettings(scope, env, "myDay.apply", prefs => ({ ...prefs, myDay: { date: data.today, itemIds } }));
@@ -413,33 +534,53 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       if (!scope) return fail("NOT_AVAILABLE", requestId);
       const env = parseEnvelope(payload, true);
       if (typeof env === "string") return fail("INVALID_INPUT", requestId, env);
-      const { candidateId, decision, taskId } = env.input;
+      const { candidateId, decision, taskId, settingsVersion } = env.input;
       if (typeof candidateId !== "string" || !["accept", "merge", "ignore"].includes(decision as string) ||
         (decision === "merge" ? typeof taskId !== "string" : taskId !== undefined) ||
-        Object.keys(env.input).some(k => !["candidateId", "decision", "taskId"].includes(k))) {
+        (settingsVersion !== undefined && (decision !== "accept" || !Number.isSafeInteger(settingsVersion))) ||
+        Object.keys(env.input).some(k => !["candidateId", "decision", "taskId", "settingsVersion"].includes(k))) {
         return fail("INVALID_INPUT", env.requestId, "Invalid decision.");
       }
       const signature = digest({ action: "candidate.decide", input: env.input });
-      const book = await store.read<CandidateBook>(scope, CANDIDATES);
-      const replay = book?.history.find(h => h.commandId === env.idempotencyKey);
+      const data = await load(ctx, scope, candidateId);
+      let book: Revision<CandidateBook> = data.book ?? {version:0,history:[],value:{items:[]}};
+      const candidate = data.candidates.find(c => c.id === candidateId);
+      if (!candidate) return fail("NOT_AVAILABLE", env.requestId);
+      const replay = book.history.find(h => h.commandId === env.idempotencyKey);
       const taskViewOf = async (id?: string) => {
         if (!id) return undefined;
         const rev = await readOwned(scope, id);
         return rev ? ownerView(rev.value, rev.version) : undefined;
       };
-      if (book && replay) {
-        if (replay.signature !== signature) return fail("INVALID_INPUT", env.requestId, "This request key was already used with different input.");
-        const candidate = book.value.items.find(c => c.id === candidateId);
-        if (!candidate) return fail("NOT_AVAILABLE", env.requestId);
-        const canRead = readerFor(ctx);
-        for (const evidence of candidate.evidence) if (!await canRead(evidence.issueId)) return fail("NOT_AVAILABLE", env.requestId);
+      if (replay) {
+        if (replay.signature !== signature || replay.action !== `candidate.${decision as string}`) return fail("INVALID_INPUT", env.requestId, "This request key was already used with different input.");
         const task = await taskViewOf(candidate.taskId);
         return success(env.requestId, { candidate, ...(task ? { task } : {}) });
       }
-      const data = await load(ctx, scope);
-      const candidate = data.candidates.find(c => c.id === candidateId);
-      if (!book || !candidate) return fail("NOT_AVAILABLE", env.requestId);
-      if (env.expectedVersion !== book.version) return fail("VERSION_CONFLICT", env.requestId);
+      if (candidate.status !== "pending") return fail("NOT_AVAILABLE", env.requestId);
+      const reservations = book.value.reservations ?? [];
+      const reserved = reservations.find(r => r.id === candidateId);
+      const intent = digest([decision, taskId]);
+      if ((reserved && reserved.signature !== intent) ||
+        (env.expectedVersion !== book.version && reserved?.key !== env.idempotencyKey) ||
+        (settingsVersion !== undefined && settingsVersion !== (data.settings?.version ?? 0))) {
+        return fail("VERSION_CONFLICT", env.requestId);
+      }
+      if (decision === "merge" && !data.owned.some(t => t.id === taskId && t.status === "open")) {
+        return fail("NOT_AVAILABLE", env.requestId);
+      }
+      // Reserve before touching a second record. Retries resume the same effect after a lost response.
+      if (!reserved && decision !== "ignore") {
+        try {
+          book = await store.commit<CandidateBook>(scope, CANDIDATES, book.version, {
+            commandId: `reserve:${digest(env.idempotencyKey)}`, actor: scope.ownerId, action: "candidate.reserve",
+            signature, at: clock.now(), value: { ...book.value, reservations: [
+              ...reservations, { id: candidateId, signature: intent, key: env.idempotencyKey }
+            ] }
+          });
+        } catch (error) { return storeFailure(error, env.requestId); }
+      }
+      const effectKey = `candidate:${digest(candidateId)}`;
       const links = {
         issueIds: [...new Set(candidate.evidence.map(e => e.issueId))],
         requestIds: [...new Set(candidate.evidence.flatMap(e => e.requestId ? [e.requestId] : []))],
@@ -450,7 +591,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       let linkedTaskId: string | undefined;
       if (decision === "accept") {
         const created = await createTaskWith(ctx, {
-          requestId: env.requestId, idempotencyKey: `candidate:${env.idempotencyKey}`,
+          requestId: env.requestId, idempotencyKey: effectKey, expectedVersion: data.settings?.version ?? 0,
           input: { title: candidate.title, ...(candidate.suggestedDueDate ? { dueDate: candidate.suggestedDueDate } : {}) }
         }, null, { links });
         if (!created.ok) return created;
@@ -458,7 +599,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
         status = "accepted";
         linkedTaskId = task.id;
       } else if (decision === "merge") {
-        const updated = await internalUpdate(scope, taskId as string, `candidate:${env.idempotencyKey}`, "task.link", (t: PersonalTask) => {
+        const updated = await internalUpdate(scope, taskId as string, effectKey, "task.link", (t: PersonalTask) => {
           for (const k of ["issueIds", "requestIds", "candidateIds"] as const) {
             for (const id of links[k]) if (!t.links[k].includes(id)) t.links[k].push(id);
           }
@@ -470,13 +611,18 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
         linkedTaskId = updated.value.id;
       }
       const next: TaskCandidate = { ...candidate, status, ...(linkedTaskId ? { taskId: linkedTaskId } : {}) };
+      // Store the decision, never a copy of the project comment. Replays rehydrate from the viewer's sources.
+      const items = candidate.id.startsWith(FOLLOW_UP)
+        ? [...book.value.items, {id:next.id, title:next.title, proposedAt:next.proposedAt, status:next.status,
+            ...(next.taskId ? {taskId:next.taskId} : {}), evidence: []}]
+        : book.value.items.map(c => c.id === candidate.id ? next : c);
       try {
         const rev = await store.commit<CandidateBook>(scope, CANDIDATES, book.version, {
           commandId: env.idempotencyKey, actor: scope.ownerId, action: `candidate.${decision as string}`, signature, at: clock.now(),
-          value: { items: book.value.items.map(c => c.id === candidate.id ? next : c) }
+          value: { reservations: reservations.filter(r => r.id !== candidateId), items }
         });
         const stored = rev.value.items.find(c => c.id === candidate.id) ?? next;
-        return success(env.requestId, { candidate: stored, ...(task ? { task } : {}) });
+        return success(env.requestId, { candidate: { ...next, status: stored.status }, ...(task ? { task } : {}) });
       } catch (error) {
         return storeFailure(error, env.requestId);
       }
@@ -487,7 +633,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
   async function proposeCandidates(
     scope: PersonalScope, proposals: ReadonlyArray<Omit<TaskCandidate, "status" | "proposedAt" | "taskId">>
   ): Promise<number> {
-    const valid = proposals.filter(p => typeof p.id === "string" && p.id.length > 0 && p.id.length <= 200 &&
+    const valid = proposals.filter(p => typeof p.id === "string" && !p.id.startsWith(FOLLOW_UP) && p.id.length > 0 && p.id.length <= 200 &&
       typeof p.title === "string" && p.title.trim().length > 0 && p.title.length <= 255 &&
       Array.isArray(p.evidence) && p.evidence.length > 0 && p.evidence.length <= 10 &&
       p.evidence.every(e => typeof e.issueId === "string" && typeof e.quote === "string" && e.quote.length <= 500) &&
@@ -497,7 +643,11 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       const book = await store.read<CandidateBook>(scope, CANDIDATES);
       const known = new Set((book?.value.items ?? []).map(c => c.id));
       const now = clock.now();
-      const fresh = valid.filter(p => !known.has(p.id) && !p.evidence.some(e => e.requestId && linkedRequests.has(e.requestId)))
+      const fresh = valid.filter(p => {
+        if (known.has(p.id) || p.evidence.some(e => e.requestId && linkedRequests.has(e.requestId))) return false;
+        known.add(p.id);
+        return true;
+      })
         .map(p => ({
           id: p.id, title: p.title.trim(), evidence: p.evidence.map(e => ({ ...e })),
           ...(p.suggestedDueDate ? { suggestedDueDate: p.suggestedDueDate } : {}), status: "pending" as const, proposedAt: now
@@ -506,7 +656,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       try {
         await store.commit<CandidateBook>(scope, CANDIDATES, book?.version ?? 0, {
           commandId: `propose:${digest([fresh.map(f => f.id), book?.version ?? 0])}`, actor: "ai-discovery", action: "candidate.propose",
-          signature: digest(fresh.map(f => f.id)), at: now, value: { items: [...(book?.value.items ?? []), ...fresh] }
+          signature: digest(fresh.map(f => f.id)), at: now, value: { ...book?.value, items: [...(book?.value.items ?? []), ...fresh] }
         });
         return fresh.length;
       } catch (error) {

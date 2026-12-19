@@ -1,9 +1,10 @@
+import { LoadingSkeleton } from "../components/Skeleton";
 import {assignmentText,type Assignment} from "./Assignment";
 import { invoke } from "@forge/bridge";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StatusNote } from "../components/Workspace";
-import { Messenger, type Action, type RoomView } from "./Messenger";
+import { CommandHelp, Messenger, type Action, type RoomView } from "./Messenger";
 
 type Snapshot = { scopeKey: string; rooms: RoomView[] };
 type Destination = "Skills" | "Knowledge" | "Approval Inbox";
@@ -20,14 +21,14 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
   const client = useQueryClient();
   const [snapshot, setSnapshot] = useState<Snapshot | null>();
   const [selected, setSelected] = useState("");
-  const [summary,setSummary]=useState(false);
+  const [panel,setPanel]=useState<"/summary"|"/help">();
   const [proposals,setProposals]=useState<Proposal[]>([]);
   const [notice, setNotice] = useState("");
   const [failed, setFailed] = useState(false);
   const ticket = useRef(0);
   const [restoredThread,setRestoredThread]=useState("");
 
-  const reload = useCallback(async (roomId = "", notice = "", expectedScope="", summary=false, drafts:Proposal[]=[], threadId="") => {
+  const reload = useCallback(async (roomId = "", notice = "", expectedScope="", panel?:"/summary"|"/help", drafts:Proposal[]=[], threadId="") => {
     const current = ++ticket.current;
     setFailed(false);
     setSnapshot(undefined);
@@ -35,6 +36,7 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
     setProposals([]);
     setNotice("");
     setRestoredThread("");
+    setPanel(undefined);
     try {
       const value = body<Snapshot | null>(await invoke("messenger.rooms", {}));
       if (current !== ticket.current) return;
@@ -52,8 +54,8 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
         setRestoredThread(threadId);
         setProposals(drafts);
         setNotice(notice);
-        setSummary(summary);
-      } else setSummary(false);
+        if (panel && refreshed.canSend && refreshed.commands.includes(panel)) setPanel(panel);
+      }
     } catch {
       if (current !== ticket.current) return;
       client.clear();
@@ -81,11 +83,11 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
       const flow=result.workflow;
       const feedback = flow ? "Task "+flow.taskId+" · "+flow.status+" · "+flow.pending.length+" pending steps"
           +(flow.assignment?" · "+assignmentText(flow.assignment):"")
-        : result.intent==="/help" ? "Mention an agent or group. Reply to a task with /status or /stop. For /schedule, set the delivery date and time. For a weekly task, use /assign @qa PAY-142 every Monday 10:00 KST verify report link. Available commands appear in the menu."
         : result.refreshRequired ? "Message stored. Refresh this room after the delivery time to check delivery."
         : result.intent==="/schedule" ? "Message scheduled. Access will be checked again at delivery."
         : result.unconfirmed ? "Message saved. Workflow not confirmed. Check its status before trying again." : "";
-      await reload(roomId,feedback,scopeKey,result.intent==="/summary",flow?.proposals,
+      const panel=result.intent==="/summary" || result.intent==="/help" ? result.intent : undefined;
+      await reload(roomId,feedback,scopeKey,panel,flow?.proposals,
         action.type==="workflow"?action.messageId:"");
     } catch {
       if (current !== ticket.current) return;
@@ -103,7 +105,7 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
       <button type="button" onClick={() => void reload()}>Refresh conversations</button>
     </>
   );
-  if (snapshot === undefined) return <p role="status">Checking conversations…</p>;
+  if (snapshot === undefined) return <LoadingSkeleton layout="Messenger">Checking conversations…</LoadingSkeleton>;
   if (!snapshot?.rooms.length) return (
     <>
       <StatusNote title="No conversations available">
@@ -114,7 +116,7 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
   );
   const active = snapshot.rooms.find(room => room.id === selected) ?? snapshot.rooms[0] ?? null;
   return (
-    <>
+    <div className="docket-reveal">
       <button type="button" onClick={() => void reload(active?.id)}>Refresh conversations</button>
       {notice && <p role="status">{notice}</p>}
       {proposals.length>0 && <section aria-label="AI proposals">
@@ -125,7 +127,8 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
           <p>Next action · {item.nextAction}</p>
         </article>)}
       </section>}
-      {summary && active && <section aria-label="Conversation summary">
+      {panel==="/help" && active && <CommandHelp room={active} />}
+      {panel==="/summary" && active && <section aria-label="Conversation summary">
         <h3>Pinned messages and recent updates</h3>
         {!active.messages.length && <p>No messages yet.</p>}
         {active.messages.filter((m,i,all)=>m.pinned || i>=all.length-3).map(m=>
@@ -133,6 +136,6 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
       </section>}
       <Messenger scopeKey={snapshot.scopeKey} rooms={snapshot.rooms} room={active} initialThread={restoredThread}
         onRoom={roomId => void reload(roomId)} onAction={apply} />
-    </>
+    </div>
   );
 }

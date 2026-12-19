@@ -1,9 +1,13 @@
 import type { StoredDefinition, LeaderMode, LeaderPermissionPreset, AutonomyLevel } from "../../src/domain/library/types";
 import type { TeamDeployment } from "../../src/domain/deployments/types";
+import type { DefinitionVersionView } from "../../src/forge/studio-definition-journeys";
 import type { PlaygroundPreviewResult } from "../../src/domain/playground/types";
-import type { StoredSkillDefinition, SkillExecutionResult, SkillValidationResult } from "../../src/domain/skills/types";
+import type {
+  StoredSkillDefinition, SkillExecutionResult, SkillValidationResult, SkillMountView, SkillShareRecord,
+  SharedSkillOffer, SkillSubscriptionView, SkillSuggestionView
+} from "../../src/domain/skills/types";
 import type { StoredKnowledgeSource, RetrieveChunksResult } from "../../src/domain/knowledge/types";
-import type { LongTermMemoryEntry, MemoryProposal } from "../../src/domain/memory/types";
+import type { LongTermMemoryEntry, MemoryAgent, MemoryProposal } from "../../src/domain/memory/types";
 import type { InsightsResult } from "../../src/domain/insights/index";
 import type { CoachingGoal, CoachingMode, CoachingPlanResult, CoachingFeedbackDecision, CoachExportFormat } from "../../src/domain/coach/index";
 import type { OverviewViewModel, WorkspacePreferences } from "../../src/domain/overview/index";
@@ -30,6 +34,15 @@ export interface TrackCBridgeClient {
     expectedVersion: number
   ): Promise<StoredDefinition>;
   listDeployments(scope: "personal" | "shared"): Promise<readonly TeamDeployment[]>;
+  updateDefinition?(scope: "personal" | "shared", definitionId: string, expectedVersion: number,
+    patch: Readonly<Record<string, string>>): Promise<StoredDefinition>;
+  duplicateDefinition?(scope: "personal" | "shared", definitionId: string, name: string): Promise<StoredDefinition>;
+  listDefinitionVersions?(scope: "personal" | "shared", definitionId: string): Promise<{ readonly versions: readonly DefinitionVersionView[] }>;
+  restoreDefinition?(scope: "personal" | "shared", definitionId: string, expectedVersion: number, version: number): Promise<StoredDefinition>;
+  setTeamMembers?(scope: "personal" | "shared", definitionId: string, expectedVersion: number,
+    change: { readonly add?: readonly string[]; readonly remove?: readonly string[] }): Promise<StoredDefinition>;
+  removeDefinition?(scope: "personal" | "shared", definitionId: string, expectedVersion: number): Promise<null>;
+  redeployTeam?(scope: "personal" | "shared", deploymentId: string, expectedVersion: number): Promise<TeamDeployment>;
   deployTeam(
     scope: "personal" | "shared",
     input: { teamDefinitionId: string; projectIds: readonly string[] }
@@ -38,7 +51,7 @@ export interface TrackCBridgeClient {
     scope: "personal" | "shared",
     deploymentId: string,
     expectedVersion: number,
-    patch: { leaderMode: LeaderMode; leaderPreset: LeaderPermissionPreset; autonomyLevel?: AutonomyLevel }
+    patch: { leaderMode: LeaderMode; leaderPreset: LeaderPermissionPreset; leaderAgentId?: string; autonomyLevel?: AutonomyLevel }
   ): Promise<TeamDeployment>;
   setAgentConsent(
     scope: "personal" | "shared",
@@ -95,6 +108,25 @@ export interface TrackCBridgeClient {
   runSkill(skillId: string, inputs: Record<string, unknown>): Promise<SkillPreview>;
   exportSkill(skillId: string, format: "json" | "markdown"): Promise<string>;
   importSkill(format: "json" | "markdown", content: string): Promise<StoredSkillDefinition>;
+  // Skill journeys (P09). Each is offered in the UI only when the host provides it.
+  updateSkill?(skillId: string, expectedVersion: number, draft: SkillDraft): Promise<StoredSkillDefinition>;
+  deleteSkill?(skillId: string, expectedVersion: number): Promise<void>;
+  listSkillAgents?(): Promise<{ readonly agents: readonly SkillMountView[] }>;
+  mountSkill?(skillRef: string, agentIds: readonly string[]): Promise<{ readonly agents: readonly SkillMountView[] }>;
+  shareSkill?(input: {
+    skillId: string; visibility: "private" | "specific_users" | "project";
+    accountIds?: readonly string[]; projectIds?: readonly string[]; permissions: readonly ("use" | "clone")[];
+  }): Promise<SkillShareRecord>;
+  listSharedSkills?(projectId?: string): Promise<{ readonly items: readonly SharedSkillOffer[] }>;
+  subscribeSkill?(shareId: string, version: number, projectId?: string): Promise<unknown>;
+  cloneSharedSkill?(shareId: string, name: string, projectId?: string): Promise<StoredSkillDefinition>;
+  listSkillSubscriptions?(): Promise<{ readonly items: readonly SkillSubscriptionView[] }>;
+  repinSkillSubscription?(subscriptionId: string, version: number): Promise<unknown>;
+  unsubscribeSkill?(subscriptionId: string): Promise<void>;
+  listCompletedTasks?(): Promise<{ readonly items: readonly { taskId: string; title: string }[] }>;
+  extractSkill?(taskId: string): Promise<StoredSkillDefinition>;
+  listSkillSuggestions?(): Promise<{ readonly items: readonly SkillSuggestionView[] }>;
+  decideSkillSuggestion?(key: string, decision: "accept" | "dismiss"): Promise<StoredSkillDefinition | null>;
 
   // Knowledge & Memory
   listKnowledge(scope: "personal" | "shared"): Promise<readonly StoredKnowledgeSource[]>;
@@ -104,7 +136,9 @@ export interface TrackCBridgeClient {
   ): Promise<StoredKnowledgeSource>;
   searchKnowledge(scope: "personal" | "shared", keywords: readonly string[]): Promise<RetrieveChunksResult>;
   disconnectKnowledge(scope: "personal" | "shared", sourceId: string, revoke: boolean): Promise<void>;
-  listMemoryState(projectId?:string): Promise<{
+  listMemoryAgents?(): Promise<{ readonly agents: readonly MemoryAgent[] }>;
+  enableMemory?(memoryId: string): Promise<LongTermMemoryEntry>;
+  listMemoryState(projectId?:string, agentId?:string): Promise<{
     readonly proposals: readonly MemoryProposal[];
     readonly memories: readonly LongTermMemoryEntry[];
     readonly disabled?: readonly LongTermMemoryEntry[];
@@ -131,7 +165,8 @@ export interface TrackCBridgeClient {
   }>;
   setInsightsConsent(active: boolean): Promise<{ readonly active: boolean; readonly version: number }>;
   setCoachingMode(mode: CoachingMode): Promise<CoachingPlanResult>;
-  recordCoachFeedback(suggestionId: string, decision: CoachingFeedbackDecision): Promise<void>;
+  recordCoachFeedback(suggestionId: string, decision: CoachingFeedbackDecision):
+    Promise<void | null | { readonly memoryProposal?: MemoryProposal }>;
   exportCoachReport(format: CoachExportFormat): Promise<string>;
 
   // Overview

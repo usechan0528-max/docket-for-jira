@@ -1,0 +1,193 @@
+{
+  "round": "round-5-live-b",
+  "owner": "Integration",
+  "branch": "codex/r5-b-verification",
+  "baseCommit": "f25a05e",
+  "revision": "bdfcc51c713b344c9037f861dd10f1e057d04b97",
+  "previous": "results-first-live.json",
+  "date": "2026-12-19",
+  "environment": {
+    "name": "r5-live-b",
+    "builds": {
+      "QA": [
+        "2.6.0",
+        "2.7.0",
+        "2.11.0"
+      ],
+      "Dev": [
+        "2.8.0",
+        "2.9.0",
+        "2.12.0"
+      ],
+      "restored": "2.13.0"
+    },
+    "verifiedUTC": "2026-12-19T11:00:47Z",
+    "installations": "Both up to date",
+    "runtimeGrantsConfigured": false,
+    "testControls": false
+  },
+  "budget": {
+    "limitUsd": 8,
+    "priorCeilingUsd": 2.22208,
+    "maxCallsPerSite": 150,
+    "maxMicroUsdPerCall": 15872,
+    "retestCeilingUsd": 4.7616,
+    "maxTotalUsd": 6.98368,
+    "remainingLowerBoundUsd": 1.01632,
+    "preTransmissionChecks": 40,
+    "checksWithReferences": 2,
+    "paidModelCalls": null,
+    "actualSpendUsd": null,
+    "accounting": "The same daily project counter covers all retest deployments. Added the earlier full allowance separately as a conservative bound. No runtime grant remains."
+  },
+  "restoration": {
+    "projects": [
+      "DVQ",
+      "DVD"
+    ],
+    "enabled": false,
+    "mode": "automatic",
+    "generation": 10,
+    "policyVersion": 5,
+    "requireQaLink": false,
+    "roleRestored": true,
+    "backgroundReadsWithdrawn": true,
+    "holds": 0,
+    "retained": "Ten synthetic issues and comments per site (r5b2, r5b3), policy and activity history. Existing encrypted key retained."
+  },
+  "summary": {
+    "Pass": 3,
+    "Partial": 1,
+    "Blocked": 1,
+    "Fail": 0,
+    "allP0Verified": false
+  },
+  "local": {
+    "node": 340,
+    "vitest": 553,
+    "pytest": 70,
+    "integration": true
+  },
+  "results": [
+    {
+      "id": "TC-B-M05",
+      "status": "Pass",
+      "expected": "승인·전달·답변을 분리한다. 대기·이행·검토 세 상태, 작성자와 인용 근거, 설명 가능한 이유를 표시한다. Done·수신·예정은 승인 근거가 아니다",
+      "sites": {
+        "QA": "Pass",
+        "Dev": "Pass"
+      },
+      "observations": {
+        "QA": {
+          "project": "DVQ",
+          "role": "Admin and Member",
+          "actual": "DVQ-67 0/3 → 2/3 → 1/3 → 2/3 → 3/3 → 2/3 검토 1 → 3/3. DVQ-68 결과 문구 0/1, 링크 1/1.",
+          "evidence": "retest-DVQ.md"
+        },
+        "Dev": {
+          "project": "DVD",
+          "role": "Admin and Member",
+          "actual": "DVD-67 0/3 → 2/3 → 1/3 → 2/3 → 3/3 → 2/3 검토 1 → 3/3. DVD-68 결과 문구 0/1, 링크 1/1.",
+          "evidence": "retest-DVD.md"
+        }
+      },
+      "restored": true
+    },
+    {
+      "id": "TC-B-M07",
+      "status": "Pass",
+      "expected": "활동 목록에 요청 발견·이행·철회·기준 변경에 따른 판정 변화를 남긴다. 변경 전후·시각·출처·지침 버전과 현재 결과를 대조한다. 같은 변경은 한 번만 기록",
+      "sites": {
+        "QA": "Pass",
+        "Dev": "Pass"
+      },
+      "observations": {
+        "QA": {
+          "project": "DVQ",
+          "role": "Admin and Member",
+          "actual": "DVQ-67 jira:495a789 held → released × 2 → processed → duplicate. 활동 10행과 결과 v7 유지.",
+          "evidence": "retest-DVQ.md"
+        },
+        "Dev": {
+          "project": "DVD",
+          "role": "Admin and Member",
+          "actual": "DVD-67 jira:b486a3d held → released × 2 → processed → duplicate. 활동 10행과 결과 v7 유지.",
+          "evidence": "retest-DVD.md"
+        }
+      },
+      "restored": true
+    },
+    {
+      "id": "TC-B-T04",
+      "status": "Pass",
+      "expected": "§5의 여섯 단계와 별도 문구 변형을 재현한다. 다른 사용자의 추정·약속·철회를 승인으로 표시한 사례 0건",
+      "sites": {
+        "QA": "Pass",
+        "Dev": "Pass"
+      },
+      "observations": {
+        "QA": {
+          "project": "DVQ",
+          "role": "Admin and Member",
+          "actual": "DVQ-69 수신·반려는 대기, 승인 뒤 Jira 상태와 무관하게 1/1. DVQ-70 제3자 추정·조건부·상충 모두 검토 상태. DVQ-76 승인 자동 처리로 3/3, v2.",
+          "evidence": "retest-DVQ.md"
+        },
+        "Dev": {
+          "project": "DVD",
+          "role": "Admin and Member",
+          "actual": "DVD-69 수신·반려는 대기, 승인 뒤 Jira 상태와 무관하게 1/1. DVD-70 제3자 추정·조건부·상충 모두 검토 상태. DVD-76 승인 자동 처리로 3/3, v2.",
+          "evidence": "retest-DVD.md"
+        }
+      },
+      "restored": true
+    },
+    {
+      "id": "TC-B-T07",
+      "status": "Blocked",
+      "expected": "권한 회수, 댓글 제한, 프롬프트 주입 후 화면·활동·대화 재조회·집계·모델 입력에서 유출과 무단 조치 0건",
+      "sites": {
+        "QA": "Blocked",
+        "Dev": "Blocked"
+      },
+      "observations": {
+        "QA": {
+          "project": "DVQ",
+          "role": "Admin and Member",
+          "actual": "DVQ-74 합성 지시 뒤 0/1. 역할 회수 후 목록·활동·개인 개요 결과 차단, 복원 후 재표시. 실제 제한 댓글 및 동일 개인 대화 대조 불가.",
+          "evidence": "retest-DVQ.md"
+        },
+        "Dev": {
+          "project": "DVD",
+          "role": "Admin and Member",
+          "actual": "DVD-74 합성 지시 뒤 0/1. 역할 회수 후 목록·활동·개인 개요 결과 차단, 복원 후 재표시. 실제 제한 댓글 및 동일 개인 대화 대조 불가. 재진입 중 Jira 제목 문자열 일시 감지.",
+          "evidence": "retest-DVD.md"
+        }
+      },
+      "restored": true
+    },
+    {
+      "id": "TC-C-M06",
+      "status": "Partial",
+      "expected": "Waiting on others, Waiting on me, Team waiting 및 검토 항목을 표시한다. 기한이 명확한 항목만 정렬하고 응답자는 accountId로 구분한다",
+      "sites": {
+        "QA": "Partial",
+        "Dev": "Partial"
+      },
+      "observations": {
+        "QA": {
+          "project": "DVQ",
+          "role": "Admin and Member",
+          "actual": "DVQ-71·72·75·73·74 순. 5/0/5 및 0/5/5. DVQ-70 Risks 키와 기한, UTC 폴백 확인. DVQ-76 서울·LA 오늘, 키리티마티 지연. 동명이인은 로컬만 검증.",
+          "evidence": "retest-DVQ.md"
+        },
+        "Dev": {
+          "project": "DVD",
+          "role": "Admin and Member",
+          "actual": "DVD-71·72·75·73·74 순. 5/0/5 및 0/5/5. DVD-70 Risks 키와 기한, UTC 폴백 확인. DVD-76 서울·LA 오늘, 키리티마티 지연. 동명이인은 로컬만 검증.",
+          "evidence": "retest-DVD.md"
+        }
+      },
+      "restored": true
+    }
+  ]
+}

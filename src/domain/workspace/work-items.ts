@@ -167,7 +167,7 @@ export function mergeWorkItems(input: MergeInput): MergeResult {
     if (issue.assigneeId === viewer) {
       addRelation(item, { type: "assigned", issueId: issue.issueId });
       for (const link of issue.links ?? []) {
-        if (link.type === "blocks" && link.assigneeId !== viewer) {
+        if (link.type === "blocks" && link.assigneeId && link.assigneeId !== viewer) {
           addRelation(item, { type: "blocking_others", issueId: link.issueId });
         }
       }

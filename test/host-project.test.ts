@@ -1,7 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
 import { RevisionStore, scopeKey } from "../src/forge/storage";
-import { projectHost, PROJECT_RESOURCES, type ProjectHostDeps } from "../src/forge/hosts/project";
+import { workspaceHost } from "../src/forge/hosts/workspace";
+import { projectWorkSource, projectHost, PROJECT_RESOURCES, type ProjectHostDeps } from "../src/forge/hosts/project";
 import { projectEventHandler, type ProjectEventDeps } from "../src/forge/hosts/project-events";
 import type { Caller } from "../src/forge/hosts/common";
 // @ts-expect-error untyped JS fixtures (no network, no real Jira or model)
@@ -75,6 +76,134 @@ function world() {
 }
 
 const tally = async (w: ReturnType<typeof world>, viewer = MINA) => (await w.call(viewer, { action: "completionCheck" }, PAY)).data.tally;
+
+test("My Tasks joins viewer-checked shared requests without running analysis or writing project state",async()=>{
+  const w=world();
+  await w.start();
+  const issue={projectId:PROJECT,issueId:PAY,issueKey:PAY,summary:"Release",assigneeId:JIN,
+    status:{name:"Done",category:"done" as const},priority:null,dueDate:null};
+  const work=async(accountId:string)=>{
+    const caller={installationId:INSTALL,accountId,cloudId:"cloud",moduleKey:"docket-global"};
+    const result=await workspaceHost({
+      revisions:w.host.revisions,clock:{now:w.clock.now},directory:{team:async()=>null,personalTeams:async()=>[]},
+      runs:{stopTask:async()=>{}},requests:projectWorkSource(w.host,caller),
+      jira:()=>({workItems:async()=>({items:[issue],complete:true}),canRead:async()=>true})
+    },caller,{action:"myTasks",filters:{statuses:["done"]}});
+    expect(result.ok).toBe(true);
+    if(!result.ok) throw Error("Unexpected denial");
+    return result.data as import("../src/domain/workspace").MyTasksView;
+  };
+  const before=w.projectRows();
+  w.permissionCalls.length=0;
+  const mine=await work(JIN);
+  expect(mine.total).toBe(1);
+  expect(mine.list!.rows[0]?.relations).toEqual(expect.arrayContaining([
+    expect.objectContaining({type:"requested",requestId:Q3}),
+    expect.objectContaining({type:"promised",requestId:Q3,date:"2026-12-18"})
+  ]));
+  expect(JSON.stringify(mine)).not.toContain("금요일");
+  expect(w.permissionCalls).not.toContain("issue:"+JIN+":"+OPS);
+  expect((await work(MINA)).summary.waitingOnOthers).toBe(1);
+  expect(w.projectRows()).toEqual(before);
+  expect(w.writes).toEqual([]);
+  expect((await w.call(MINA,{action:"hide",requestId:Q3})).ok).toBe(true);
+  expect((await work(MINA)).summary.waitingOnOthers).toBe(0);
+  expect((await work(JIN)).list!.rows[0]?.relations.some(r=>r.type==="requested")).toBe(true);
+  w.revoked.add(JIN+":"+PAY);
+  expect((await work(JIN)).list!.rows[0]?.relations).toEqual([{type:"assigned",issueId:PAY}]);
+  w.revoked.clear();
+  w.jira.addSource(PAY,{...C5,issueId:PAY});
+  expect((await work(JIN)).list!.rows[0]?.relations).toEqual([{type:"assigned",issueId:PAY}]);
+  await w.reconcile();
+  expect((await work(JIN)).list!.rows[0]?.relations).toEqual([{type:"assigned",issueId:PAY}]);
+  w.jira.addSource(PAY,{...C6,issueId:PAY});
+  await w.reconcile();
+  expect((await work(JIN)).summary.needsReview).toBe(1);
+  expect((await w.call(JIN,{action:"workspace.requests",issueIds:[PAY]})).ok).toBe(false);
+});
+
+test.each(["accept","merge","ignore"])("automatic follow-ups require current evidence before %s",async decision=>{
+  const w=world();
+  w.jira.touch(PAY,{category:"indeterminate"});
+  await w.start();
+  const issue={projectId:PROJECT,issueId:PAY,issueKey:PAY,summary:"Release",assigneeId:JIN,
+    status:{name:"In Progress",category:"indeterminate" as const},priority:null,dueDate:null};
+  const call=async(payload:unknown,accountId=JIN):Promise<any>=>{
+    const caller={installationId:INSTALL,accountId,cloudId:"cloud",moduleKey:"docket-global"};
+    return workspaceHost({
+      revisions:w.host.revisions,clock:{now:w.clock.now},directory:{team:async()=>null,personalTeams:async()=>[]},
+      runs:{stopTask:async()=>{}},requests:projectWorkSource(w.host,caller),
+      jira:()=>({workItems:async()=>({items:[issue],complete:true}),canRead:async()=>true,
+        recheckWorkItems:async()=>({items:[issue],complete:true})})
+    },caller,payload);
+  };
+  const list=async()=> (await call({action:"myTasks"})).data;
+  const before=w.db.prepare("SELECT * FROM docket_state").all();
+  const view=await list();
+  expect(view.total).toBe(1);
+  expect(view.candidates).toMatchObject([{
+    evidence:[{issueId:PAY,requestId:Q3,quote:"배포를 승인해 주세요"}]}]);
+  expect(view.candidates[0].suggestedDueDate).toBeUndefined();
+  expect((await call({action:"myTasks"},MINA)).data.candidates).toEqual([]);
+  expect(w.db.prepare("SELECT * FROM docket_state").all()).toEqual(before);
+  const candidateId=view.candidates[0].id;
+  const target=decision==="merge" ? (await call({action:"quickAdd",idempotencyKey:"new-task",
+    expectedVersion:0,input:{text:"Existing task"}})).data.id : undefined;
+  const cmd={action:"decideCandidate",idempotencyKey:"confirm-follow-up",expectedVersion:view.versions.candidates,
+    input:{candidateId,decision,...(target?{taskId:target}:{})}};
+  const original=w.jira.issues.get(PAY).sources;
+  w.jira.issues.get(PAY).sources=original.map((s:any)=>s.id==="C1"?{...s,blocks:[{kind:"text",text:"Edited"}]}:s);
+  expect((await list()).candidates).toEqual([]);
+  expect((await call(cmd)).ok).toBe(false);
+  w.jira.issues.get(PAY).sources=original;
+  const result=await call(cmd);
+  expect(result.ok).toBe(true);
+  expect((await call(cmd)).ok).toBe(true);
+  expect((await list()).candidates).toEqual([]);
+  const tasks=(await call({action:"list"})).data.items;
+  expect(tasks).toHaveLength(decision==="ignore"?0:1);
+  if(decision!=="ignore") expect(tasks[0].links.requestIds).toEqual([Q3]);
+  const personal=w.db.prepare("SELECT body FROM docket_state WHERE record_key=?")
+    .get(scopeKey({area:"personal",installationId:INSTALL,ownerId:JIN},"workspace:record:candidates"));
+  expect(personal).toBeDefined();
+  expect(JSON.stringify(personal)).not.toContain("배포를 승인해 주세요");
+  w.revoked.add(JIN+":"+PAY);
+  expect((await call(cmd)).ok).toBe(false);
+  expect(w.writes).toEqual([]);
+});
+
+test("work relations respect scope, reviewer exclusions, source limits and concurrent personal hiding",async()=>{
+  const w=world();
+  w.jira.touch(PAY,{category:"indeterminate"});
+  await w.start();
+  const caller={installationId:INSTALL,accountId:MINA,cloudId:"cloud",moduleKey:"docket-global"};
+  const source=projectWorkSource(w.host,caller);
+  const targets=[{projectId:PROJECT,issueId:PAY}];
+  const read=()=>source.requestsFor(caller,targets);
+  expect(await source.requestsFor({...caller,accountId:JIN},targets)).toEqual({items:[],complete:false});
+  expect(await source.requestsFor(caller,Array.from({length:6},(_,i)=>({projectId:String(30+i),issueId:"99"}))))
+    .toEqual({items:[],complete:false});
+  expect(await read()).toMatchObject({items:[{id:Q3}],complete:true});
+  const correct=(decision:string,expectedVersion:number)=>w.call(ALEX,{action:"correct",requestId:Q3,
+    decision,reason:"Review scope",expectedVersion});
+  expect((await correct("exclude",0)).ok).toBe(true);
+  expect(await read()).toEqual({items:[],complete:true});
+  expect((await correct("restore",1)).ok).toBe(true);
+  const jira=w.host.jira;
+  let hidden=false;
+  w.host.jira=(c,p)=>{
+    const reader=jira(c,p);
+    return {...reader,getIssue:async id=>{
+      if(!hidden){
+        hidden=true;
+        await w.call(MINA,{action:"hide",requestId:Q3});
+      }
+      return reader.getIssue(id);
+    }};
+  };
+  expect(await read()).toEqual({items:[],complete:false});
+  expect(await read()).toEqual({items:[],complete:true});
+});
 
 test("M04 T05: preview and reverse a link-only rule after the live model grant expires",async()=>{
   const w=world();
@@ -346,4 +475,40 @@ test("an unanalysed readable issue shows only its current Jira status and no ass
   }});
   w.revoked.add(MINA+":"+PAY);
   expect(await w.call(MINA,request,PAY)).toMatchObject({ok:false,code:"NOT_AVAILABLE"});
+});
+
+test("T06: an admin can page the tracked inventory to compare with Jira; others and disabled projects see nothing",async()=>{
+  const w=world();
+  expect((await w.call(MINA,{action:"analysis.inventory"})).ok).toBe(false);
+  for(let i=0;i<28;i++) w.jira.add(String(200+i),{sources:[]});
+  await w.start();
+  expect((await w.call(JIN,{action:"analysis.inventory"})).ok).toBe(false);
+  w.revoked.add(MINA+":210");
+  const before=w.projectRows();
+  const first=await w.call(MINA,{action:"analysis.inventory"});
+  expect(first.ok).toBe(true);
+  expect(first.data).toMatchObject({total:29,discovering:false,parked:0,next:"25"});
+  expect(first.data).not.toHaveProperty("withheld");
+  expect(first.data.items).toHaveLength(25);
+  const second=await w.call(MINA,{action:"analysis.inventory",cursor:first.data.next});
+  expect(second.data).toMatchObject({total:29,next:null});
+  const items=[...first.data.items,...second.data.items];
+  expect(items.map((i:any)=>i.issueId).sort()).toEqual([...w.jira.issues.keys()].filter(id=>id!=="210").sort());
+  expect(items.find((i:any)=>i.issueId===PAY)).toEqual({issueId:PAY,issueKey:PAY,phase:"current",statusCategory:"done"});
+  expect(Object.keys(items[0]).sort()).toEqual(["issueId","issueKey","phase","statusCategory"]);
+  expect(w.projectRows()).toEqual(before);
+  expect(w.writes).toEqual([]);
+  w.db.close();
+});
+
+test("M03: settings show the stop generation and totals to admins only",async()=>{
+  const w=world();
+  await w.start();
+  const admin=(await w.call(MINA,{action:"settings.view"})).data;
+  expect(admin).toMatchObject({generation:1,excludedLabels:[],dailyLimit:null,
+    status:{state:"active",discovering:false,counts:{current:2,held:0,failed:0}}});
+  const member=(await w.call(JIN,{action:"settings.view"})).data;
+  expect(member.generation).toBeUndefined();
+  expect(member.status.counts).toBeUndefined();
+  w.db.close();
 });

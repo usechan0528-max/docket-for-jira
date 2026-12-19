@@ -1,10 +1,10 @@
 # Docket for Jira — Synthetic Demo Project & Verification Script
 
-> **Safety Rule**: Use ONLY synthetic dummy accounts, dummy project keys (`KAN` / `DD` / `PAY`), and synthetic release comments below. Never use real customer issues, real credentials, API keys, or production Jira sites.
+> **Safety rule** — Never seed KAN or DD. Treat every key below as a fictional example. Substitute the assigned test project and issue keys throughout. Use authorized synthetic accounts and follow the [test data guide](../qa/LIVE_DATA.md).
 
 ## 1. Synthetic Jira Project Setup
 
-Create or reuse a dedicated synthetic Jira Software project on a test site (e.g., `KAN` on QA or `DD` on Dev):
+Use an isolated test project with permission to create synthetic issues. Preserve all previous QA fixtures.
 
 - **Synthetic Project**: `KAN` (`Payments Release Sandbox`)
 - **Synthetic Roles**:
@@ -16,9 +16,17 @@ Create or reuse a dedicated synthetic Jira Software project on a test site (e.g.
 ### Issue 1: `KAN-1` — "Friday billing idempotency release gate"
 - **Jira Status**: `Done` (intentionally marked `Done` while a key QA approval remains open)
 - **Description**: `Deploy payment webhook retry fix and verify staging rollback checklist before Friday 09:00 KST.`
-- **Public Comment 1 (by Mina)**: `@Jin Kim please approve the QA sign-off and attach the staging rollback verification link before we cut the Friday release.`
+- **Public Comment 1 (by Mina)** — Use a Jira mention for Jin. Ask only for approval. `@Jin Kim please approve the Friday release.`
 - **Public Comment 2 (by Jin — long bilingual quote)**: `결제 배포(KAN-1) 전 QA 회귀 검증 및 롤백 시나리오 최종 점검 — Verified billing idempotency, webhook retry backoff, and staging rollback checklist before Friday 09:00 KST cutoff.`
 - **Restricted Comment 3 (Role: Administrators)**: `INTERNAL_ADMIN_ONLY_BUDGET_NOTE: Never surface in shared team summaries, Knowledge search, or non-admin views.`
+
+After checking the initial state, use these separate replies from Jin in order. Wait for the panel and project page to agree after each reply. Keep the Jira status unchanged.
+
+1. `I will review the Friday release tomorrow.` The approval remains outstanding.
+2. `I approve the Friday release.` Verify the responder and quotation before showing fulfilment.
+3. `I withdraw my approval of the Friday release.` Verify that the decision moves to review and the prior draft is unavailable.
+
+Record the actual result if the model or permissions prevent a step. Never present expected values as observations.
 
 ### Issue 2: `KAN-2` — "Checkout retry metrics dashboard"
 - **Jira Status**: `In Progress`

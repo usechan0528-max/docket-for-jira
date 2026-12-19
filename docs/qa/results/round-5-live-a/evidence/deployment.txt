@@ -1,0 +1,58 @@
+Round 5 live A - deployment and access observations (sanitized)
+All times UTC, 2026-12-19. Commands were run with the Forge CLI by this worker unless noted.
+
+07:03  forge environments list
+       r5-live-a  a7001aee-75b1-4669-9b62-c3813b847f8d  DEVELOPMENT  last deployed 06:58:35
+07:03  forge install list --json (environment r5-live-a)
+       docket-jira-qa-2026.atlassian.net   119b53c3-ebc1-4376-8969-b69ad0da32dc  major 2  Up-to-date
+       docket-jira-dev-2026.atlassian.net  32eac300-4762-4847-99a8-239992a6aa87  major 2  Up-to-date
+07:05  forge variables list -e r5-live-a
+       OPENAI_API_KEY  encrypted  (value not shown, not read, not changed)
+       No other variable. No review grant, project grant, trial window or test control is set.
+07:12  npm run check at f1ed7a1: Node 338 pass, Vitest 546 pass, pytest 70 pass
+07:13  npm run test:integration at f1ed7a1: pass (local harness only)
+07:14  npm run build; node scripts/forge-package.mjs --openai-trial
+       staged manifest: external fetch backend https://api.openai.com only;
+       scopes read:jira-work and storage:app; no write scope
+07:15  forge deploy -e r5-live-a --non-interactive
+       forge lint: no issues. Deployed version 2.2.0. Source f1ed7a1499f65c816eff6e5779bd3ad22d5d9bcb.
+07:22  forge deploy list -e r5-live-a
+       07:15:04.631Z  major 2  Success  (this worker, 2.2.0)
+       07:06:58.045Z  major 2  Success  (coordinator, 2.1.0, key applied)
+       06:58:03.875Z  major 2  Success  (coordinator, 2.0.0)
+07:22  forge install list --json: both r5-live-a installations still major 2, Up-to-date.
+
+Jira access from this worker's browser session
+07:05  GET https://docket-jira-qa-2026.atlassian.net/rest/api/3/myself -> 401
+07:16  Opening the DVQ project redirected to id.atlassian.com (sign-in page).
+       The worker did not enter credentials. No Jira page, issue or app surface was read.
+07:23  The owner then allowed the worker to use the owner's signed-in Chrome. From here on both sites
+       were reachable with the owner's account (site and project administrator on both). The worker
+       never entered or read a credential.
+
+Later deployments by this worker (all to r5-live-a only; shared development and production untouched)
+       Each used: npm run build; node scripts/forge-package.mjs --openai-trial; forge deploy -e r5-live-a
+07:28:50  2.3.0  source 75d67e8  variables: DOCKET_SOL_GRANTS, DOCKET_REVIEW_GRANT (QA, generation 1),
+                                 DOCKET_SOL_PROJECT_GRANT (QA), DOCKET_TEST_CONTROLS (QA, events + QA fault attempt 1)
+07:40:07  2.4.0  source 4ed1545  full check saves progress before the 120 s consumer limit and continues in hops
+07:44:47  2.5.0  source a136468  project grant now lists issue ids 10035..10060 only
+07:50:45  2.6.0  source a136468  grants re-issued for authorization generation 3 after pause/resume
+07:53:48  2.7.0  source 932819d  first full check queued instead of run inside the request
+08:20:38  2.8.0  source 932819d  grants and test controls re-scoped to the Dev installation, project 10002,
+                                 generation 1, expiry 2 h, project cap 50 calls / USD 0.80 per day
+08:43:18  2.9.0  source 932819d  restoration build: all four temporary variables unset.
+          forge variables list afterwards: OPENAI_API_KEY only. forge install list: both sites major 2, Up-to-date.
+          npm run check (Node, Vitest 94 files / 551 tests, pytest 70) and npm run test:integration: exit 0 at 932819d.
+Variables were written with the Forge CLI from a local file kept outside the repository. Grant values
+contain an account id and are not recorded here. OPENAI_API_KEY was never read, printed or replaced.
+Grant shape (values redacted): installationId, accountId, projectId, generation, expiresAt, plus
+  review:  teamId, issueId, provider "openai", model, token and cost caps (4 calls / USD 0.216 per review,
+           10 calls / USD 0.40 per day), worst-case reserve USD 0.054 per call
+  project: issueIds (26 ids), 100 calls / USD 1.60 per day on QA, 50 calls / USD 0.80 per day on Dev,
+           worst-case reserve USD 0.015872 per call
+  test controls: events on, review fault {stage qa, mode error, attempts [1]}
+
+Not done
+- No deployment to the shared development or production environment.
+- docket-r5-clean-2026.atlassian.net was not opened and nothing was installed there.
+- No Jira write by the app (the manifest has no write scope). Guardian stayed off.

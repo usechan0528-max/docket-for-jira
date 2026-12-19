@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "../components/Skeleton";
 import React, { useEffect, useState } from "react";
 import type { InsightsResult } from "../../src/domain/insights/index";
 import {
@@ -61,7 +62,7 @@ export function ConnectedCoach({ density, client, initialState }: ConnectedCoach
     if (!initialState) void refresh();
   }, []);
 
-  if (status === "loading") return <p role="status">Loading Work Insights &amp; Coach…</p>;
+  if (status === "loading") return <LoadingSkeleton layout="Coach">Loading Work Insights &amp; Coach…</LoadingSkeleton>;
   if (status === "error") return <AccessError onRetry={() => void refresh()} />;
 
   return (
@@ -116,8 +117,10 @@ export function ConnectedCoach({ density, client, initialState }: ConnectedCoach
           await refresh();
         }}
         onFeedback={async (suggestionId, decision) => {
-          await client.recordCoachFeedback(suggestionId, decision);
-          setNotice(`Recorded "${decision}" feedback (no automatic schedule, skill, permission, or memory changes).`);
+          const result = await client.recordCoachFeedback(suggestionId, decision);
+          setNotice(result && result.memoryProposal
+            ? `Recorded "${decision}" feedback. Work Coach proposed a memory. Nothing is saved until you approve it in Knowledge & Memory.`
+            : `Recorded "${decision}" feedback (no automatic schedule, skill, permission, or memory changes).`);
         }}
         onExport={async (format) => {
           const out = await client.exportCoachReport(format);

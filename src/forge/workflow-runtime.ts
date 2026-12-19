@@ -6,13 +6,22 @@ import type {BudgetLimit} from "../domain/budget";
 
 const id=z.string().trim().min(1).max(255);
 const positive=z.number().int().positive();
+const minuteOfDay=z.number().int().min(0).max(1439);
+const reportSchedule=z.strictObject({
+  offsetMinutes:z.number().int().min(-840).max(840).default(0),
+  quiet:z.strictObject({startMinute:minuteOfDay,endMinute:minuteOfDay}).optional(),
+  urgentOverride:z.boolean().optional(),
+  reminderMs:z.number().int().nonnegative().optional(),
+  escalateAfterMs:z.number().int().nonnegative().optional(),
+  snoozeUntil:z.number().int().nonnegative().optional()
+});
 const policy=z.strictObject({
   externalTransfer:z.literal("anthropic"),
   installationId:id,accountId:id,teamId:id,area:z.enum(["personal","project"]),
   projectId:id.optional(),roomId:id,targets:z.array(id).min(1).max(32),expiresAt:positive,
   model:z.string().regex(/^claude-[a-z0-9-]+$/),inputRate:positive,outputRate:positive,
   maxInputTokens:positive,maxOutputTokens:positive,dailyCost:positive,dailyCalls:positive,
-  rootCost:positive,rootCalls:positive,allowDraft:z.boolean()
+  rootCost:positive,rootCalls:positive,allowDraft:z.boolean(),reportSchedule:reportSchedule.optional()
 });
 
 // A trusted operator authorizes one account, room and team. No Bridge override.
@@ -38,7 +47,7 @@ export const workflowRuntime:RuntimeProvider=async(actor,location,scope)=>{
     current,budgetAvailable:current,
     // Transport must bind a server-issued ticket before any enqueue.
     publish:async()=>{throw Error("NOT_AVAILABLE");},
-    reports:{allowDraft:p.allowDraft,offsetMinutes:0},
+    reports:{...p.reportSchedule,offsetMinutes:p.reportSchedule?.offsetMinutes ?? 0,allowDraft:p.allowDraft},
     authority:async(job,facts)=>{
       if(!current() || job.kind!=="model" || job.rootTaskId!==root || job.teamId!==p.teamId ||
          !p.targets.includes(job.target) || !facts || facts[0]?.sourceId!=="message:"+root ||

@@ -1,8 +1,26 @@
+import { LoadingSkeleton } from "../components/Skeleton";
 import React, { useEffect, useState } from "react";
 import type { KnowledgeConflict, RetrievedChunk, StoredKnowledgeSource } from "../../src/domain/knowledge/types";
-import type { LongTermMemoryEntry, MemoryProposal } from "../../src/domain/memory/types";
+import type { LongTermMemoryEntry, MemoryAgent, MemoryProposal } from "../../src/domain/memory/types";
 import { AccessError, ItemList, StatusNote, type Density } from "../components/Workspace";
 import { KnowledgeMemoryView } from "./KnowledgeMemoryView";
+import { citationBatches, citationKey } from "./citations";
+import { INTAKE_ACCEPT, intakeAccept, readKnowledgeFile, type IntakeSourceType } from "./fileIntake";
+import { IntakeSession, canConnect, emptyDraft, type IntakeDraft } from "./intakeSession";
+import { registeredPdfParser } from "./pdfText";
+
+// A short, read-only look at what a sectioned file will connect. Text is rendered as plain text only.
+function sectionPreview(draft: IntakeDraft): { where: string; text: string }[] {
+  if (draft.sections === null) return [];
+  try {
+    return (JSON.parse(draft.content) as { text: string; locator: Record<string, string | number> }[]).slice(0, 3).map(section => ({
+      where: Object.entries(section.locator).map(([key, value]) => `${key} ${value}`).join(" · "),
+      text: section.text.length > 160 ? section.text.slice(0, 160) + "…" : section.text
+    }));
+  } catch {
+    return [];
+  }
+}
 import type { TrackCBridgeClient } from "../studio/trackCClient";
 
 export interface ConnectedKnowledgeMemoryProps {
@@ -30,25 +48,39 @@ export function ConnectedKnowledgeMemory({
   const [stale, setStale] = useState<readonly string[]>([]);
   const [searchResults, setSearchResults] = useState<readonly RetrievedChunk[]>([]);
   const [runWithoutMemory, setRunWithoutMemory] = useState(false);
-  const [title, setTitle] = useState("Release Gate Notes");
+  const [draft, setDraft] = useState<IntakeDraft>({ ...emptyDraft,
+    title: "Release Gate Notes", content: "# QA Gate\nRequire QA report link before release." });
+  const openPdf = registeredPdfParser();
+  const session = React.useRef<IntakeSession | null>(null);
+  session.current ??= new IntakeSession(draft, setDraft,
+    // Resolved when a file is read, so a parser registered after the first render is still used.
+    (file, type) => readKnowledgeFile(file, type, { openPdf: registeredPdfParser() }));
+  const [connecting, setConnecting] = useState(false);
+  const { title, content } = draft;
+  const preview = sectionPreview(draft);
   const [sourceType, setSourceType] = useState("markdown");
   const [reference,setReference]=useState("");
-  const remote=/^(jira_|approved_decision)/.test(sourceType);
+  const confluenceEnabled=typeof document!=="undefined" && document.documentElement.hasAttribute("data-confluence");
+  const remote=/^(jira_|approved_decision|confluence)/.test(sourceType);
   const [referenceMode, setReferenceMode] = useState<"Live" | "Pinned">("Live");
-  const [content, setContent] = useState("# QA Gate\nRequire QA report link before release.");
   const [queryText, setQueryText] = useState("");
   const [projectId,setProjectId]=useState("");
   const [memoryDraft, setMemoryDraft] = useState("");
+  const [agents, setAgents] = useState<readonly MemoryAgent[]>([{ agentId: "agent-pm", name: "PM agent" }]);
+  const [agentId, setAgentId] = useState("agent-pm");
   const [status, setStatus] = useState<"loading" | "ready" | "error">(initialSources ? "ready" : "loading");
   const [notice, setNotice] = useState("");
 
   async function refresh() {
     setStatus("loading");
     try {
-      const [srcList, memState] = await Promise.all([
+      const [srcList, memState, agentList] = await Promise.all([
         client.listKnowledge(scope),
-        scope === "personal" ? client.listMemoryState(projectId || undefined) : Promise.resolve({ proposals: [], memories: [] })
+        scope === "personal" ? client.listMemoryState(projectId || undefined, agentId) : Promise.resolve({ proposals: [], memories: [] }),
+        // The agent list is a convenience. Without it the default agent still works.
+        scope === "personal" && client.listMemoryAgents ? client.listMemoryAgents().catch(() => undefined) : Promise.resolve(undefined)
       ]);
+      if (agentList) setAgents(agentList.agents);
       setSources(srcList);
       setProposals(memState.proposals);
       setMemories([...memState.memories,...("disabled" in memState?memState.disabled ?? []:[])]);
@@ -62,7 +94,7 @@ export function ConnectedKnowledgeMemory({
     if (!initialSources) void refresh();
   }, [scope]);
 
-  if (status === "loading") return <p role="status">Loading Knowledge &amp; Memory…</p>;
+  if (status === "loading") return <LoadingSkeleton layout="Knowledge">Loading Knowledge &amp; Memory…</LoadingSkeleton>;
   if (status === "error") return <AccessError onRetry={() => void refresh()} />;
 
   return (
@@ -75,26 +107,33 @@ export function ConnectedKnowledgeMemory({
           className="km-row"
           onSubmit={async (e) => {
             e.preventDefault();
+            // Only the draft currently shown is sent. A pending or failed import leaves nothing to connect.
+            const sent = session.current!.current();
+            if (connecting || (!remote && !canConnect(sent))) return;
+            setConnecting(true);
             const connected = await client.connectKnowledge(scope, {
-              sourceType,referenceMode,...(remote?{reference}:{title,content})
+              sourceType,referenceMode,...(remote?{reference}:{title:sent.title,content:sent.content})
             }).catch(()=>null);
+            setConnecting(false);
             if(!connected || connected.syncStatus==="parse_failed")
               return setNotice("Could not connect "+sourceType+". Check access, reference and source format.");
+            if (!remote && session.current!.current() === sent) session.current!.connected();
             setSources((prev) => [connected, ...prev.filter((s) => s.sourceId !== connected.sourceId)]);
             setNotice(`Connected "${connected.title}" (${connected.referenceMode}).`);
           }}
         >
           <div className="km-actions">
             {!remote && <><label htmlFor="km-title">Title</label>
-            <input id="km-title" type="text" required value={title} onChange={(e) => setTitle(e.currentTarget.value)} /></>}
+            <input id="km-title" type="text" required disabled={draft.busy} value={title}
+              onChange={(e) => session.current!.edit({ title: e.currentTarget.value })} /></>}
             <label htmlFor="km-type">Type</label>
-            <select id="km-type" value={sourceType} onChange={(e) => setSourceType(e.currentTarget.value)}>
+            <select id="km-type" value={sourceType} onChange={(e) => { session.current!.changeType(); setReference(""); setSourceType(e.currentTarget.value); }}>
               <option value="jira_issue">Jira issue</option>
               <option value="jira_comment">Jira comment</option>
               <option value="jira_changelog">Jira history</option>
-              <option value="confluence" disabled>Confluence page (requires page read access)</option>
+              <option value="confluence" disabled={!confluenceEnabled}>Confluence page (requires page read access)</option>
               <option value="approved_decision">Approved decision</option>
-              <option value="pdf">PDF sections</option>
+              <option value="pdf">PDF</option>
               <option value="docx">DOCX sections</option>
               <option value="excel">Excel rows</option>
               <option value="markdown">Markdown</option>
@@ -114,16 +153,43 @@ export function ConnectedKnowledgeMemory({
           </div>
           {remote ? <label>Source reference
             <input value={reference} required onChange={e=>setReference(e.currentTarget.value)}
-              placeholder={sourceType==="jira_issue"?"PAY-1":sourceType.startsWith("jira_")?"PAY-1:12345":"Decision ID"}/>
+              pattern={sourceType==="confluence"?"[1-9][0-9]{0,18}":undefined}
+              placeholder={sourceType==="confluence"?"Confluence page ID":sourceType==="jira_issue"?"PAY-1":sourceType.startsWith("jira_")?"PAY-1:12345":"Decision ID"}/>
+            {sourceType==="confluence" && <small>Enter the numeric page ID from the linked Confluence site. Each read checks your access.</small>}
           </label>:<>
+            <label htmlFor="km-file">Load from a local file</label>
+            <input id="km-file" key={sourceType} type="file" accept={intakeAccept(sourceType as IntakeSourceType, { openPdf })}
+              aria-describedby="km-file-help km-file-status" onChange={async (e) => {
+                const input = e.currentTarget;
+                const outcome = await session.current!.select(input.files?.[0], sourceType as IntakeSourceType);
+                // A failed file is deselected so the picker never shows a name that was not loaded.
+                if (outcome === "failed") input.value = "";
+              }} />
+            <small id="km-file-help" className="km-muted">
+              {sourceType==="pdf" ? (openPdf ? "Accepts .pdf with selectable text (one citation per page) or extracted sections as .json."
+                  : "Accepts extracted sections as .json with page numbers. PDF files cannot be read here yet.")
+                : sourceType==="docx" ? "Accepts .docx (split by heading) or extracted sections as .json."
+                : sourceType==="excel" ? "Accepts .xlsx (one citation per sheet row) or extracted sections as .json."
+                : `Accepts ${INTAKE_ACCEPT[sourceType as IntakeSourceType].replaceAll(",", ", ")}.`}
+              {" "}Files are read in your browser. Nothing is sent until you connect.
+            </small>
             <label htmlFor="km-content">Source content</label>
-            {["pdf","docx","excel"].includes(sourceType) && <small>Paste extracted JSON sections, for example {JSON.stringify([{
+            {["pdf","docx","excel"].includes(sourceType) && <small className="km-muted">Extracted sections, for example {JSON.stringify([{
               text:"Finding",locator:sourceType==="excel"?{sheet:"Q",row:2}:sourceType==="docx"?{section:"QA"}:{page:1}
             }])}</small>}
-            <textarea id="km-content" rows={3} value={content} onChange={(e) => setContent(e.currentTarget.value)} />
+            <textarea id="km-content" rows={3} required disabled={draft.busy} value={content}
+              onChange={(e) => session.current!.edit({ content: e.currentTarget.value })} />
+            <p id="km-file-status" className="km-muted" role="status">{draft.notice}</p>
+            {preview.length > 0 && <ItemList label="Loaded sections preview">
+              {preview.map((section, i) => <li key={i} className="km-row">
+                <span className="docket-scope">{section.where}</span> {section.text}
+              </li>)}
+              {draft.sections !== null && draft.sections > preview.length &&
+                <li className="km-muted">{draft.sections - preview.length} more section(s) will be connected.</li>}
+            </ItemList>}
           </>}
-          <button className="docket-primary" type="submit">
-            Connect source
+          <button className="docket-primary" type="submit" disabled={connecting || (!remote && !canConnect(draft))}>
+            {connecting ? "Connecting…" : "Connect source"}
           </button>
         </form>
 
@@ -163,14 +229,18 @@ export function ConnectedKnowledgeMemory({
             setConflicts([]);
             setStale([]);
             try {
-              const {items}=await client.verifyCitations!("personal",searchResults.map(chunk=>({
-                sourceId:chunk.sourceId,citedRevision:chunk.revision
-              })));
-              if(token!==retrieval.current) return;
-              const checked=searchResults.map((chunk,i)=>{
-                const item=items[i];
-                return item?.sourceId===chunk.sourceId && item.citedRevision===chunk.revision ? item.status : "denied";
-              });
+              // One entry per source revision, in bounded batches. Anything unanswered is treated as denied.
+              const statuses=new Map<string,string>();
+              for(const batch of citationBatches(searchResults)){
+                const {items}=await client.verifyCitations!("personal",batch);
+                if(token!==retrieval.current) return;
+                batch.forEach((asked,i)=>{
+                  const item=items[i];
+                  if(item?.sourceId===asked.sourceId && item.citedRevision===asked.citedRevision)
+                    statuses.set(citationKey(asked.sourceId,asked.citedRevision),item.status);
+                });
+              }
+              const checked=searchResults.map(chunk=>statuses.get(citationKey(chunk.sourceId,chunk.revision)) ?? "denied");
               setSearchResults(searchResults.filter((_,i)=>checked[i]==="valid" || checked[i]==="stale"));
               setStale(searchResults.filter((_,i)=>checked[i]==="stale").map(chunk=>chunk.chunkId));
               setNotice("Citations checked. Inaccessible results have been removed.");
@@ -213,6 +283,10 @@ export function ConnectedKnowledgeMemory({
         <section className="km-panel" aria-label="Propose direct memory">
           <h3>Propose Long-Term Memory (/remember)</h3>
           <div className="docket-fields">
+            <label htmlFor="memory-agent">Agent</label>
+            <select id="memory-agent" value={agentId} onChange={e=>{setAgentId(e.target.value);setMemories([]);}}>
+              {agents.map(agent=><option key={agent.agentId} value={agent.agentId}>{agent.name}</option>)}
+            </select>
             <label htmlFor="memory-project">Project ID for project memory</label>
             <input id="memory-project" value={projectId} onChange={e=>{setProjectId(e.target.value);setMemories([]);}}/>
             <button type="button" onClick={()=>void refresh()}>Load memories</button>
@@ -228,7 +302,8 @@ export function ConnectedKnowledgeMemory({
               type="button"
               onClick={async () => {
                 if (!memoryDraft.trim()) return;
-                const prop = await client.proposeMemory("agent-pm", memoryDraft.trim());
+                const prop = await client.proposeMemory(agentId, memoryDraft.trim()).catch(()=>null);
+                if (!prop) return setNotice("Memory proposal unavailable. Reload and check the agent.");
                 setProposals((prev) => [prop, ...prev]);
                 setMemoryDraft("");
                 setNotice("Memory proposal created. Review and approve below before saving.");
@@ -254,9 +329,11 @@ export function ConnectedKnowledgeMemory({
           if(memoryScope==="project_only" && !/^[1-9]\d*$/.test(projectId)) return setNotice("Enter a project ID first.");
           const saved = await client.decideMemory(proposalId, "approve", memoryScope,
             memoryScope==="project_only"?projectId:undefined).catch(()=>null);
-          if(!saved) return setNotice("Memory unavailable. Check project access.");
+          if(!saved) return setNotice(memoryScope==="agent_common"
+            ? "Not saved. Agent-common memory cannot contain names, issue keys, links, IDs or quoted source text. Save it for one project instead."
+            : "Memory unavailable. Check project access.");
           setProposals((prev) => prev.filter((p) => p.proposalId !== proposalId));
-          if (saved) setMemories((prev) => [saved, ...prev]);
+          if (saved.agentId === agentId) setMemories((prev) => [saved, ...prev]);
           setNotice(`Approved memory (${memoryScope}).`);
         }}
         onRejectProposal={async (proposalId) => {
@@ -278,6 +355,13 @@ export function ConnectedKnowledgeMemory({
           await client.disableMemory(memoryId);
           setMemories((prev) => prev.map((m) => (m.memoryId === memoryId ? { ...m, status: "Disabled", text:null } : m)));
         }}
+        onEnableMemory={client.enableMemory?async(memoryId)=>{
+          const saved=await client.enableMemory!(memoryId).catch(()=>null);
+          if(!saved) return setNotice("Re-enable unavailable. Check project access.");
+          setMemories(prev=>prev.map(m=>m.memoryId===memoryId?saved:m));
+          setNotice("Memory re-enabled.");
+        }:undefined}
+        agentNames={Object.fromEntries(agents.map(agent=>[agent.agentId,agent.name]))}
         onDeleteMemory={async (memoryId) => {
           await client.deleteMemory(memoryId);
           setMemories((prev) => prev.filter((m) => m.memoryId !== memoryId));

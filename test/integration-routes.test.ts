@@ -15,6 +15,8 @@ vi.mock("@forge/api",()=>({
   }},
   route:(parts:TemplateStringsArray,...values:unknown[])=>String.raw(parts,...values)
 }));
+const queue=vi.hoisted(()=>({pushed:[] as unknown[]}));
+vi.mock("@forge/events",()=>({Queue:class{async push(message:{body:unknown}){queue.pushed.push(message.body);}}}));
 const context={cloudId:"local",accountId:"me",installContext:"ari:cloud:jira::site/local",
   installation:{ari:{installationId:"site"}},extension:{project:{id:"22"},issue:{id:"45"}}};
 function fixture() {
@@ -26,6 +28,20 @@ function fixture() {
   return {store,call:(module:string,route:string,input:unknown,ctx:unknown=context)=>
     interactive(store,"docket-"+module,ctx,route,input)};
 }
+test("inbox permits only scoped read filters and detail, never decisions or client scopes",async()=>{
+  const {call}=fixture();
+  for(const page of ["global","project"]){
+    for(const filter of ["awaiting_me","requested_by_me","all"]){
+      expect(await call(page,"approval.call",{action:"list",filter})).toMatchObject({ok:true,data:{total:0}});
+    }
+    for(const input of [{action:"list",filter:"other"},{action:"get",scope:{kind:"personal"},requestId:"a"},
+      {action:"decide",decision:"approve",requestId:"a",expectedVersion:1,idempotencyKey:"fake-key-1"},
+      {action:"cancel",requestId:"a",expectedVersion:1,idempotencyKey:"fake-key-2"}]){
+      expect(await call(page,"approval.call",input)).toMatchObject({ok:false});
+    }
+  }
+});
+
 test("routes bind project and issue identity and never expose writes or guardian",async()=>{
   const {call}=fixture();
   expect(await call("global","project.call",{action:"settings.view"})).toMatchObject({ok:false});
@@ -51,6 +67,20 @@ test("workspace routes persist personal tasks, isolate callers and bind approval
   expect(await call("global","workspace.call",{action:"list"},{...context,accountId:"other"})).toMatchObject({ok:true,data:{items:[]}});
   expect(await call("global","approval.call",{action:"list"})).toMatchObject({ok:true,data:{items:[]}});
   expect(await call("global","approval.call",{action:"list",scopes:[{kind:"project",projectId:"22"}]})).toMatchObject({ok:false});
+});
+test("allowing background reads queues the first full check instead of running it in the request",async()=>{
+  const {call}=fixture();
+  queue.pushed.length=0;
+  try{
+    expect(await call("settings","project.call",{action:"background.set",enabled:true})).toMatchObject({ok:true,data:{enabled:true}});
+    expect(queue.pushed).toEqual([]);
+    vi.stubEnv("DOCKET_SOL_PROJECT_GRANT","{}");
+    fake.users.length=0;
+    expect(await call("settings","project.call",{action:"background.set",enabled:true})).toMatchObject({ok:true,data:{enabled:true}});
+    expect(queue.pushed).toEqual([{type:"reconcile",projectId:"22",hop:0}]);
+    expect(await call("settings","project.call",{action:"background.set",enabled:false})).toMatchObject({ok:true,data:{enabled:false}});
+    expect(queue.pushed).toHaveLength(1);
+  }finally{vi.unstubAllEnvs();}
 });
 test("background processing requires an explicit current admin grant and stops on revocation",async()=>{
   const {store}=fixture();

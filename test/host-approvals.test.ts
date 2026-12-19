@@ -130,3 +130,14 @@ test("domain codes map to safe host codes", () => {
   expect(approvalCode("JIRA_PERMISSION_DENIED")).toBe("DISABLED");
   expect(approvalCode("SOMETHING_NEW")).toBe("NOT_AVAILABLE");
 });
+
+test("detail flags a changed Jira version without mutating the approval and fails closed on lost access",async()=>{
+  const env=setup();
+  const a=await env.create();
+  const read=()=>env.host({action:"get",requestId:a.id,scope},who(LEAD));
+  expect(await read()).toMatchObject({ok:true,data:{targetChanged:false}});
+  env.touch();
+  expect(await read()).toMatchObject({ok:true,data:{targetChanged:true,canDecide:false,status:"pending",version:a.version}});
+  env.deps.ports.targets.currentVersion=async()=>null;
+  expect(await read()).toMatchObject({ok:false,code:"NOT_AVAILABLE"});
+});

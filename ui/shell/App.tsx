@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "../components/Skeleton";
 import { Destinations } from "./Destinations";
 import React, { useState } from "react";
 import { AccessError, AiBadge, DetailPanel, ItemList, WorkspaceShell } from "../components/Workspace";
@@ -57,7 +58,7 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
   const [compact, setCompact] = useState(false);
   const density = compact ? "compact" : "comfortable";
   if (state.status === "loading") {
-    return <WorkspaceShell density={density}><p role="status">Checking access…</p></WorkspaceShell>;
+    return <WorkspaceShell density={density}><LoadingSkeleton layout="access">Checking access…</LoadingSkeleton></WorkspaceShell>;
   }
 
   if (state.status !== "ready" ||
@@ -81,7 +82,7 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
         </button>
         <span className="docket-scope">{personal ? "Personal" : "Project · "+projectKey}</span>
       </header>
-      <React.Suspense key={page} fallback={<p role="status">Opening {page}…</p>}>
+      <React.Suspense key={page} fallback={<LoadingSkeleton shared={!personal} layout={pages.find(name => name === page) ?? "inline"}>Opening {page}…</LoadingSkeleton>}>
         {page==="Approval Inbox" ? <ApprovalInbox/> : page==="My Tasks" ? <MyTasks/> :
           page==="Waiting On" ? <WaitingOn/> : page==="Agent Activity" ? <Activity/> :
           page==="Risks" || page==="Reports" ? <ReviewItems reports={page==="Reports"}/> :
@@ -106,7 +107,7 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
     return <WorkspaceShell density={density}>
       <header><button type="button" onClick={() => {setShowRelease(false); onRetry();}}>Back to project</button>
       <span className="docket-scope">Personal · {projectKey}</span></header>
-      <React.Suspense fallback={<p role="status">Opening release team…</p>}>
+      <React.Suspense fallback={<LoadingSkeleton layout="release">Opening release team…</LoadingSkeleton>}>
         <ReleaseRoom />
       </React.Suspense>
     </WorkspaceShell>;
@@ -120,7 +121,7 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
           </button>
           <span className="docket-scope">{surface === "global" ? "Personal" : "Project · " + projectKey}</span>
         </header>
-        <React.Suspense fallback={<p role="status">Opening Messenger…</p>}>
+        <React.Suspense fallback={<LoadingSkeleton layout="Messenger">Opening Messenger…</LoadingSkeleton>}>
           <ConnectedMessenger open={setPage} />
         </React.Suspense>
       </main>
@@ -152,7 +153,7 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
       )}
       {supportsMessenger && <Destinations personal={surface === "global"} open={setPage}
         onMessenger={() => setShowMessenger(true)} onRelease={() => setShowRelease(true)} onTasks={() => setPage("My Tasks")}
-        onWaiting={() => setPage("Waiting On")} onActivity={() => setPage("Agent Activity")}
+        onWaiting={() => setPage("Waiting On")} onActivity={() => setPage("Agent Activity")} onRisks={() => setPage("Risks")}
         onApprovals={() => setPage("Approval Inbox")} />}
       <div className="docket-tools docket-preferences">
         <button type="button" aria-pressed={compact} onClick={() => setCompact(!compact)}>

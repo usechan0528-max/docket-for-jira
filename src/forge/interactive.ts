@@ -1,4 +1,6 @@
 import {authorizedProject} from "./sol-project";
+import {pushProject} from "./project-queue";
+import {activeTestControls,eventControls,testEventsHost} from "./test-controls";
 import {ALL_ROLES} from "../domain/library/catalog";
 import {projectEventHandler} from "./hosts/project-events";
 import {trialSender,trialPhases,trialResource,trialState,runRole,projectModel,type TrialLedger} from "./sol";
@@ -8,7 +10,7 @@ import api, {route,getAppContext,fetch} from "@forge/api";
 import {randomUUID} from "node:crypto";
 import {z} from "zod";
 import {callerFrom,fail,guarded,ok,type Caller} from "./hosts/common";
-import {projectHost,ProjectRecords,runtimeSettings,type ProjectHostDeps} from "./hosts/project";
+import {projectHost,projectWorkSource,ProjectRecords,runtimeSettings,type ProjectHostDeps} from "./hosts/project";
 import {workspaceFor,workspaceHost,type WorkspaceHostDeps} from "./hosts/workspace";
 import {liveApprovals} from "./action-policy";
 import {jiraActionsHost} from "./hosts/jira-actions";
@@ -125,7 +127,10 @@ export async function automaticGrant(store:RevisionStore,installationId:string,p
 
 export function workspaceDeps(store:RevisionStore,caller:Caller):WorkspaceHostDeps {
   return {revisions:store,clock:{now},directory:studioTeamDirectory(store,caller),
-    jira:()=>forgeJiraWorkPort(),requests:{requestsFor:async()=>[]},
+    jira:()=>forgeJiraWorkPort(),requests:projectWorkSource({
+      ...rulesOnly,revisions:store,permissions:forgePermissions(caller.accountId),
+      jira:(_,projectId)=>projectEvidence({installationId:caller.installationId,projectId})
+    },caller),
     runs:{async stopTask(scope,taskId) {
       if(scope.ownerId!==caller.accountId || scope.installationId!==caller.installationId) disabled();
       const target={kind:"task" as const,taskId};
@@ -167,9 +172,14 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       },caller,input);
     }
     if(routeName==="approval.call" && (global || moduleKey==="docket-project")) {
-      if(!z.strictObject({action:z.literal("list")}).safeParse(input).success || (!global && !projectId)) return fail();
-      return approvalsHost(liveApprovals(store,caller),
-        global?{...caller,projectId:undefined}:caller,input);
+      const read=z.discriminatedUnion("action",[
+        z.strictObject({action:z.literal("list"),filter:z.enum(["all","awaiting_me","requested_by_me"]).optional()}),
+        z.strictObject({action:z.literal("get"),requestId:z.string().trim().min(1).max(128)})
+      ]).safeParse(input);
+      if(!read.success || (!global && !projectId)) return fail();
+      const bound=global?{...caller,projectId:undefined}:caller;
+      const query=global && read.data.action==="get" ? {...read.data,scope:{kind:"personal"}} : read.data;
+      return approvalsHost(liveApprovals(store,bound),bound,query);
     }
     if(!projectId || !["docket-project","docket-settings","docket-issue"].includes(moduleKey)) return fail();
     if(routeName==="release.review" && moduleKey==="docket-project") {
@@ -204,6 +214,19 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       const tracking=await new ProjectRecords(store,installationId,projectId).tracking();
       return ok({...ledger?.value??trialState(),phases:trialPhases(tracking.value.runtime?.issues??[],await grant.validate())});
     }
+    const controls=activeTestControls(()=>getAppContext().environmentType);
+    const testing=!!controls?.events && moduleKey==="docket-settings" && controls.installationId===installationId &&
+      controls.projectId===projectId && controls.accountId===accountId;
+    if(action.startsWith("test.")) {
+      if(!testing || !(await forgePermissions(accountId).project(accountId,projectId))?.admin) return fail();
+      const view=await testEventsHost(eventControls(store,installationId,projectId),{projectId,push:pushProject,
+        async issueId(key) {
+          const res=await api.asUser().requestJira(route`/rest/api/3/issue/${key}?fields=project`);
+          const issue=res.ok && await res.json();
+          return issue?.key===key && issue.fields?.project?.id===projectId && typeof issue.id==="string" ? issue.id : null;
+        }},input);
+      return view?ok(view):fail("INVALID_INPUT");
+    }
     if(moduleKey==="docket-issue" && action==="openai.verify") {
       if(!caller.issueId || !z.strictObject({action:z.literal("openai.verify")}).safeParse(input)
         || !trialEnabled(installationId)) return fail();
@@ -237,8 +260,8 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       const change=z.strictObject({action:z.literal("background.set"),enabled:z.boolean()}).parse(input);
       if(!await authorizeBackground(store,context,change.enabled))return fail();
       if(change.enabled && (integrationEnabled(installationId) || process.env.DOCKET_SOL_PROJECT_GRANT)){
-        await projectEventHandler({...rulesOnly,installationId,revisions:store,
-          backgroundGrant:id=>automaticGrant(store,installationId,id)},{type:"reconcile",projectId});
+        // The first full check can take minutes: the queue consumer runs it, not this request.
+        await pushProject({type:"reconcile",projectId,hop:0});
       }
       return ok({enabled:change.enabled});
     }
@@ -260,6 +283,8 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
     const result=await projectHost({...rulesOnly,...scopedModel,useProjectModel:!scopedModel,
       revisions:store,permissions:forgePermissions(accountId),
       jira:()=>projectEvidence({installationId,projectId})},caller,command);
+    if(action==="settings.view" && result.ok && testing && (result.data as {canEdit?:boolean}).canEdit)
+      return ok({...result.data as object,testControls:true});
     if(action==="settings.view" && result.ok && integrationEnabled(installationId) &&
         (context as {extension?:{project?:{key?:string}}}).extension?.project?.key==="DEMO")
       return ok({...result.data as object,roles:ALL_ROLES.map(r=>r.id)});

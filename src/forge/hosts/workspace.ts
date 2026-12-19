@@ -43,26 +43,28 @@ const input = z.record(z.string(), z.unknown());
 const key = ids.key;
 const version = ids.version;
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+// A calendar hint only. Identity, authorization and execution clocks remain server-owned.
+const timeZoneHint = z.string().trim().min(1).max(100).optional();
 
 const schema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("list") }),
   z.strictObject({ action: z.literal("get"), taskId: ids.id }),
   z.strictObject({ action: z.literal("create"), idempotencyKey: key, input }),
-  z.strictObject({ action: z.literal("quickAdd"), idempotencyKey: key, input }),
+  z.strictObject({ action: z.literal("quickAdd"), timeZone: timeZoneHint, idempotencyKey: key, expectedVersion: version.optional(), input }),
   z.strictObject({ action: z.literal("command"), idempotencyKey: key, expectedVersion: version, taskId: ids.id, command: input }),
   z.strictObject({ action: z.literal("setAccess"), idempotencyKey: key, expectedVersion: version, input }),
   z.strictObject({ action: z.literal("setDefaultTeam"), idempotencyKey: key, expectedVersion: version.optional(),
     teamId: ids.id.nullable() }),
   z.strictObject({
-    action: z.literal("myTasks"), view: z.enum(["list", "board", "calendar", "timeline"]).optional(),
+    action: z.literal("myTasks"), timeZone: timeZoneHint, view: z.enum(["list", "board", "calendar", "timeline"]).optional(),
     smartListId: ids.id.optional(), filters: z.record(z.string(), z.array(z.string().max(200)).max(50)).optional(),
     range: z.strictObject({ from: isoDate, to: isoDate }).optional()
   }),
   z.strictObject({ action: z.literal("savePreferences"), idempotencyKey: key, expectedVersion: version.optional(), input }),
   z.strictObject({ action: z.literal("saveSmartList"), idempotencyKey: key, expectedVersion: version.optional(), input }),
   z.strictObject({ action: z.literal("deleteSmartList"), idempotencyKey: key, expectedVersion: version.optional(), input }),
-  z.strictObject({ action: z.literal("previewMyDay") }),
-  z.strictObject({ action: z.literal("applyMyDay"), idempotencyKey: key, expectedVersion: version.optional(), input }),
+  z.strictObject({ action: z.literal("previewMyDay"), timeZone: timeZoneHint }),
+  z.strictObject({ action: z.literal("applyMyDay"), timeZone: timeZoneHint, idempotencyKey: key, expectedVersion: version.optional(), input }),
   z.strictObject({ action: z.literal("decideCandidate"), idempotencyKey: key, expectedVersion: version.optional(), input }),
   z.strictObject({ action: z.literal("reminders") })
 ]);
@@ -91,7 +93,7 @@ export async function workspaceHost(deps: WorkspaceHostDeps, caller: Caller | nu
     if (!caller) return fail("NOT_AVAILABLE");
     const c = command(schema, payload);
     if (!c) return fail("INVALID_INPUT");
-    const timeZone = await deps.timeZone?.(caller);
+    const timeZone = await deps.timeZone?.(caller) ?? ("timeZone" in c ? c.timeZone : undefined);
     const ctx = { installationId: caller.installationId, accountId: caller.accountId, ...(timeZone ? { timeZone } : {}) };
     const ws = workspaceFor(deps, caller);
     const requestId = randomUUID();

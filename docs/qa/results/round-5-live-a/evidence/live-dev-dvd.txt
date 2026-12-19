@@ -1,0 +1,98 @@
+Round 5 live A - Dev site observations (sanitized)
+Site docket-jira-dev-2026.atlassian.net, project DVD (id 10002), Forge environment r5-live-a,
+installation 32eac300-4762-4847-99a8-239992a6aa87. All times UTC, 2026-12-19.
+Build 2.8.0 = source 932819d with grants and test controls scoped to this installation.
+Role: the same single account as on the QA site; here also site administrator and DVD project
+administrator (ADMINISTER, ADMINISTER_PROJECTS, BROWSE_PROJECTS, CREATE_ISSUES all true, checked 08:15:41).
+No account id, email, token, prompt or model response is recorded.
+
+Baseline before any change (08:15:41)
+  r5-live-a project analysis: Off, automatic, authorization generation 0, labels blank, limit blank.
+  DVD: 32 issues, 0 with label r5a or r5b, 0 updated in the last 30 minutes.
+
+Synthetic fixtures created by this worker (Jira REST, own account)
+  08:16:16  DVD-33..DVD-58 (issue ids 10035..10060), summary "R5A-NN Synthetic release check NN", label r5a.
+  08:16:23  DVD-33 moved to Done. Comments on DVD-33 (10018), DVD-34 (10019), DVD-35 (10020).
+  08:30:22  comments on DVD-45 (10021) and DVD-46 (10022).   08:31:47  comment on DVD-47 (10023).
+  No existing issue or comment was edited. Nothing was deleted.
+
+--- TC-A-M02 / TC-A-T03 --------------------------------------------------------------------
+  08:18  Enable analysis (generation 1). The first click was lost when the frame reloaded; the second took.
+  08:18  Private release team room: created "Release Review Team". Start review for DVD-34, double-clicked:
+         one review. No grant for this installation yet -> "Waiting for model access", QA attempts 0,
+         PM attempts 0, model calls 0. Authorization details listed team, project 10002, issue 10036.
+  08:20:38  build 2.8.0 with a review grant bound to this installation, account, team, project, issue,
+         generation 1, 2 h expiry.   08:21  Allow background reads -> "Background access granted."
+  08:21-08:28  "Check model access again" three times: the review stayed at "Waiting for model access"
+         and twice the frame went back to the project home screen.                            (FINDING)
+         The first full check of 58 issues was running during this period. Cause not established:
+         no Forge log line was retrievable.
+  08:29  After the full check finished, "Check model access again" -> "Working" ->
+         "Partly failed": QA Engineer check "Failed - Attempts 1 - The model did not respond.",
+         PM report "Not run - Attempts 0", model calls 1 (injected fault, no provider call).
+  08:29  "Retry QA check" double-clicked: one retry. -> 08:30 "Completed", QA "Done - Attempts 2",
+         PM "Done - Attempts 1", model calls 3 (2 real provider calls).
+  08:30  Open report: "Release review - DVD-34 - Not ready", reasons "qa unverified, unresolved requests,
+         no release approval", "QA verdict - unverified - 1 test result(s) - 0 material(s)",
+         Unresolved (1). The summary named the QA regression request and stated that no responder is
+         identified and no release approval is recorded. Nothing was invented.
+  08:46  (after restoration, no grant) Start review for DVD-34 again returned the same completed review:
+         same attempts, model calls 3, no new task. The report listed the request, the question for the
+         owner, the quoted source sentence with its timestamp, and "Open source in Jira", which opened
+         /browse/DVD-34 in a new tab. The URL carried no comment focus.                       (FINDING)
+         The quote line shows the author's raw account id instead of a name.                  (FINDING)
+  Not observed on this site: stall mode, second user.
+
+--- TC-A-T06 / TC-B-M03 --------------------------------------------------------------------
+Delivery log as shown by the app. Columns: time, event, issue id, outcome, analyses, retry allowance, still queued.
+
+  08:22:31  reconcile       -      processed            8   0   50    first full check, hop 0
+  08:24:06  reconcile       -      processed            9   0   41    hop 1
+  08:25:49  reconcile       -      processed            9   0   32    hop 2
+  08:27:22  reconcile       -      processed            31  0   1     hop 3
+  08:29:08  reconcile       -      processed            31  0   1     further hop, nothing new        (FINDING)
+  08:29:56  reconcile       -      hold:10047:1         -   -   -
+  08:30:07  reconcile       -      hold:10048:1         -   -   -
+  08:30:39  reconcile       -      processed            31  0   1
+  08:30:43  commented:issue 10048  held                 -   -   -
+  08:30:47  commented:issue 10047  held                 -   -   -
+  08:31:34  commented:issue 10047  released             -   -   -     "Release reversed twice"
+  08:31:34  commented:issue 10047  released             -   -   -
+  08:31:34  commented:issue 10048  released             -   -   -
+  08:31:34  commented:issue 10048  released             -   -   -
+  08:31:41  reconcile       -      hold:10049:1         -   -   -
+  08:32:23  reconcile       -      processed            24  0   1
+  08:33:46  commented:issue 10048  processed            31  0   1
+  08:35:07  commented:issue 10047  processed            31  0   1
+  08:35:13  commented:issue 10049  held                 -   -   -     comment added 08:31:47 (3.5 min earlier)
+  08:35:20  commented:issue 10047  duplicate            -   -   -
+  08:36:53  reconcile       -      processed            27  0   1
+  08:37:15  commented:issue 10049  discarded            -   -   -
+  08:37:22  reconcile       -      reconcile_requested  -   -   -
+  08:38:26  reconcile       -      processed            31  0   1
+
+  The second copy of the 10048 delivery had no log row by 08:39 (the last reading). It is therefore
+  not recorded as "duplicate" here. DVD-46 showed one "current" result.
+  Largest "analyses + retry allowance" in one invocation: 31 (limit 50).
+  The 58-issue first check took four invocations of 75 s work each and lost no progress.
+
+Tracked inventory shown by the app at 08:39 ("Showing 58 of 58 tracked - 0 withheld - 0 parked event(s)")
+  DVD-1       pending  (outside the grant's issue list; it never left "pending", which is why every run
+                        reported "still queued 1" and re-queued another hop)                  (FINDING)
+  DVD-2..32   held     (outside the grant's issue list - never sent to a model)
+  DVD-33..58  current  (26 issues)
+Independent Jira inventory at 08:40:15 (JQL "project = DVD ORDER BY key ASC")
+  58 issues, no gap. done 5,7,8,9,33; indeterminate 1,2,6; new 50. Label r5a on 33..58.
+  App list and JQL agree: 58 = 58, same keys, same status categories, no duplicate.
+
+Lost event: after the DVD-47 delivery was discarded and the full check ran, the DVD-47 issue check
+  (opened from the project page at 08:40) showed "0/1 fulfilled - 0 waiting - 1 review" with the
+  security scan request from the 08:31:47 comment and Evidence (1). The dropped change was recovered.
+
+Not repeated on this site: pause/resume, daily limit, excluded labels, Analyze now double-click.
+
+Restoration on this site (08:41-08:43)
+  Withdraw access -> "Background access withdrawn."
+  Disable analysis -> "Analysis is off", Off - automatic - Authorization generation 2, labels blank, limit blank.
+  After build 2.9.0 the test-control section is no longer shown.
+  08:43:46  DVD 58 issues, 26 r5a, 0 r5b, 0 of DVD-1..32 updated in the last 2 hours.

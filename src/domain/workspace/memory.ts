@@ -20,7 +20,9 @@ export class InMemoryRecordStore implements RecordStore {
   }
 
   async commit<T>(scope: PersonalScope, resource: string, expectedVersion: number, change: Change<T>): Promise<Revision<T>> {
-    const current = await this.read<T>(scope, resource);
+    // Read and replace without yielding, just like a single compare-and-set operation.
+    const row = this.rows.get(key(scope, resource));
+    const current = row === undefined ? null : JSON.parse(row) as Revision<T>;
     const replay = current?.history.find(entry => entry.commandId === change.commandId);
     if (current && replay) {
       if (replay.signature !== change.signature) throw new Error("IDEMPOTENCY_CONFLICT");

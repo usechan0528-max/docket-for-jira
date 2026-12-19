@@ -1,19 +1,33 @@
+import { LoadingSkeleton } from "../components/Skeleton";
 import { hostResult } from "./hostResult";
+import { WorkView,workSnapshot,type TaskLayout,type OrderChange } from "./WorkView";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { WeeklyAssignments } from "../messenger/Assignment";
+import { MessengerAssignments } from "../messenger/Assignment";
 import { z } from "zod";
 import { Confirmation, StatusNote } from "../components/Workspace";
+import {TaskActivity,activityFields} from "./TaskActivity";
 
 const task = z.object({
+  ...activityFields,
   id:z.string(), version:z.number().int().positive(), title:z.string(), dueDate:z.string().nullable(),
   status:z.enum(["open","done"]), trackedMinutes:z.number().nonnegative(),
   timer:z.object({startedAt:z.string()}).nullable(),
-  access:z.object({mode:z.enum(["none","teams","agents","default_team"]),teamIds:z.array(z.string())})
+  access:z.object({mode:z.enum(["none","teams","agents","default_team"]),teamIds:z.array(z.string()),
+    agentIds:z.array(z.string()).optional()})
 });
-const team = z.object({teamId:z.string(),name:z.string().optional()});
+const team = z.object({teamId:z.string(),name:z.string().optional(),
+  members:z.array(z.object({agentId:z.string().min(1)})).optional()});
 const approval = z.object({
   id:z.string(), status:z.string(), action:z.string(), risk:z.string(), reason:z.string(),
   target:z.object({projectId:z.string(),issueKey:z.string().optional()}),
+  revision:z.number().int().positive().optional(),version:z.number().int().positive().optional(),
+  requesterId:z.string().optional(),visibility:z.enum(["private","team","project"]).optional(),
+  executor:z.object({kind:z.enum(["user","ai"]),userId:z.string(),agentId:z.string().optional()}).optional(),
+  costEstimate:z.number().nonnegative().nullish(),createdAt:z.number().optional(),
+  targetChanged:z.boolean().optional(),claimed:z.boolean().optional(),
+  evidence:z.array(z.object({sourceId:z.string(),revision:z.string()})).default([]),
+  history:z.array(z.object({actorId:z.string(),kind:z.string(),revision:z.number().int(),at:z.number(),
+    note:z.string().optional(),agentId:z.string().optional()})).default([]),
   expiresAt:z.number(), requirements:z.array(z.object({
     id:z.string(), mode:z.enum(["single","all","any","sequential"]), satisfied:z.boolean(),
     approvedBy:z.array(z.string()), awaiting:z.array(z.string())
@@ -23,42 +37,82 @@ const approval = z.object({
 type Task=z.infer<typeof task>;
 type Team=z.infer<typeof team>;
 type Approval=z.infer<typeof approval>;
+type Decision={candidateId:string} & (
+  {decision:"accept";settingsVersion:number}|{decision:"merge";taskId:string}|{decision:"ignore"}
+);
+type PlanningInput={
+  capacityMinutes:number;
+  projectChanges:{id:string;included:boolean;importance:number|null}[];
+};
 type Mutation=
-  | {action:"quickAdd";input:{text:string}}
+  | {action:"decideCandidate";expectedVersion:number;input:Decision}
+  | {action:"setDefaultTeam";expectedVersion:number;teamId:string|null}
+  | {action:"setAccess";expectedVersion:number;input:{taskId:string;mode:"agents";agentIds:string[]}}
+  | {action:"saveSmartList";expectedVersion:number;input:{id?:string;name:string;filters:Record<string,string[]>}}
+  | {action:"deleteSmartList";expectedVersion:number;input:{id:string}}
+  | {action:"applyMyDay";expectedVersion:number;input:{date:string;itemIds:string[]}}
+  | {action:"savePreferences";expectedVersion:number;input:{lastView:TaskLayout}|OrderChange|PlanningInput}
+  | {action:"quickAdd";expectedVersion:number;input:{text:string}}
   | {action:"command";taskId:string;expectedVersion:number;command:Record<string,unknown>}
   | {action:"setAccess";expectedVersion:number;input:{taskId:string;mode:"none"|"teams";teamIds?:string[]}};
 
 async function request(route:"workspace.call"|"approval.call",payload:Record<string,unknown>) {
-  const {invoke}=await import("@forge/bridge");
-  const raw=await invoke<unknown>(route,payload);
+  const bridge=await import("@forge/bridge");
+  let timeZone:string|undefined;
+  if(route==="workspace.call" && ["myTasks","quickAdd","previewMyDay","applyMyDay"].includes(String(payload.action))) {
+    try {
+      const zone=(await bridge.view.getContext()).timezone;
+      if(typeof zone==="string" && zone.trim() && zone.length<=100) timeZone=zone.trim();
+    } catch { /* The workspace displays its UTC fallback when context is unavailable. */ }
+  }
+  const raw=await bridge.invoke<unknown>(route,timeZone ? {...payload,timeZone} : payload);
   const response=raw && typeof raw==="object" && "body" in raw ? raw.body : raw;
   const result=hostResult.parse(response);
   if(!result.ok) throw Error(result.code ?? "NOT_AVAILABLE");
   return result.data;
 }
 
-export async function loadTasks() {
-  return z.object({items:z.array(task)}).parse(await request("workspace.call",{action:"list"})).items;
+async function loadTaskList() {
+  return z.object({items:z.array(task),defaults:z.object({
+    teamId:z.string().nullable(),version:z.number().int().nonnegative()
+  }).optional()}).parse(await request("workspace.call",{action:"list"}));
 }
-export async function loadApprovals() {
-  return z.object({items:z.array(approval)}).parse(await request("approval.call",{action:"list"})).items;
+export async function loadTasks() {
+  return (await loadTaskList()).items;
+}
+type ApprovalFilter="all"|"awaiting_me"|"requested_by_me";
+export async function loadApprovals(filter:ApprovalFilter="all") {
+  const payload=filter==="all"?{action:"list"}:{action:"list",filter};
+  return z.object({items:z.array(approval)}).parse(await request("approval.call",payload)).items;
+}
+async function loadApproval(requestId:string) {
+  const item=approval.extend({targetChanged:z.boolean()}).parse(await request("approval.call",{action:"get",requestId}));
+  if(item.id!==requestId) throw Error("NOT_AVAILABLE");
+  return [item];
 }
 export async function submitTask(input:Mutation) {
   await request("workspace.call",{...input,idempotencyKey:crypto.randomUUID()});
 }
-async function loadPersonal() {
-  const teams=await request("workspace.call",{action:"teams"}).then(value=>
-    z.object({items:z.array(team)}).parse(value).items).catch(()=>[]);
-  return {teams,tasks:await loadTasks()};
+export async function loadPersonal(smartListId="") {
+  const [teams,list,work]=await Promise.all([
+    request("workspace.call",{action:"teams"}).then(value=>
+      z.object({items:z.array(team)}).parse(value).items).catch(()=>[]),
+    loadTaskList(),
+    request("workspace.call",smartListId ? {action:"myTasks",smartListId} :
+      {action:"myTasks",filters:{statuses:["todo","in_progress","done"]}})
+      .then(value=>workSnapshot.parse(value)).catch(()=>null)
+  ]);
+  const defaults=work ? {teamId:work.defaultTeamId,version:work.versions.settings} : list.defaults;
+  return {teams,tasks:list.items,work,defaults};
 }
 
 // Clear old items before every request and ignore responses after navigation.
-function usePage<T>(load:()=>Promise<T>) {
+function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
   const [data,setData]=useState<T>();
   const [error,setError]=useState("");
   const serial=useRef(0);
   const writing=useRef(false);
-  const refresh=useCallback(async (mutation?:Mutation)=>{
+  const refresh=useCallback(async (mutation?:Mutation,afterSave?:()=>void)=>{
     if(writing.current) return;
     const id=++serial.current;
     setData(undefined);
@@ -67,6 +121,10 @@ function usePage<T>(load:()=>Promise<T>) {
       if(mutation) {
         writing.current=true;
         await submitTask(mutation);
+        if(afterSave && id===serial.current) {
+          afterSave();
+          return;
+        }
       }
       const value=await load();
       if(id===serial.current) setData(value);
@@ -74,21 +132,71 @@ function usePage<T>(load:()=>Promise<T>) {
       if(id!==serial.current) return;
       const code=e instanceof Error?e.message:"";
       setError(!mutation ? "Access could not be verified. Refresh to try again."
-        : code==="VERSION_CONFLICT" ? "This task changed. Refresh to review the latest version."
+        : code==="VERSION_CONFLICT" ? "Your tasks or plan changed. Refresh to review the latest version."
         : code==="INVALID_INPUT" ? "Check the task details and try again after refreshing."
         : "The change could not be confirmed. Refresh before trying again.");
     } finally { writing.current=false; }
   },[load]);
   useEffect(()=>{ void refresh(); return ()=>{ serial.current++; }; },[refresh]);
   return {data,refresh,notice:error ? <p role="alert">{error}</p> :
-    !data ? <p role="status">Loading…</p> : null};
+    !data ? <LoadingSkeleton layout={label}>Loading {label}…</LoadingSkeleton> : null};
 }
 
 const listStyle={display:"grid",gap:"var(--inset)",padding:0,listStyle:"none",margin:0} as const;
 const rowStyle={display:"grid",gap:"var(--gap)",paddingBlockStart:"var(--inset)",
   borderTop:"1px solid var(--ds-border, #dcdfe4)"} as const;
 
-export function TaskList({tasks,teams,onSave}:{
+function DefaultTeam({current,teams,save}:{
+  current:string|null;teams:Team[];save:(id:string|null)=>void
+}) {
+  const selected=teams.find(t=>t.teamId===current);
+  const label=selected ? selected.name ?? selected.teamId : current ? "Check team availability" : "AI access off";
+  return <div>
+    <span className="docket-scope">New tasks · {label}</span>
+    <details>
+      <summary>Default AI access for new tasks</summary>
+      <p>Changing the default leaves existing tasks unchanged. Notes and attachments stay private.</p>
+      <div className="docket-fields">
+        {current && <button type="button" onClick={()=>save(null)}>Remove default team</button>}
+        {teams.filter(t=>t.teamId!==current).map(t=><Confirmation key={t.teamId}
+          title="Change access for new tasks?" trigger={"Use "+(t.name ?? t.teamId)+" by default"}
+          confirm="Set default team" onConfirm={()=>save(t.teamId)}>
+          <p>Allow the personal team {t.name ?? t.teamId} to access new tasks until you change this setting.
+            Existing tasks, notes and attachments are excluded.</p>
+        </Confirmation>)}
+        {!teams.length && <p>No personal teams available.</p>}
+      </div>
+    </details>
+  </div>;
+}
+
+function AgentAccess({item,teams,onSave}:{item:Task;teams:Team[];onSave:(input:Mutation)=>void}) {
+  const [selected,setSelected]=useState<string[]>([]);
+  const agents=new Map<string,string[]>();
+  for(const team of teams) for(const {agentId} of team.members ?? []) {
+    agents.set(agentId,[...(agents.get(agentId) ?? []),team.name ?? team.teamId]);
+  }
+  if(!agents.size) return null;
+  const chosen=selected.filter(id=>agents.has(id));
+  return <fieldset>
+    <legend>Share only with selected agents</legend>
+    {[...agents].map(([id,names])=><label key={id}>
+      <input type="checkbox" checked={chosen.includes(id)} disabled={chosen.length>=20 && !chosen.includes(id)}
+        onChange={event=>setSelected(event.target.checked?[...chosen,id]:chosen.filter(key=>key!==id))}/>
+      {id} · {names.join(", ")}
+    </label>)}
+    {chosen.length>0 && <Confirmation title="Replace task access?" trigger="Review agent access"
+      confirm="Share with selected agents" onConfirm={()=>onSave({action:"setAccess",expectedVersion:item.version,
+        input:{taskId:item.id,mode:"agents",agentIds:chosen}})}>
+      <p>Only these agents will have AI access to {item.title} across your personal teams.
+        Notes and attachments stay private.</p>
+      <ul>{chosen.map(id=><li key={id}>{id} · {agents.get(id)?.join(", ")}</li>)}</ul>
+    </Confirmation>}
+  </fieldset>;
+}
+
+export function TaskList({tasks,teams,onSave,date}:{
+  date?:string|undefined;
   tasks:Task[];teams:Team[];onSave:(input:Mutation)=>void
 }) {
   if(!tasks.length) return <StatusNote title="No personal tasks yet">Add your first task above.</StatusNote>;
@@ -104,14 +212,20 @@ export function TaskList({tasks,teams,onSave}:{
         <span>{item.trackedMinutes} min tracked</span>
       </div>
       <div className="docket-fields">
-        <button type="button" onClick={()=>command(active?"complete":"reopen")}>{active?"Mark done":"Reopen"}</button>
+        {active && item.recurrence
+          ? <Confirmation title="Complete the whole series?" trigger="Complete series" confirm="Complete series"
+              onConfirm={()=>command("complete")}><p>This closes all remaining occurrences of {item.title}.</p></Confirmation>
+          : <button type="button" onClick={()=>command(active?"complete":"reopen")}>{active?"Mark done":"Reopen"}</button>}
         {(active || item.timer) && <button type="button" onClick={()=>command(item.timer?"timer.stop":"timer.start")}>
           {item.timer?"Stop timer":"Start timer"}</button>}
-        <span>{item.access.mode==="none"?"AI access off":item.access.mode==="agents"?"Selected agents":
-          "AI access · "+item.access.teamIds.map(id=>teams.find(t=>t.teamId===id)?.name ?? id).join(", ")}</span>
+        <span>{item.access.mode==="none"?"AI access off":item.access.mode==="agents"?
+          "Selected agents · "+(item.access.agentIds ?? []).join(", "):
+          (item.access.mode==="default_team"?"Default team · ":"AI access · ")+
+          item.access.teamIds.map(id=>teams.find(t=>t.teamId===id)?.name ?? id).join(", ")}</span>
         {item.access.mode!=="none" && <button type="button" onClick={()=>
           onSave({action:"setAccess",expectedVersion,input:{taskId,mode:"none"}})}>Revoke AI access</button>}
       </div>
+      <TaskActivity item={item} command={command} date={date}/>
       <details>
         <summary>Edit task and access</summary>
         <form className="docket-fields" onSubmit={e=>{
@@ -129,45 +243,244 @@ export function TaskList({tasks,teams,onSave}:{
               input:{taskId,mode:"teams",teamIds:[t.teamId]}})}>
             <p>Only {t.name ?? t.teamId} will have AI access to {item.title}. Notes and attachments stay private.</p>
           </Confirmation>)}</div>
+        <AgentAccess item={item} teams={teams} onSave={onSave}/>
+        <Confirmation title="Delete this personal task?" trigger="Delete task" confirm="Confirm deletion"
+          onConfirm={()=>command("delete")}>
+          <p>{item.title}</p>
+          <p>{item.recurrence && "This removes the entire series. "}AI access and active work on this task will stop.
+            This action cannot be undone in My Tasks. Jira issues stay unchanged.</p>
+        </Confirmation>
       </details>
     </li>;
   })}</ul>;
 }
 
+type SavedList=z.infer<typeof workSnapshot>["smartLists"][number];
+function SmartListForm({teams,current,onSave}:{teams:Team[];current:SavedList|undefined;
+  onSave:(name:string,filters:Record<string,string[]>)=>void}) {
+  const changed=useRef(new Set<string>());
+  const previous=(key:string)=>current?.filters[key] ?? [];
+  const initial=(key:string)=>previous(key).length===1 ? previous(key)[0] : "";
+  const field=(name:string,label:string,values:string[]) => <label>{label}
+    <select name={name} defaultValue={initial(name)}><option value="">Any</option>
+      {values.map(value=><option key={value} value={value}>{value==="jira"?"Jira":value.replaceAll("_"," ")}</option>)}
+    </select>
+  </label>;
+  return <details>
+    <summary>{current?"Edit Smart List":"Create Smart List"}</summary>
+    <form className="docket-fields" onChange={event=>{
+      const control=event.target;
+      if(control instanceof HTMLInputElement || control instanceof HTMLSelectElement) changed.current.add(control.name);
+    }} onSubmit={event=>{
+      event.preventDefault();
+      const values=new FormData(event.currentTarget);
+      const name=String(values.get("name")).trim();
+      const filters:Record<string,string[]>=current ? {...current.filters} : {statuses:["todo","in_progress","done"]};
+      for(const key of ["sources","relations","due","statuses","priorities","teamIds","projectIds","assigneeIds"]){
+        if(current && !changed.current.has(key)) continue;
+        const value=String(values.get(key) ?? "").trim();
+        if(value) filters[key]=[value];
+        else if(key==="statuses") filters[key]=["todo","in_progress","done"];
+        else delete filters[key];
+      }
+      if(name) onSave(name,filters);
+    }}>
+      <label>List name<input name="name" defaultValue={current?.name} required maxLength={100} pattern=".*\S.*"/></label>
+      {field("sources","Work source",["personal","jira"])}
+      {field("relations","Relation",["assigned","requested","promised","waiting","blocking_others","dependency","watching","needs_review"])}
+      {field("due","Due window",["overdue","today","week","later","none"])}
+      {field("statuses","Task status",["todo","in_progress","done"])}
+      {field("priorities","Priority level",["highest","high","medium","low","lowest"])}
+      <label>Personal team<select name="teamIds" defaultValue={initial("teamIds")}><option value="">Any</option>
+        {teams.map(t=><option value={t.teamId} key={t.teamId}>{t.name ?? t.teamId}</option>)}
+      </select></label>
+      <label>Project ID<input name="projectIds" defaultValue={initial("projectIds")} maxLength={200}/></label>
+      <label>Assignee account ID<input name="assigneeIds" defaultValue={initial("assigneeIds")} maxLength={200}/></label>
+      <button type="submit">{current?"Update Smart List":"Save Smart List"}</button>
+    </form>
+  </details>;
+}
+
+const importancePercent=(value:number|null)=>value===null?"":String(Number((value*100).toFixed(8)));
+
+function PlanningPreferences({work,onSave}:{
+  work:z.infer<typeof workSnapshot>;onSave:(input:PlanningInput)=>void
+}) {
+  return <details className="planning-preferences">
+    <summary>Planning preferences</summary>
+    <form onSubmit={event=>{
+      event.preventDefault();
+      const form=new FormData(event.currentTarget);
+      const projectChanges=work.projects.flatMap((project,i)=>{
+        const included=form.has("include-"+i);
+        const raw=form.get("importance-"+i);
+        const importance=raw===importancePercent(project.importance) ? project.importance
+          : raw==="" ? null : Number(raw)/100;
+        if(included===project.included && importance===project.importance) return [];
+        return [{id:project.id,included,importance}];
+      });
+      onSave({capacityMinutes:Number(form.get("capacity")),projectChanges});
+    }}>
+      <p>Only your task views and My Day use these settings. Jira stays unchanged.</p>
+      <label>Daily capacity (minutes)
+        <input required type="number" name="capacity" min={30} max={1440} defaultValue={work.dayPreview.capacityMinutes}/>
+      </label>
+      {work.projects.length>0 && <>
+        <p>Choose projects to include. Importance adds up to 10 priority points. Leave it blank if unknown.</p>
+        {work.projects.map((project,i)=><div key={project.id} className="planning-project">
+          <label><input type="checkbox" name={"include-"+i} defaultChecked={project.included}/> Include {project.key}</label>
+          <label>Importance (%)
+            <input type="number" name={"importance-"+i} aria-label={"Importance for "+project.key}
+              min={0} max={100} step="any" placeholder="Unset"
+              defaultValue={importancePercent(project.importance)}/>
+          </label>
+        </div>)}
+      </>}
+      {!work.coverage.jiraComplete && <p role="status">Some projects could not be loaded. Their settings will be preserved.</p>}
+      <button type="submit">Save planning preferences</button>
+    </form>
+  </details>;
+}
+
+function Suggestion({candidate,tasks,team,settingsVersion,onDecide}:{
+  candidate:z.infer<typeof workSnapshot>["candidates"][number];tasks:Task[];team:string|null;
+  settingsVersion:number;onDecide:(decision:Decision)=>void
+}) {
+  const [target,setTarget]=useState("");
+  const open=tasks.filter(t=>t.status==="open");
+  const chosen=open.find(t=>t.id===target);
+  const {id:candidateId,title,suggestedDueDate,sourceIssueKey}=candidate;
+  const evidence=<ul>{candidate.evidence.map((source,i)=>
+    <li key={i}>{sourceIssueKey ?? "Issue "+source.issueId} · {source.quote}</li>)}</ul>;
+  return <article>
+    <strong>{title}</strong>{suggestedDueDate && <span> · Due {suggestedDueDate}</span>}
+    {sourceIssueKey && <p>Suggested from a request to you. Creating a task does not reply to or resolve the request.</p>}
+    {evidence}
+    <div className="docket-fields">
+      <Confirmation trigger="Accept" title="Create a personal task?" confirm="Create task"
+        onConfirm={()=>onDecide({candidateId,decision:"accept",settingsVersion})}>
+        <p>{title}{suggestedDueDate && " · Due "+suggestedDueDate}</p>
+        {sourceIssueKey && evidence}
+        <p>{team ? "Default AI access · "+team : "AI access off"}</p>
+      </Confirmation>
+      {open.length>0 && <select aria-label={title+" into"} value={target} onChange={e=>setTarget(e.target.value)}>
+        <option value="">Merge into an open task…</option>
+        {open.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}
+      </select>}
+      {chosen && <Confirmation trigger="Merge" title="Link evidence to this task?" confirm="Link evidence"
+        onConfirm={()=>onDecide({candidateId,decision:"merge",taskId:chosen.id})}>
+        <p>{chosen.title}</p>{sourceIssueKey && evidence}<p>The title, due date and AI access will stay the same.</p>
+      </Confirmation>}
+      <Confirmation trigger="Ignore" title="Ignore this suggestion?" confirm="Ignore suggestion"
+        onConfirm={()=>onDecide({candidateId,decision:"ignore"})}>
+        <p>{title} will be dismissed without creating a task.</p>
+      </Confirmation>
+    </div>
+  </article>;
+}
+
 export function MyTasks() {
-  const {data,refresh,notice}=usePage(loadPersonal);
+  const [smart,setSmart]=useState("");
+  const load=useCallback(()=>loadPersonal(smart),[smart]);
+  const {data,refresh,notice}=usePage(load, "tasks");
   const [filter,setFilter] = useState("all");
+  const current=data?.work?.smartLists.find(list=>list.id===smart);
   const visible = data?.tasks.filter(task => filter === "all" || task.status === filter) ?? [];
   return <>
     <header><h2>My Tasks</h2><button type="button" onClick={()=>void refresh()}>Refresh tasks</button></header>
     {notice}
-    {data && <>
+    {smart && data && !data.work && <button type="button" onClick={()=>setSmart("")}>Return to all tasks</button>}
+    {data && <div className="docket-reveal">
+      {data.defaults && <DefaultTeam teams={data.teams} current={data.defaults.teamId}
+        save={teamId=>void refresh({action:"setDefaultTeam",teamId,expectedVersion:data.defaults!.version})}/>}
       <form className="docket-fields" onSubmit={e=>{
         e.preventDefault();
         const text=String(new FormData(e.currentTarget).get("text")).trim();
-        if(text) void refresh({action:"quickAdd",input:{text}});
+        if(text) void refresh({action:"quickAdd",expectedVersion:data.defaults?.version ?? 0,input:{text}});
       }}>
         <input aria-label="New task" placeholder="Add a personal task" name="text" required maxLength={255}/>
         <button className="docket-primary" type="submit">Quick add</button>
       </form>
+      {!smart && data.work && <PlanningPreferences work={data.work}
+        onSave={input=>void refresh({action:"savePreferences",expectedVersion:data.work!.versions.settings,input})}/>}
+      {!smart && data.work && data.work.candidates.length>0 && <section aria-label="Suggested tasks">
+        <h3>Suggested tasks</h3>
+        <p>Review the evidence before accepting. Suggestions are excluded from task totals.</p>
+        {data.work.candidates.map(candidate=><Suggestion key={candidate.id} candidate={candidate} tasks={data.tasks}
+          team={data.teams.find(t=>t.teamId===data.work?.defaultTeamId)?.name ?? data.work!.defaultTeamId}
+          settingsVersion={data.work!.versions.settings}
+          onDecide={input=>void refresh({action:"decideCandidate",expectedVersion:data.work!.versions.candidates,input})}/>)}
+      </section>}
+      {data.work && <SmartListForm key={smart} teams={data.teams} current={current} onSave={(name,filters)=>
+        void refresh({action:"saveSmartList",expectedVersion:data.work!.versions.settings,
+          input:{name,filters,...(current?{id:current.id}:{})}})}/>}
       <div className="docket-fields">
+        {data.work && <label>Saved list<select value={smart} onChange={event=>{
+          setFilter("all");
+          setSmart(event.currentTarget.value);
+        }}>
+          <option value="">All work</option>
+          {data.work.smartLists.map(list=><option value={list.id} key={list.id}>{list.name}</option>)}
+        </select></label>}
+        {current && <Confirmation trigger="Delete Smart List" title="Delete this saved list?" confirm="Delete list"
+          onConfirm={()=>void refresh({action:"deleteSmartList",expectedVersion:data.work!.versions.settings,
+            input:{id:current.id}},()=>{setFilter("all");setSmart("");})}>
+          <p>Delete {current.name}? Your tasks and Jira issues will stay unchanged.</p>
+        </Confirmation>}
         <label htmlFor="task-status">Filter tasks</label>
         <select id="task-status" value={filter} onChange={event=>setFilter(event.currentTarget.value)}>
           <option value="all">All tasks</option><option value="open">Open</option><option value="done">Done</option>
         </select>
-        <span className="docket-scope" role="status">{visible.length} of {data.tasks.length}</span>
+        {!data.work && !smart && <span className="docket-scope" role="status">{visible.length} of {data.tasks.length}</span>}
       </div>
-      {!visible.length && filter !== "all"
+      {data.work ? <WorkView work={data.work} filter={filter} filtered={!!smart}
+        onSort={input=>void refresh({action:"savePreferences",expectedVersion:data.work!.versions.settings,input})}
+        onPlan={itemIds=>void refresh({action:"applyMyDay",expectedVersion:data.work!.versions.settings,
+          input:{date:data.work!.today,itemIds}})}
+        onView={lastView=>void refresh({action:"savePreferences",expectedVersion:data.work!.versions.settings,input:{lastView}})}
+        personal={(id,date)=>{
+          const item=data.tasks.find(t=>t.id===id);
+          return item ? <TaskList date={date} tasks={[item]} teams={data.teams} onSave={refresh}/> : null;
+        }}/> : smart ? <p role="status">This saved list is unavailable.</p> : <>
+        <p role="status">Combined view unavailable. Showing personal tasks only.</p>
+        {!visible.length && filter !== "all"
         ? <p role="status">No tasks match this filter.</p>
         : <TaskList tasks={visible} teams={data.teams} onSave={refresh}/>}
-      <WeeklyAssignments/>
-    </>}
+      </>}
+      <MessengerAssignments/>
+    </div>}
   </>;
 }
 
 const show=(v:unknown)=>v==null?"—":typeof v==="string"?v:JSON.stringify(v);
 const approvalModes={single:"Single",all:"All",any:"Any one",sequential:"In order"};
-export function ApprovalList({items}:{items:Approval[]}) {
+function ApprovalDetails({item}:{item:Approval}) {
+  const executor=item.executor;
+  return <section aria-label="Request details">
+    <p>Request {item.id} · Revision {item.revision} · Version {item.version}</p>
+    <p>Requested by {item.requesterId} · Visibility {item.visibility}</p>
+    {executor && <p>Executor · {executor.kind==="ai" ? "AI "+(executor.agentId ?? "agent")+" for " : ""}{executor.userId}</p>}
+    <p>Estimated cost · {item.costEstimate ?? "Not provided"}</p>
+    {item.createdAt!==undefined && <p>Created {new Date(item.createdAt).toLocaleString("en")}</p>}
+    {item.claimed && <p>Claimed for execution. Completion has not been verified here.</p>}
+    {item.evidence.length>0 && <ul aria-label="Evidence">{item.evidence.map((e,i)=>
+      <li key={i}>{e.sourceId} · Revision {e.revision}</li>)}</ul>}
+    <h3>Proposed changes</h3>
+    {!item.diff.length && <p>No field changes to display.</p>}
+    {item.diff.map((d,i)=><div key={i}>
+      <strong>{d.field}</strong>
+      <dl><dt>Before</dt><dd style={{whiteSpace:"pre-wrap"}}>{show(d.before)}</dd>
+        <dt>After</dt><dd style={{whiteSpace:"pre-wrap"}}>{show(d.after)}</dd></dl>
+    </div>)}
+    {item.history.length>0 && <><h3>Request history</h3>
+      <ol>{item.history.map((h,i)=><li key={i}>
+        {h.kind.replaceAll("_"," ")} · {h.actorId}{h.agentId && " · "+h.agentId} · Revision {h.revision}
+        {" · "}{new Date(h.at).toLocaleString("en")}{h.note && <p>{h.note}</p>}
+      </li>)}</ol></>}
+  </section>;
+}
+
+export function ApprovalList({items,onReview}:{items:Approval[];onReview?:(id:string)=>void}) {
   if(!items.length) return <StatusNote title="No approvals to show">Only requests you can access appear here.</StatusNote>;
   return <ul style={listStyle}>{items.map(item=>{
     return <li key={item.id} style={rowStyle}>
@@ -177,7 +490,8 @@ export function ApprovalList({items}:{items:Approval[]}) {
         <span>{item.risk} risk</span>
       </div>
       <p>{item.reason}</p>
-      {item.status==="pending" && <ul aria-label="Approval requirements" style={listStyle}>
+      {item.targetChanged && <p role="status">The Jira target has changed. These changes describe an earlier version.</p>}
+      {!onReview && !item.targetChanged && item.status==="pending" && <ul aria-label="Approval requirements" style={listStyle}>
         {item.requirements.map(rule=><li key={rule.id} className="docket-fields">
           <strong>{rule.id==="default" ? "Requester confirmation" : approvalModes[rule.mode]+" · "+rule.id}</strong>
           {rule.satisfied && <span className="docket-scope">Satisfied</span>}
@@ -186,18 +500,47 @@ export function ApprovalList({items}:{items:Approval[]}) {
         </li>)}
       </ul>}
       <p>Expires {new Date(item.expiresAt).toLocaleString("en")}</p>
-      <details><summary>Review changes</summary>
-        {item.diff.map((d,i)=><p key={i}><strong>{d.field}</strong> {show(d.before)} → {show(d.after)}</p>)}
-      </details>
+      {onReview ? <button type="button" onClick={()=>onReview(item.id)}>Review changes</button>
+        : <ApprovalDetails item={item}/>}
     </li>;
   })}</ul>;
 }
 export function ApprovalInbox() {
-  const {data,refresh,notice}=usePage(loadApprovals);
+  const [filter,setFilter]=useState<ApprovalFilter>("all");
+  const [selected,select]=useState("");
+  return <ApprovalResults key={selected+"-"+filter} filter={filter} setFilter={setFilter} selected={selected} select={select}/>;
+}
+
+function ApprovalResults({selected,select,filter,setFilter}:{
+  selected:string;select:(id:string)=>void;filter:ApprovalFilter;setFilter:(filter:ApprovalFilter)=>void
+}) {
+  const load=useCallback(()=>selected ? loadApproval(selected) : loadApprovals(filter),[selected,filter]);
+  const {data,refresh,notice}=usePage(load, "approvals");
+  useEffect(()=>{
+    if(!data) return;
+    const now=Date.now();
+    let next=Infinity;
+    for(const item of data) {
+      if(!item.claimed && ["pending","changes_requested","approved"].includes(item.status) && item.expiresAt>now)
+        next=Math.min(next,item.expiresAt);
+    }
+    if(!Number.isFinite(next)) return;
+    const timer=setTimeout(()=>void refresh(),Math.min(next-now,2147483647));
+    return ()=>clearTimeout(timer);
+  },[data,refresh]);
   return <>
     <header><h2>Approval Inbox</h2><button type="button" onClick={()=>void refresh()}>Refresh approvals</button></header>
     <p>Read only. Decisions and Jira changes are disabled.</p>
+    {selected ? <button type="button" onClick={()=>select("")}>Back to requests</button> :
+      <label>Show requests<select value={filter} onChange={e=>setFilter(e.target.value as ApprovalFilter)}>
+        <option value="all">All accessible requests</option>
+        <option value="awaiting_me">Awaiting me</option>
+        <option value="requested_by_me">Requested by me</option>
+      </select></label>}
     {notice}
-    {data && <ApprovalList items={data}/>}
+    {data && <div className="docket-reveal" style={{overflowWrap:"anywhere"}}>
+      {!selected && <p role="status">{data.length} {data.length===1?"request":"requests"}</p>}
+      <ApprovalList items={data} onReview={selected?undefined:select}/>
+    </div>}
   </>;
 }

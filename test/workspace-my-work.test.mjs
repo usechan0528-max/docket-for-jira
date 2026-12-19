@@ -53,11 +53,32 @@ test('multi-project Jira items, requests and personal tasks merge and count once
   assert.deepEqual(view.summary, { myDay: 0, dueToday: 3, overdue: 0, waitingOnOthers: 1, needsReview: 1, total: 6 });
 });
 
+test('the new-task default belongs to one owner and preserves existing view preferences', async () => {
+  const {ws} = await scenario();
+  const before = await list(ws);
+  assert.equal(before.defaultTeamId, null);
+  ok(await ws.setDefaultTeam(minaCtx, mutation({teamId:'team-mina-main'}, before.versions.settings)));
+  const after = await list(ws);
+  assert.equal(after.defaultTeamId, 'team-mina-main');
+  assert.deepEqual(ok(await ws.listTasks(minaCtx,{requestId:'fallback'})).defaults,
+    {teamId:'team-mina-main',version:after.versions.settings});
+  const stale = await ws.quickAdd(minaCtx,mutation({text:'Private draft'},before.versions.settings));
+  assert.equal(stale.code,'VERSION_CONFLICT');
+  const created = ok(await ws.quickAdd(minaCtx,mutation({text:'Share with main'},after.versions.settings)));
+  assert.deepEqual(created.access.teamIds,['team-mina-main']);
+  assert.equal(after.total,before.total);
+  assert.equal((await list(ws,{}, {...minaCtx,accountId:'acc-alex-0002'})).defaultTeamId,null);
+});
+
 test('the four views count the same work once', async () => {
   const { ws } = await scenario();
   const views = {};
   for (const name of ['list', 'board', 'calendar', 'timeline']) views[name] = await list(ws, { view: name });
-  for (const name of Object.keys(views)) assert.equal(views[name].total, 6, name);
+  for (const name of Object.keys(views)) {
+    assert.equal(views[name].total, 6, name);
+    assert.deepEqual(views[name].list.rows, views.list.list.rows, name);
+    assert.equal(JSON.stringify(views[name]).includes('my private sketch'), false);
+  }
   const board = views.board.board.columns;
   assert.deepEqual(board.map(c => [c.id, c.itemIds.length]), [['todo', 4], ['in_progress', 2], ['done', 0]]);
   const calendar = views.calendar.calendar;
@@ -121,13 +142,16 @@ test('Today follows the user time zone while My Day is the user plan for that da
   let view = await list(ws);
   assert.deepEqual(view.today, '2026-12-18');
   const preview = ok(await ws.previewMyDay(minaCtx, { requestId: 'p' }));
+  assert.deepEqual(view.dayPreview, preview);
+  const stale = await ws.applyMyDay(minaCtx, mutation({date:'2026-12-17',itemIds:[ids.demo]}, view.versions.settings));
+  assert.equal(stale.code, 'VERSION_CONFLICT');
   assert.deepEqual(preview.suggestions.map(s => s.itemId).sort(), ['jira:10142', ids.demo, ids.standup].sort());
   assert.equal(preview.suggestions[0].itemId, 'jira:10142');
   assert.ok(preview.conflicts.some(c => c.type === 'overlap'));
   assert.equal(view.summary.myDay, 0);
   const bad = await ws.applyMyDay(minaCtx, mutation({ itemIds: ['jira:99999'] }, view.versions.settings));
   assert.equal(bad.code, 'INVALID_INPUT');
-  ok(await ws.applyMyDay(minaCtx, mutation({ itemIds: ['jira:10142', ids.demo] }, view.versions.settings)));
+  ok(await ws.applyMyDay(minaCtx, mutation({ date:view.today,itemIds: ['jira:10142', ids.demo] }, view.versions.settings)));
   view = await list(ws);
   assert.equal(view.summary.myDay, 2);
   assert.deepEqual(view.myDay, ['jira:10142', ids.demo]);
@@ -286,4 +310,147 @@ test('buildTaskView counts a recurring task once across calendar days', () => {
   const cal = buildTaskView([item], 'calendar', { today: '2026-12-18', range: { from: '2026-12-18', to: '2026-12-20' } });
   assert.equal(cal.total, 1);
   assert.equal(cal.calendar.days.flatMap(d => d.entries).length, 3);
+});
+
+test('concurrent candidate decisions have exactly one effect and proposals deduplicate within a batch', async () => {
+  const {ws} = await scenario();
+  const proposal = {id:'race',title:'Check release',evidence:[{issueId:'10142',quote:'review'}]};
+  const before = await list(ws);
+  await ws.ai.proposeCandidates(SCOPE,[proposal,proposal]);
+  const view = await list(ws);
+  const results = await Promise.all(['accept','accept','ignore'].map(decision =>
+    ws.decideCandidate(minaCtx,mutation({candidateId:'race',decision},view.versions.candidates))));
+  const winners = results.filter(result=>result.ok);
+  assert.equal(winners.length,1);
+  assert.equal((await list(ws)).total,before.total + Number(winners[0].data.candidate.status==='accepted'));
+  assert.equal(view.candidates.length,1);
+});
+
+test('viewer rechecks hide stale evidence from candidate lists, decisions and replays', async () => {
+  const jira=fakeJira(JIRA_ITEMS.slice(0,1),()=>true);
+  let items=JIRA_ITEMS.slice(0,1);
+  jira.recheckWorkItems=async()=>({items,complete:true});
+  const {ws}=setup({jira});
+  await ws.ai.proposeCandidates(SCOPE,['first','second','restricted'].map(id=>({
+    id,title:id,evidence:[{issueId:'10142',quote:id==='restricted'?'private comment':items[0].summary}]
+  })));
+  const view=await list(ws);
+  assert.deepEqual(view.candidates.map(c=>c.id),['first','second']);
+  const input=mutation({candidateId:'first',decision:'ignore'},view.versions.candidates);
+  ok(await ws.decideCandidate(minaCtx,input));
+  items=[{...items[0],summary:'Updated'}];
+  const after=await list(ws);
+  assert.equal(after.candidates.length,0);
+  assert.equal((await ws.decideCandidate(minaCtx,input)).code,'NOT_AVAILABLE');
+  assert.equal((await ws.decideCandidate(minaCtx,mutation({candidateId:'second',decision:'accept'},after.versions.candidates))).code,'NOT_AVAILABLE');
+});
+
+test('a lost candidate completion resumes once and respects the reviewed sharing settings', async () => {
+  const {ws,store}=await scenario();
+  await ws.ai.proposeCandidates(SCOPE,[{id:'retry',title:'Check retry',evidence:[{issueId:'10142',quote:'review'}]}]);
+  const before=await list(ws);
+  const input={candidateId:'retry',decision:'accept',settingsVersion:before.versions.settings};
+  const version=before.versions.candidates;
+  const stale=mutation({...input,settingsVersion:input.settingsVersion+1},version);
+  assert.equal((await ws.decideCandidate(minaCtx,stale)).code,'VERSION_CONFLICT');
+  const commit=store.commit.bind(store);
+  let interrupted=false;
+  store.commit=async (scope,key,v,change)=>{
+    if (!interrupted && change.action==='candidate.accept') {
+      interrupted=true;
+      throw Error('WRITE_UNKNOWN');
+    }
+    return commit(scope,key,v,change);
+  };
+  const request=mutation(input,version);
+  assert.equal((await ws.decideCandidate(minaCtx,request)).code,'WRITE_UNKNOWN');
+  const pending=await list(ws);
+  const ignore=mutation({candidateId:'retry',decision:'ignore'},pending.versions.candidates);
+  assert.equal((await ws.decideCandidate(minaCtx,ignore)).code,'VERSION_CONFLICT');
+  const saved=ok(await ws.decideCandidate(minaCtx,request));
+  assert.equal(ok(await ws.decideCandidate(minaCtx,request)).task.id,saved.task.id);
+  assert.equal((await list(ws)).total,before.total+1);
+});
+
+test('excluding a project removes converted tasks and unresolved requests from all four views', async () => {
+  const {ws}=await scenario();
+  const before=await list(ws);
+  ok(await ws.savePreferences(minaCtx,mutation({excludedProjectIds:['PAY','MKT']},before.versions.settings)));
+  for (const view of ['list','board','calendar','timeline']) {
+    const work=await list(ws,{view});
+    assert.equal(work.total,3);
+    assert.equal(work.coverage.unresolvedRequests,0);
+    assert.equal(work.list.rows.some(r=>r.title.includes('Retry')),false);
+  }
+});
+
+test('personal planning edits preserve unseen preferences and only list readable projects', async () => {
+  const {ws}=await scenario();
+  const before=await list(ws);
+  assert.deepEqual(before.projects.map(p=>p.id).sort(),['MKT','OPS','PAY']);
+  assert.equal(before.projects.find(p=>p.id==='MKT').included,false);
+  const change=mutation({capacityMinutes:90,projectChanges:[
+    {id:'PAY',included:true,importance:0.8},{id:'OPS',included:false,importance:null}
+  ]},before.versions.settings);
+  ok(await ws.savePreferences(minaCtx,change));
+  ok(await ws.savePreferences(minaCtx,change));
+  const after=await list(ws);
+  assert.equal(after.total,5);
+  assert.equal(after.dayPreview.capacityMinutes,90);
+  assert.equal(after.list.rows.find(r=>r.itemId==='jira:10142').priority.factors.find(f=>f.factor==='projectImportance').contribution,8);
+  const edit=projectChanges=>ws.savePreferences(minaCtx,mutation({projectChanges},after.versions.settings));
+  for (const invalid of [null,[{}],[{id:'PAY',included:true,importance:1.01}],Array(2).fill(change.input.projectChanges[0])]) {
+    assert.equal((await edit(invalid)).code,'INVALID_INPUT');
+  }
+  ok(await edit([{id:'PAY',included:true,importance:null}]));
+  assert.equal((await list(ws)).projects.find(p=>p.id==='PAY').importance,null);
+  assert.equal((await ws.savePreferences(minaCtx,mutation(change.input,before.versions.settings))).code,'VERSION_CONFLICT');
+});
+
+test('a partial Jira page cannot erase a hidden project preference or expose its key', async () => {
+  const jira=fakeJira(JIRA_ITEMS.slice(0,2));
+  let partial=false;
+  jira.recheckWorkItems=async()=>({items:JIRA_ITEMS.slice(0,partial?1:2),complete:!partial});
+  const {ws}=setup({jira});
+  ok(await ws.savePreferences(minaCtx,mutation({projectImportance:{OPS:0.4},excludedProjectIds:['OPS']},0)));
+  partial=true;
+  const work=await list(ws);
+  assert.equal(work.coverage.jiraComplete,false);
+  assert.deepEqual(work.projects.map(p=>p.key),['PAY']);
+  ok(await ws.savePreferences(minaCtx,mutation({
+    projectChanges:[{id:'PAY',included:true,importance:0}]
+  },work.versions.settings)));
+  partial=false;
+  const restored=await list(ws);
+  assert.deepEqual(restored.projects.find(p=>p.id==='OPS'),{id:'OPS',key:'OPS',included:false,importance:0.4});
+  assert.equal(restored.projects.find(p=>p.id==='PAY').importance,0);
+});
+
+test('discovery needs verified, individually assigned open requests and binds approval to the reviewed date', async () => {
+  const origin={sourceId:'C1',revision:'1',relation:'request',quote:'Review the release'};
+  const request={...REQUESTS[0],evidence:[origin]};
+  const feed={items:[request,request],complete:true,verifiedOrigins:[request.id]};
+  const {ws,jira}=setup({jira:fakeJira(JIRA_ITEMS.slice(0,1)),requests:{requestsFor:async()=>feed}});
+  const before=await list(ws);
+  assert.equal(before.candidates.length,1);
+  assert.equal(before.candidates[0].suggestedDueDate,'2026-12-18');
+  const input=mutation({candidateId:before.candidates[0].id,decision:'accept'},0);
+  for(const patch of [{state:'needs_review'},{state:'fulfilled'},{assignment:'any'},{responderIds:[MINA,'other']}]) {
+    feed.items=[{...request,...patch}];
+    assert.deepEqual((await list(ws)).candidates,[]);
+  }
+  feed.items=[request];
+  feed.verifiedOrigins=[];
+  assert.equal((await ws.decideCandidate(minaCtx,input)).code,'NOT_AVAILABLE');
+  feed.verifiedOrigins=[request.id];
+  feed.items=[{...request,due:{date:'2026-12-21',kind:'explicit'}}];
+  assert.equal((await ws.decideCandidate(minaCtx,input)).code,'NOT_AVAILABLE');
+  const next=await list(ws);
+  const accept=mutation({candidateId:next.candidates[0].id,decision:'accept'},0);
+  const saved=ok(await ws.decideCandidate(minaCtx,accept));
+  assert.equal(saved.task.dueDate,'2026-12-21');
+  assert.equal(saved.task.title.includes(origin.quote),false);
+  feed.items=[request];
+  assert.deepEqual((await list(ws)).candidates,[]);
+  assert.equal(jira.calls.writes,0);
 });

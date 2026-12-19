@@ -82,6 +82,28 @@ function world(options: { model?: any; pageSize?: number; dailyLimit?: number } 
 const note = (id: string, issueId: string, time: string, text: string, day?: string) =>
   comment(id, issueId, time, JIN, text, day ? { day } : {});
 
+test("T06: queued deliveries and reconciliation share each invocation's analysis limit with retries", async () => {
+  const w = world({ pageSize: 2 });
+  const ids = ["201", "202", "203", "204"];
+  for (const id of ids) w.jira.add(id, { sources: [note("N" + id, id, "09:00", "Build " + id)] });
+  await w.enable();
+  w.events.limits = { maxAnalyses: 0 };
+  const delivery = queuedProjectEvent({
+    eventType: "avi:jira:created:issue", issue: { id: ids[0], fields: { project: { id: PROJECT } } }, timestamp: 1
+  });
+  expect(await projectEventHandler(w.events, delivery)).toEqual([{ projectId: PROJECT, outcome: "processed" }]);
+  expect(w.model.calls).toHaveLength(0);
+  expect(await w.results()).toHaveLength(0);
+  w.events.limits.maxAnalyses = 1;
+  expect(await projectEventHandler(w.events, delivery)).toEqual([{ projectId: PROJECT, outcome: "duplicate" }]);
+  for (let count = 1; count <= ids.length; count++) {
+    await w.reconcile();
+    expect(await w.results()).toHaveLength(count);
+    expect(w.model.calls).toHaveLength(count);
+  }
+  expect((await w.results()).map(row => row.assessment.issueId).sort()).toEqual(ids);
+});
+
 test("T06: 26 issues with duplicate, out-of-order and lost events converge with zero omissions after reconcile", async () => {
   const w = world({ pageSize: 10 });
   const old = new Date(Date.parse(at("10:00")) - 60 * 86_400_000).toISOString();

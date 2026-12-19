@@ -16,9 +16,20 @@ export interface MemoryProposal {
   readonly createdAtMs: number;
 }
 
+export interface MemoryHistoryEntry {
+  readonly action: "create" | "edit" | "disable" | "enable" | "delete";
+  readonly version: number;
+  readonly atMs: number;
+}
+
+export interface MemoryAgent {
+  readonly agentId: string;
+  readonly name: string;
+}
+
 export interface LongTermMemoryEntry {
   readonly memoryId: string;
-  readonly history?: readonly {action:"edit";version:number;atMs:number}[];
+  readonly history?: readonly MemoryHistoryEntry[];
   readonly scope: LibraryScope;
   readonly agentId: string;
   readonly memoryScope: LongTermMemoryScope;

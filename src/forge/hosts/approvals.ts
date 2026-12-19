@@ -147,7 +147,16 @@ export async function approvalsHost(deps: ApprovalsHostDeps, caller: Caller | nu
     if (!ref) return fail(c.scope ? "NOT_AVAILABLE" : "INVALID_INPUT");
     const api = approvalHandlers(approvalPortsFor(deps, caller, ref));
     switch (c.action) {
-      case "get": return fromApproval(await api.get(who, { requestId: c.requestId }), displayView);
+      case "get": {
+        const result = await api.get(who, { requestId: c.requestId });
+        if (!result.ok) return fail(approvalCode(result.code));
+        const view = displayView(result.value);
+        const { projectId, issueKey, sourceVersion } = view.target;
+        const current = await deps.ports.targets.currentVersion({ projectId, ...(issueKey ? { issueKey } : {}) });
+        if (current === null) return fail("NOT_AVAILABLE");
+        const targetChanged = current !== sourceVersion;
+        return ok({ ...view, targetChanged, canDecide: !targetChanged && view.canDecide });
+      }
       case "decide":
         return fromApproval(await api.decide(who, {
           requestId: c.requestId, decision: c.decision, expectedVersion: c.expectedVersion, idempotencyKey: c.idempotencyKey,
