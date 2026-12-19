@@ -36,6 +36,8 @@ export interface ProjectEventDeps {
   signals?: RefreshSignals;
   defaultPolicy?: RequestPolicy;
   limits?: { maxPages?: number; maxAnalyses?: number };
+  /** Analysis attempts made by one invocation and the bound left for its retry pass. Counts only. */
+  observe?: (run: { projectId: string; attempts: number; retryLimit: number }) => void;
 }
 
 export type ProjectEventOutcome =
@@ -153,12 +155,15 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
   const attempts = await runtime.runPendingBatch({ max });
   // A commit that lost a storage race to a concurrent invocation is re-queued; retry it once here.
   // Not after a stop fence: pause, disable or a new policy since the start means no more work here.
+  let retryLimit = 0;
   if (attempts < max && runtime.pendingIssueIds().length > 0) {
     const now = (await records.settings(deps.clock, deps.defaultPolicy)).value;
     if (now.enabled && !now.paused && now.generation === settings.value.generation) {
-      await runtime.runPending({ max: Math.min(RETRY_PASS, max - attempts) });
+      retryLimit = Math.min(RETRY_PASS, max - attempts);
+      await runtime.runPending({ max: retryLimit });
     }
   }
+  deps.observe?.({ projectId, attempts, retryLimit });
 
   const next = runtime.exportRecord();
   await records.saveTracking(tracking, { runtime: next, parked: [] }, consumed);

@@ -210,6 +210,7 @@ export function ReviewStatus({data,report,busy,onAction}:{data:Review;report?:Re
     <div className="docket-tools">
       <button type="button" disabled={busy} onClick={()=>onAction("refresh")}>Refresh review</button>
       {phase==="waiting" && <button type="button" disabled={busy} onClick={()=>onAction("resume")}>Check model access again</button>}
+    {phase==="working" && <button type="button" disabled={busy} onClick={()=>onAction("resume")}>Recover a stalled review</button>}
       {retry && <button type="button" disabled={busy} onClick={()=>onAction("retry")}>
         {retry==="retry_qa"?"Retry QA check":"Retry PM report"}</button>}
       {task.reportId && <button type="button" disabled={busy} onClick={()=>onAction("report")}>Open report</button>}

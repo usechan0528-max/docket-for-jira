@@ -1,7 +1,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { AnalysisStatus } from "../ui/shell/ProjectPages";
+import { AnalysisStatus, TestEvents } from "../ui/shell/ProjectPages";
 
 const counts = { pending: 3, current: 20, stale: 0, held: 1, failed: 2, excluded: 1 };
 
@@ -27,4 +27,12 @@ test("M03: a complete project says so, and a viewer without totals sees the oper
   expect(limited).toContain("Paused · no new analysis or results");
   expect(limited).toContain("Manual mode");
   expect(limited).not.toMatch(/<table|tracked issues/);
+});
+
+test("T06: the development test panel offers hold, replay and full-check controls and no Jira write", () => {
+  const html = renderToStaticMarkup(<TestEvents call={async () => ({})} />);
+  for (const label of ["Hold next delivery", "Release reversed twice", "Discard held", "Queue full check", "Refresh test log"])
+    expect(html).toContain(label);
+  expect(html).toContain("never writes to Jira or calls a model");
+  expect(html).not.toMatch(/<table/);
 });

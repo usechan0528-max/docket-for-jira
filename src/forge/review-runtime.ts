@@ -157,7 +157,11 @@ function sharedBudget(store:RevisionStore,entry:Entry,grant:ReviewGrant,task:Rel
               if(call.status!=="reserved" || !permitted(current,entry) || !grant.current()) return reject();
               const role=stage?.stages.qa.status==="running" ? "qa"
                 : stage?.stages.pm.status==="running" ? "pm" : reject();
-              state=advanceRun(state,{type:"enqueue",job:{taskId,rootTaskId,teamId,callId,inputVersion,
+              // Each stage attempt the owner asked for is its own operation. The stage attempt cap, the
+              // root call limits and the failure breaker still bound it; an unknown bill stays reserved.
+              const attempt=stage!.stages[role].attempts;
+              if(attempt>1) gate.inputVersion=inputVersion+"#"+attempt;
+              state=advanceRun(state,{type:"enqueue",job:{taskId,rootTaskId,teamId,callId,inputVersion:gate.inputVersion,
                 kind:"model",action:"review:"+role,target:role,path:[role],sourceRefs:[task.issueId],
                 runId:taskId,agentRunId:role+":"+taskId,skillRunId:taskId,
                 stopEpoch:entry.epoch,deadline:entry.deadline}},gate);
@@ -165,6 +169,7 @@ function sharedBudget(store:RevisionStore,entry:Entry,grant:ReviewGrant,task:Rel
             } else {
               const job=state.jobs.find(j=>j.callId===callId);
               if(!job || job.rootTaskId!==rootTaskId || job.teamId!==teamId || call.status!=="settled") return reject();
+              gate.inputVersion=job.inputVersion;
               gate.now=Date.now();
               gate.authorized=permitted(state,entry) && grant.current();
               // A release after timeout is not proof that the provider did not bill.

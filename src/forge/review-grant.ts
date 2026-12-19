@@ -10,15 +10,20 @@ import {ProjectRecords,runtimeSettings} from "./hosts/project";
 import {projectEvidence} from "./project-evidence";
 import type {ReviewGrant} from "./review-runtime";
 import type {RevisionStore} from "./storage";
+import {SOL} from "./sol-transport";
 
 const id=z.string().trim().min(1).max(255);
 const positive=z.number().int().positive();
-const config=z.strictObject({
-  externalTransfer:z.literal("anthropic"),
+const scope={
   installationId:id,accountId:id,teamId:id,projectId:id,issueId:id,generation:z.number().int().nonnegative(),
-  expiresAt:positive,model:z.string().regex(/^claude-[a-z0-9-]+$/),inputRate:positive,outputRate:positive,
+  expiresAt:positive,inputRate:positive,outputRate:positive,
   maxInputTokens:positive,maxOutputTokens:positive,dailyCost:positive,dailyCalls:positive,rootCost:positive,rootCalls:positive
-});
+};
+// The grant names its provider. A model of one provider is never accepted under the other.
+const config=z.discriminatedUnion("externalTransfer",[
+  z.strictObject({externalTransfer:z.literal("anthropic"),model:z.string().regex(/^claude-[a-z0-9-]+$/),...scope}),
+  z.strictObject({externalTransfer:z.literal("openai"),model:z.literal(SOL),...scope})
+]);
 
 // A personal release task cannot inherit the administrator's project reader.
 export async function approvedReview(store:RevisionStore,task:ReleaseTask):Promise<ReviewGrant|null>{

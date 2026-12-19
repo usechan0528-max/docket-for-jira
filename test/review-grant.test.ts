@@ -46,3 +46,25 @@ test("a missing model identity cannot activate a release review",async()=>{
   expect(mock.settings).not.toHaveBeenCalled();
   expect(mock.chat).not.toHaveBeenCalled();
 });
+
+test("an OpenAI review grant accepts only the named OpenAI model and is priced by its own ceiling",async()=>{
+  const openai={...policy,externalTransfer:"openai",model:"gpt-6.2-sol",inputRate:2,outputRate:10,rootCost:60000,dailyCost:60000};
+  vi.stubEnv("DOCKET_REVIEW_GRANT",JSON.stringify({...openai,model:"claude-approved"}));
+  expect(await approvedReview({} as never,task)).toBeNull();
+  vi.stubEnv("DOCKET_REVIEW_GRANT",JSON.stringify({...policy,model:"gpt-6.2-sol"}));
+  expect(await approvedReview({} as never,task)).toBeNull();
+  expect(mock.check).not.toHaveBeenCalled();
+  mock.check.mockResolvedValue(true);
+  mock.settings.mockResolvedValue({value:{generation:3,enabled:true,paused:false,policy:{version:"1"},excludedLabels:[]}});
+  mock.getIssue.mockResolvedValue({kind:"facts",facts:{...task,complete:true,sources:[],sourceVersion:1},labels:[]});
+  vi.stubEnv("DOCKET_REVIEW_GRANT",JSON.stringify(openai));
+  // Without the provider key and its own switch the model is not listed, so nothing activates.
+  expect(await approvedReview({} as never,task)).toBeNull();
+  vi.stubEnv("OPENAI_API_KEY","test-key");
+  vi.stubEnv("DOCKET_SOL_GRANTS","enabled");
+  const grant=await approvedReview({} as never,task);
+  expect(grant?.quote).toBe(2*4000+10*200);
+  expect(grant?.model.qaModelVersion).toBe("gpt-6.2-sol");
+  expect(mock.list).not.toHaveBeenCalled();
+  expect(mock.chat).not.toHaveBeenCalled();
+});

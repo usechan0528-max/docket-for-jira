@@ -16,7 +16,8 @@ const status=z.object({state:z.string(),reasons:z.array(z.string()),discovering:
   targetTotal:z.number().optional(),complete:z.boolean().optional(),lastCheckedAt:z.string().nullable().optional()});
 const settings=z.object({roles:z.array(z.string()).optional(),enabled:z.boolean(),paused:z.boolean(),version:z.number(),mode:z.string(),canEdit:z.boolean(),
   policyVersion:z.number().int().positive().optional(),excludedLabels:z.array(z.string()).optional(),
-  dailyLimit:z.number().nullable().optional(),generation:z.number().optional(),status:status.optional()});
+  dailyLimit:z.number().nullable().optional(),generation:z.number().optional(),status:status.optional(),
+  testControls:z.boolean().optional()});
 const inventory=z.object({items:z.array(z.object({issueId:z.string(),issueKey:z.string(),phase:z.string(),statusCategory:z.string()})),
   withheld:z.number(),total:z.number(),next:z.string().nullable(),discovering:z.boolean(),parked:z.number()});
 const activity=z.object({items:z.array(z.object({change:z.string(),requestId:z.string(),at:z.string(),
@@ -246,6 +247,52 @@ function Inventory() {
   </section>;
 }
 
+const testEvents=z.object({holds:z.record(z.string(),z.number()),
+  captured:z.array(z.object({eventType:z.string(),issueId:z.string(),eventId:z.string()})),
+  log:z.array(z.object({at:z.string(),eventType:z.string(),issueId:z.string().nullable(),eventId:z.string().nullable(),
+    outcome:z.string(),attempts:z.number().nullable(),retryLimit:z.number().nullable()}))});
+
+/** Shown only while an operator has enabled development test controls for this project and admin. */
+export function TestEvents({call=hostCall}:{call?:typeof hostCall}) {
+  const [view,setView]=useState<z.infer<typeof testEvents>>();
+  const [key,setKey]=useState("");
+  const [note,setNote]=useState("");
+  const [busy,setBusy]=useState(false);
+  async function act(payload:Record<string,unknown>) {
+    if(busy) return;
+    setBusy(true);setNote("");
+    try {setView(testEvents.parse(await call("project.call",payload)));}
+    catch {setNote("The test control was refused. Check the issue key and that the control window is still open.");}
+    finally {setBusy(false);}
+  }
+  const valid=/^[A-Z][A-Z0-9_]*-[1-9]\d*$/.test(key.trim());
+  return <section aria-label="Test controls">
+    <h3>Test controls (development)</h3>
+    <p>Withholds, repeats or reorders Jira deliveries for this project and asks for a full check. It never writes to Jira or calls a model.</p>
+    <div className="docket-tools">
+      <label>Issue key <input value={key} onChange={e=>setKey(e.target.value.toUpperCase())} maxLength={40}/></label>
+      <button type="button" disabled={busy||!valid} onClick={()=>void act({action:"test.events.hold",issueKey:key.trim(),count:1})}>Hold next delivery</button>
+      <button type="button" disabled={busy||!valid} onClick={()=>void act({action:"test.events.hold",issueKey:key.trim(),count:0})}>Clear hold</button>
+    </div>
+    <div className="docket-tools">
+      <button type="button" disabled={busy} onClick={()=>void act({action:"test.events.release",order:"fifo",copies:1})}>Release in order</button>
+      <button type="button" disabled={busy} onClick={()=>void act({action:"test.events.release",order:"lifo",copies:1})}>Release reversed</button>
+      <button type="button" disabled={busy} onClick={()=>void act({action:"test.events.release",order:"lifo",copies:2})}>Release reversed twice</button>
+      <button type="button" disabled={busy} onClick={()=>void act({action:"test.events.release",order:"discard",copies:1})}>Discard held</button>
+      <button type="button" disabled={busy} onClick={()=>void act({action:"test.reconcile"})}>Queue full check</button>
+      <button type="button" disabled={busy} onClick={()=>void act({action:"test.events.view"})}>Refresh test log</button>
+    </div>
+    {note && <p role="alert">{note}</p>}
+    {view && <p role="status">{Object.keys(view.holds).length} hold(s) · {view.captured.length} held delivery(ies) · {view.log.length} log row(s)</p>}
+    {view && view.log.length>0 && <table><caption>Delivery log (ids and counts only)</caption>
+      <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Event</th><th scope="col">Issue id</th><th scope="col">Delivery</th>
+        <th scope="col">Outcome</th><th scope="col">Analyses</th><th scope="col">Retry allowance</th></tr></thead>
+      <tbody>{view.log.map((r,i)=><tr key={i}><td>{r.at}</td><td>{r.eventType.replace("avi:jira:","")}</td><td>{r.issueId ?? "—"}</td>
+        <td>{r.eventId?r.eventId.slice(0,12):"—"}</td><td>{r.outcome}</td><td>{r.attempts ?? "—"}</td><td>{r.retryLimit ?? "—"}</td></tr>)}</tbody>
+    </table>}
+  </section>;
+}
+
 export function ProjectSettings() {
   const {data,busy,run,feedback}=useProject(settings,"settings.view");
   return <>{feedback}{data?.canEdit && <section>
@@ -263,6 +310,7 @@ export function ProjectSettings() {
     </div>
     <AnalysisScope key={data.version} data={data} run={run}/>
     {data.enabled && <Inventory/>}
+    {data.testControls && <TestEvents/>}
     <h3>Background access</h3>
     <p>Allow Docket to read shared issue content under your account for this project. Reauthorize after a stop or policy change.</p>
     <div className="docket-tools">
