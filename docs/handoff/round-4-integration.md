@@ -1,4 +1,15 @@
-# 4차 A·B·C 로컬 통합 검증
+# 4차 A·B·C·QA 통합 검증
+
+## 2026-12-19 최종 통합 브랜치
+
+`codex/round-4-integration` · 코드 `a511ff2` · [QA 보고서와 차단 조건](../qa/results/integration/README.md) · [전체 TC Excel](../qa/results/integration/Docket-QA-R4-Integrated.xlsx)
+
+- A `a986c79` 기준으로 B `6b95c95` → C `4a687a4` → QA `9111e95` 순서로 병합했다. 병합 커밋은 각각 `425d1a2`, `0e3097c`, `c6cfe03`이다. 개인 화면 충돌은 두 트랙의 회귀 검사를 모두 보존했다.
+- `e8214b7`에서 기존 권한에 없는 Confluence 조회와 입력을 차단했다. `a511ff2`에서 Messenger 응답이 지연되는 동안 스레드를 숨기고 권한이 재확인된 경우에만 복원한다.
+- 통합 자동화 880개와 Chrome 검사 6종이 통과했다. 180 TC 중 로컬 133건과 실사이트 4건 통과, 실패 0건, 실모델 23건과 실사이트 20건 차단이다. P0 차단은 39건이다.
+- development 3.9.0에서 QA·Dev 네 진입점을 재검증하고 프로젝트 자동 모드를 복원했다. 기존 판정 조회와 단건 규칙 분석을 사용했다. 유료 모델·Guardian·Jira 쓰기를 켜지 않았다. 배포 CLI의 Runs on Atlassian 제외 표시, 신규 설치 검증과 Confluence 권한은 후속 검토 대상이다. 운영 배포와 Git 푸시는 하지 않았다.
+
+## 이전 A 브랜치의 로컬 통합 기록
 
 2026-12-19 · `codex/round-4-a` · 검증 코드 `94e7aac70625e369d21b054161172c669b238d6a`
 
