@@ -15,7 +15,14 @@ export function inspectActivation(manifest) {
   const guardianDisabled=FIRST_INTEGRATION_GATES.guardian===false;
   if(!writesDisabled) failures.push("JIRA_WRITE_BOUNDARY_CHANGED");
   if(!guardianDisabled) failures.push("GUARDIAN_BOUNDARY_CHANGED");
-  const delivery=manifest.modules?.scheduledTrigger?.find(t=>t.key==="scheduled-messages");
+  const shells=manifest.resources?.filter(r=>r.key==="shell")??[];
+  if(shells.length!==1 || shells[0].path!=="ui/dist") failures.push("INVALID_SHELL_BUILD");
+  if(manifest.modules?.webtrigger?.length) failures.push("UNEXPECTED_WEB_TRIGGER");
+  const handlers=manifest.modules?.function?.filter(f=>f.handler==="delivery.tick")??[];
+  const routes=manifest.modules?.scheduledTrigger?.filter(t=>t.key==="scheduled-messages" ||
+    handlers.some(h=>h.key===t.function))??[];
+  if(handlers.length>1 || routes.length>1) failures.push("DELIVERY_TRIGGER_AMBIGUOUS");
+  const delivery=routes.find(t=>t.key==="scheduled-messages");
   if(delivery?.interval!=="fiveMinute" || !manifest.modules?.function?.some(
     f=>f.key===delivery.function && f.handler==="delivery.tick")) failures.push("DELIVERY_TRIGGER_MISSING");
   return {mode:"offline",liveReady:false,identityChecked:false,writesDisabled,guardianDisabled,
