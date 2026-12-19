@@ -151,6 +151,8 @@ export interface RequestChange {
   to: RequestState | "removed";
 }
 
+const REVIEW_EVENTS = [["approval_withdrawn", "approval_withdrawn"], ["conflicting_evidence", "conflict"]] as const;
+
 /**
  * Activity candidates between two confirmed results (FUNCTIONAL_SPEC Agent Activity).
  * Unchanged re-analysis yields nothing; held results never produce activity.
@@ -174,6 +176,13 @@ export function diffAssessments(previous: IssueAssessment | null, next: IssueAss
           request.reasons.includes("approval_withdrawn") ? "approval_withdrawn" :
           request.reasons.includes("conflicting_evidence") ? "conflict" : "review_required") :
         "reopened";
+      changes.push({ ...base, change, from: old.state });
+    } else if (request.state === "needs_review" && REVIEW_EVENTS.some(([reason]) =>
+        request.reasons.includes(reason) && !old.reasons.includes(reason))) {
+      // An approval and its withdrawal (or a conflicting answer) can be analysed in one pass while the
+      // request is already in review. The state does not move, but the event itself must be recorded.
+      const [, change] = REVIEW_EVENTS.find(([reason]) =>
+        request.reasons.includes(reason) && !old.reasons.includes(reason))!;
       changes.push({ ...base, change, from: old.state });
     } else if ((old.due?.date ?? null) !== (request.due?.date ?? null)) {
       changes.push({ ...base, change: "due_changed", from: old.state });
