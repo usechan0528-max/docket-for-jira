@@ -16,7 +16,13 @@ const row=z.object({
 const shared={
   sort:z.enum(["manual","recommended"]).default("recommended"),
   defaultTeamId:id.nullable(),
-  today:date,timeZone:id,assumedUtc:z.boolean(),versions:z.object({settings:z.number().int().nonnegative()}),
+  today:date,timeZone:id,assumedUtc:z.boolean(),versions:z.object({
+    settings:z.number().int().nonnegative(), candidates:z.number().int().nonnegative().default(0)
+  }),
+  candidates:z.array(z.object({
+    id,title:id,suggestedDueDate:date.optional(),
+    evidence:z.array(z.object({issueId:id,quote:z.string()})).min(1)
+  })).default([]),
   coverage:z.object({jiraComplete:z.boolean()}),myDay:z.array(id),total:z.number().int().nonnegative(),
   smartLists:z.array(z.object({id,name:id,filters:z.record(z.string(),z.array(id))})),
   list:z.object({rows:z.array(row)}),

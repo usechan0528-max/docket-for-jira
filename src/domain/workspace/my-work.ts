@@ -35,6 +35,7 @@ export const CANDIDATES = "candidates";
 
 interface CandidateBook {
   items: TaskCandidate[];
+  reservations?: { id: string; signature: string; key: string }[];
 }
 
 export function defaultPreferences(): MyWorkPreferences {
@@ -119,7 +120,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
   }
 
   /** Loads everything for one viewer, re-checking issue access for items, requests and candidates. */
-  async function load(ctx: CallerContext, scope: PersonalScope) {
+  async function load(ctx: CallerContext, scope: PersonalScope, replayId?: string) {
     const zone = resolveTimeZone(ctx.timeZone);
     const now = clock.now();
     const today = calendarDate(now, zone.timeZone);
@@ -133,6 +134,9 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
     for (const item of fetched.items) {
       if (item.assigneeId === ctx.accountId) for (const link of item.links ?? []) ids.add(link.issueId);
     }
+    const book = await store.read<CandidateBook>(scope, CANDIDATES);
+    const pending = book?.value.items.filter(c => c.status === "pending" || c.id === replayId) ?? [];
+    for (const candidate of pending) for (const evidence of candidate.evidence) ids.add(evidence.issueId);
     const checked = await jira.recheckWorkItems?.(ctx, [...ids]);
     const current = new Map((checked?.items ?? fetched.items).map(item => [item.issueId, item]));
     for (const id of sourceIds) {
@@ -155,15 +159,17 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       viewerId: scope.ownerId, jiraItems, requests: readableRequests, tasks: owned,
       excludedProjectIds: prefs.excludedProjectIds, now
     });
-    const book = await store.read<CandidateBook>(scope, CANDIDATES);
-    const projectOf = new Map(fetched.items.map(i => [i.issueId, i.projectId]));
     const candidates: TaskCandidate[] = [];
-    for (const candidate of book?.value.items ?? []) {
-      if (candidate.status !== "pending") continue;
+    for (const candidate of pending) {
       let visible = true;
       for (const evidence of candidate.evidence) {
-        const project = evidence.projectId ?? projectOf.get(evidence.issueId);
-        if (!await canRead(evidence.issueId) || (project && prefs.excludedProjectIds.includes(project))) {
+        const issue = current.get(evidence.issueId);
+        const project = issue?.projectId ?? evidence.projectId;
+        // A viewer-scoped issue row proves only its current summary, never a comment or request.
+        const readable = checked ? issue && !evidence.requestId && issue.summary === evidence.quote
+          : await canRead(evidence.issueId);
+        if (!readable || (evidence.projectId && evidence.projectId !== project) ||
+          (project && prefs.excludedProjectIds.includes(project))) {
           visible = false;
           break;
         }
@@ -445,33 +451,53 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       if (!scope) return fail("NOT_AVAILABLE", requestId);
       const env = parseEnvelope(payload, true);
       if (typeof env === "string") return fail("INVALID_INPUT", requestId, env);
-      const { candidateId, decision, taskId } = env.input;
+      const { candidateId, decision, taskId, settingsVersion } = env.input;
       if (typeof candidateId !== "string" || !["accept", "merge", "ignore"].includes(decision as string) ||
         (decision === "merge" ? typeof taskId !== "string" : taskId !== undefined) ||
-        Object.keys(env.input).some(k => !["candidateId", "decision", "taskId"].includes(k))) {
+        (settingsVersion !== undefined && (decision !== "accept" || !Number.isSafeInteger(settingsVersion))) ||
+        Object.keys(env.input).some(k => !["candidateId", "decision", "taskId", "settingsVersion"].includes(k))) {
         return fail("INVALID_INPUT", env.requestId, "Invalid decision.");
       }
       const signature = digest({ action: "candidate.decide", input: env.input });
-      const book = await store.read<CandidateBook>(scope, CANDIDATES);
-      const replay = book?.history.find(h => h.commandId === env.idempotencyKey);
+      const data = await load(ctx, scope, candidateId);
+      let book = data.book;
+      const candidate = data.candidates.find(c => c.id === candidateId);
+      if (!book || !candidate) return fail("NOT_AVAILABLE", env.requestId);
+      const replay = book.history.find(h => h.commandId === env.idempotencyKey);
       const taskViewOf = async (id?: string) => {
         if (!id) return undefined;
         const rev = await readOwned(scope, id);
         return rev ? ownerView(rev.value, rev.version) : undefined;
       };
-      if (book && replay) {
-        if (replay.signature !== signature) return fail("INVALID_INPUT", env.requestId, "This request key was already used with different input.");
-        const candidate = book.value.items.find(c => c.id === candidateId);
-        if (!candidate) return fail("NOT_AVAILABLE", env.requestId);
-        const canRead = readerFor(ctx);
-        for (const evidence of candidate.evidence) if (!await canRead(evidence.issueId)) return fail("NOT_AVAILABLE", env.requestId);
+      if (replay) {
+        if (replay.signature !== signature || replay.action !== `candidate.${decision as string}`) return fail("INVALID_INPUT", env.requestId, "This request key was already used with different input.");
         const task = await taskViewOf(candidate.taskId);
         return success(env.requestId, { candidate, ...(task ? { task } : {}) });
       }
-      const data = await load(ctx, scope);
-      const candidate = data.candidates.find(c => c.id === candidateId);
-      if (!book || !candidate) return fail("NOT_AVAILABLE", env.requestId);
-      if (env.expectedVersion !== book.version) return fail("VERSION_CONFLICT", env.requestId);
+      if (candidate.status !== "pending") return fail("NOT_AVAILABLE", env.requestId);
+      const reservations = book.value.reservations ?? [];
+      const reserved = reservations.find(r => r.id === candidateId);
+      const intent = digest([decision, taskId]);
+      if ((reserved && reserved.signature !== intent) ||
+        (env.expectedVersion !== book.version && reserved?.key !== env.idempotencyKey) ||
+        (settingsVersion !== undefined && settingsVersion !== (data.settings?.version ?? 0))) {
+        return fail("VERSION_CONFLICT", env.requestId);
+      }
+      if (decision === "merge" && !data.owned.some(t => t.id === taskId && t.status === "open")) {
+        return fail("NOT_AVAILABLE", env.requestId);
+      }
+      // Reserve before touching a second record. Retries resume the same effect after a lost response.
+      if (!reserved && decision !== "ignore") {
+        try {
+          book = await store.commit<CandidateBook>(scope, CANDIDATES, book.version, {
+            commandId: `reserve:${digest(env.idempotencyKey)}`, actor: scope.ownerId, action: "candidate.reserve",
+            signature, at: clock.now(), value: { ...book.value, reservations: [
+              ...reservations, { id: candidateId, signature: intent, key: env.idempotencyKey }
+            ] }
+          });
+        } catch (error) { return storeFailure(error, env.requestId); }
+      }
+      const effectKey = `candidate:${digest(candidateId)}`;
       const links = {
         issueIds: [...new Set(candidate.evidence.map(e => e.issueId))],
         requestIds: [...new Set(candidate.evidence.flatMap(e => e.requestId ? [e.requestId] : []))],
@@ -482,7 +508,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       let linkedTaskId: string | undefined;
       if (decision === "accept") {
         const created = await createTaskWith(ctx, {
-          requestId: env.requestId, idempotencyKey: `candidate:${env.idempotencyKey}`,
+          requestId: env.requestId, idempotencyKey: effectKey, expectedVersion: data.settings?.version ?? 0,
           input: { title: candidate.title, ...(candidate.suggestedDueDate ? { dueDate: candidate.suggestedDueDate } : {}) }
         }, null, { links });
         if (!created.ok) return created;
@@ -490,7 +516,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
         status = "accepted";
         linkedTaskId = task.id;
       } else if (decision === "merge") {
-        const updated = await internalUpdate(scope, taskId as string, `candidate:${env.idempotencyKey}`, "task.link", (t: PersonalTask) => {
+        const updated = await internalUpdate(scope, taskId as string, effectKey, "task.link", (t: PersonalTask) => {
           for (const k of ["issueIds", "requestIds", "candidateIds"] as const) {
             for (const id of links[k]) if (!t.links[k].includes(id)) t.links[k].push(id);
           }
@@ -505,7 +531,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       try {
         const rev = await store.commit<CandidateBook>(scope, CANDIDATES, book.version, {
           commandId: env.idempotencyKey, actor: scope.ownerId, action: `candidate.${decision as string}`, signature, at: clock.now(),
-          value: { items: book.value.items.map(c => c.id === candidate.id ? next : c) }
+          value: { reservations: reservations.filter(r => r.id !== candidateId), items: book.value.items.map(c => c.id === candidate.id ? next : c) }
         });
         const stored = rev.value.items.find(c => c.id === candidate.id) ?? next;
         return success(env.requestId, { candidate: stored, ...(task ? { task } : {}) });
@@ -529,7 +555,11 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       const book = await store.read<CandidateBook>(scope, CANDIDATES);
       const known = new Set((book?.value.items ?? []).map(c => c.id));
       const now = clock.now();
-      const fresh = valid.filter(p => !known.has(p.id) && !p.evidence.some(e => e.requestId && linkedRequests.has(e.requestId)))
+      const fresh = valid.filter(p => {
+        if (known.has(p.id) || p.evidence.some(e => e.requestId && linkedRequests.has(e.requestId))) return false;
+        known.add(p.id);
+        return true;
+      })
         .map(p => ({
           id: p.id, title: p.title.trim(), evidence: p.evidence.map(e => ({ ...e })),
           ...(p.suggestedDueDate ? { suggestedDueDate: p.suggestedDueDate } : {}), status: "pending" as const, proposedAt: now
@@ -538,7 +568,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
       try {
         await store.commit<CandidateBook>(scope, CANDIDATES, book?.version ?? 0, {
           commandId: `propose:${digest([fresh.map(f => f.id), book?.version ?? 0])}`, actor: "ai-discovery", action: "candidate.propose",
-          signature: digest(fresh.map(f => f.id)), at: now, value: { items: [...(book?.value.items ?? []), ...fresh] }
+          signature: digest(fresh.map(f => f.id)), at: now, value: { ...book?.value, items: [...(book?.value.items ?? []), ...fresh] }
         });
         return fresh.length;
       } catch (error) {

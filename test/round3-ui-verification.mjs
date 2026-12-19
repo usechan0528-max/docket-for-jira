@@ -6,7 +6,7 @@ import { buildOverview, DEFAULT_PERSONAL_WIDGET_ORDER } from "../dist/domain/ove
 import { computeInsights } from "../dist/domain/insights/index.js";
 import { planCoaching } from "../dist/domain/coach/index.js";
 import { StudioResolverService } from "../dist/forge/studio-resolvers.js";
-import { setup, fakeJira, minaCtx, mutation, ok, TEAMS } from "./fixtures/workspace-scenario.mjs";
+import { setup, fakeJira, scopeOf, minaCtx, mutation, ok, TEAMS } from "./fixtures/workspace-scenario.mjs";
 import { JIRA_ITEMS } from "./fixtures/my-work-scenario.mjs";
 
 const LONG_BILINGUAL_QUOTE =
@@ -189,6 +189,7 @@ try {
   ok(await ws.createTask(minaCtx,mutation({title:"Prepare handoff",dueDate:"2026-12-18",estimateMinutes:45})));
   await page.exposeFunction("workspaceCall",async payload=>{
     const request={...payload,requestId:"browser"};
+    if(payload.action==="decideCandidate") return ws.decideCandidate(minaCtx,request);
     if(payload.action==="myTasks") return ws.listMyTasks(minaCtx,request);
     if(payload.action==="list") return ws.listTasks(minaCtx,request);
     if(payload.action==="savePreferences") return ws.savePreferences(minaCtx,request);
@@ -330,6 +331,20 @@ try {
   await page.getByRole("button",{name:"Delete Smart List"}).click();
   await page.getByRole("dialog").getByRole("button",{name:"Delete list"}).click();
   await tasks.getByText("2 of 2").waitFor();
+  await ws.ai.proposeCandidates(scopeOf(minaCtx),["Merge review","Ignore review","Accept review"].map(title=>({
+    id:title,title,evidence:[{issueId:"10142",quote:JIRA_ITEMS[0].summary}]
+  })));
+  await button("Refresh tasks").click();
+  const suggestions=page.getByRole("region",{name:"Suggested tasks"});
+  await suggestions.getByLabel("Merge review into").selectOption({label:"Prepare handoff"});
+  await tasks.getByText("2 of 2").waitFor();
+  await suggestions.getByRole("button",{name:"Merge",exact:true}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Link evidence"}).click();
+  await suggestions.getByRole("strong").filter({hasText:"Ignore review"}).waitFor();
+  await suggestions.getByRole("button",{name:"Ignore",exact:true}).first().click();
+  await page.getByRole("dialog").getByRole("button",{name:"Ignore suggestion"}).click();
+  await suggestions.getByRole("strong").filter({hasText:"Accept review"}).waitFor();
+  assert.equal(await suggestions.getByRole("button",{name:"Accept",exact:true}).count(),1);
   canReadTask=false;
   await button("Refresh tasks").click();
   await tasks.getByText("1 of 1").waitFor();
@@ -356,6 +371,13 @@ try {
   await page.getByText("Default AI access for new tasks").click();
   await button("Remove default team").click();
   await page.getByText("New tasks · AI access off").waitFor();
+  assert.equal(await suggestions.count(),0);
+  canReadTask=true;
+  await button("Refresh tasks").click();
+  await suggestions.getByRole("button",{name:"Accept",exact:true}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Create task"}).click();
+  await tasks.getByText("4 of 4").waitFor();
+  assert.equal(await suggestions.count(),0);
   const panel=page.getByRole("region",{name:"Messenger assignments"});
   await panel.getByRole("button",{name:"Check assignments"}).click();
   const selectTask=panel.getByRole("button",{name:/Check readiness/});
@@ -474,6 +496,7 @@ try {
     themesVerified: ["light", "dark"],
     densitiesVerified: ["comfortable", "compact"],
     checksPassed: [
+      "my_tasks_candidate_merge_ignore_accept_and_revocation",
       "my_tasks_four_views_my_day_smart_list_revocation",
       "manual_order_and_smart_list_update_delete",
       "personal_task_default_team_agent_selection_and_revocation",

@@ -311,3 +311,63 @@ test('buildTaskView counts a recurring task once across calendar days', () => {
   assert.equal(cal.total, 1);
   assert.equal(cal.calendar.days.flatMap(d => d.entries).length, 3);
 });
+
+test('concurrent candidate decisions have exactly one effect and proposals deduplicate within a batch', async () => {
+  const {ws} = await scenario();
+  const proposal = {id:'race',title:'Check release',evidence:[{issueId:'10142',quote:'review'}]};
+  const before = await list(ws);
+  await ws.ai.proposeCandidates(SCOPE,[proposal,proposal]);
+  const view = await list(ws);
+  const results = await Promise.all(['accept','accept','ignore'].map(decision =>
+    ws.decideCandidate(minaCtx,mutation({candidateId:'race',decision},view.versions.candidates))));
+  const winners = results.filter(result=>result.ok);
+  assert.equal(winners.length,1);
+  assert.equal((await list(ws)).total,before.total + Number(winners[0].data.candidate.status==='accepted'));
+  assert.equal(view.candidates.length,1);
+});
+
+test('viewer rechecks hide stale evidence from candidate lists, decisions and replays', async () => {
+  const jira=fakeJira(JIRA_ITEMS.slice(0,1),()=>true);
+  let items=JIRA_ITEMS.slice(0,1);
+  jira.recheckWorkItems=async()=>({items,complete:true});
+  const {ws}=setup({jira});
+  await ws.ai.proposeCandidates(SCOPE,['first','second','restricted'].map(id=>({
+    id,title:id,evidence:[{issueId:'10142',quote:id==='restricted'?'private comment':items[0].summary}]
+  })));
+  const view=await list(ws);
+  assert.deepEqual(view.candidates.map(c=>c.id),['first','second']);
+  const input=mutation({candidateId:'first',decision:'ignore'},view.versions.candidates);
+  ok(await ws.decideCandidate(minaCtx,input));
+  items=[{...items[0],summary:'Updated'}];
+  const after=await list(ws);
+  assert.equal(after.candidates.length,0);
+  assert.equal((await ws.decideCandidate(minaCtx,input)).code,'NOT_AVAILABLE');
+  assert.equal((await ws.decideCandidate(minaCtx,mutation({candidateId:'second',decision:'accept'},after.versions.candidates))).code,'NOT_AVAILABLE');
+});
+
+test('a lost candidate completion resumes once and respects the reviewed sharing settings', async () => {
+  const {ws,store}=await scenario();
+  await ws.ai.proposeCandidates(SCOPE,[{id:'retry',title:'Check retry',evidence:[{issueId:'10142',quote:'review'}]}]);
+  const before=await list(ws);
+  const input={candidateId:'retry',decision:'accept',settingsVersion:before.versions.settings};
+  const version=before.versions.candidates;
+  const stale=mutation({...input,settingsVersion:input.settingsVersion+1},version);
+  assert.equal((await ws.decideCandidate(minaCtx,stale)).code,'VERSION_CONFLICT');
+  const commit=store.commit.bind(store);
+  let interrupted=false;
+  store.commit=async (scope,key,v,change)=>{
+    if (!interrupted && change.action==='candidate.accept') {
+      interrupted=true;
+      throw Error('WRITE_UNKNOWN');
+    }
+    return commit(scope,key,v,change);
+  };
+  const request=mutation(input,version);
+  assert.equal((await ws.decideCandidate(minaCtx,request)).code,'WRITE_UNKNOWN');
+  const pending=await list(ws);
+  const ignore=mutation({candidateId:'retry',decision:'ignore'},pending.versions.candidates);
+  assert.equal((await ws.decideCandidate(minaCtx,ignore)).code,'VERSION_CONFLICT');
+  const saved=ok(await ws.decideCandidate(minaCtx,request));
+  assert.equal(ok(await ws.decideCandidate(minaCtx,request)).task.id,saved.task.id);
+  assert.equal((await list(ws)).total,before.total+1);
+});

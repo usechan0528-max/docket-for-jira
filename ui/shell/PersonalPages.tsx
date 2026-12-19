@@ -26,7 +26,11 @@ const approval = z.object({
 type Task=z.infer<typeof task>;
 type Team=z.infer<typeof team>;
 type Approval=z.infer<typeof approval>;
+type Decision={candidateId:string} & (
+  {decision:"accept";settingsVersion:number}|{decision:"merge";taskId:string}|{decision:"ignore"}
+);
 type Mutation=
+  | {action:"decideCandidate";expectedVersion:number;input:Decision}
   | {action:"setDefaultTeam";expectedVersion:number;teamId:string|null}
   | {action:"setAccess";expectedVersion:number;input:{taskId:string;mode:"agents";agentIds:string[]}}
   | {action:"saveSmartList";expectedVersion:number;input:{id?:string;name:string;filters:Record<string,string[]>}}
@@ -264,6 +268,38 @@ function SmartListForm({teams,current,onSave}:{teams:Team[];current:SavedList|un
   </details>;
 }
 
+function Suggestion({candidate,tasks,team,settingsVersion,onDecide}:{
+  candidate:z.infer<typeof workSnapshot>["candidates"][number];tasks:Task[];team:string|null;
+  settingsVersion:number;onDecide:(decision:Decision)=>void
+}) {
+  const [target,setTarget]=useState("");
+  const open=tasks.filter(t=>t.status==="open");
+  const chosen=open.find(t=>t.id===target);
+  const {id:candidateId,title,suggestedDueDate}=candidate;
+  return <article>
+    <strong>{title}</strong>{suggestedDueDate && <span> · Due {suggestedDueDate}</span>}
+    <ul>{candidate.evidence.map((source,i)=><li key={i}>Issue {source.issueId} · {source.quote}</li>)}</ul>
+    <div className="docket-fields">
+      <Confirmation trigger="Accept" title="Create a personal task?" confirm="Create task"
+        onConfirm={()=>onDecide({candidateId,decision:"accept",settingsVersion})}>
+        <p>{title}</p><p>{team ? "Default AI access · "+team : "AI access off"}</p>
+      </Confirmation>
+      {open.length>0 && <select aria-label={title+" into"} value={target} onChange={e=>setTarget(e.target.value)}>
+        <option value="">Merge into an open task…</option>
+        {open.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}
+      </select>}
+      {chosen && <Confirmation trigger="Merge" title="Link evidence to this task?" confirm="Link evidence"
+        onConfirm={()=>onDecide({candidateId,decision:"merge",taskId:chosen.id})}>
+        <p>{chosen.title}</p><p>The title, due date and AI access will stay the same.</p>
+      </Confirmation>}
+      <Confirmation trigger="Ignore" title="Ignore this suggestion?" confirm="Ignore suggestion"
+        onConfirm={()=>onDecide({candidateId,decision:"ignore"})}>
+        <p>{title} will be dismissed without creating a task.</p>
+      </Confirmation>
+    </div>
+  </article>;
+}
+
 export function MyTasks() {
   const [smart,setSmart]=useState("");
   const load=useCallback(()=>loadPersonal(smart),[smart]);
@@ -286,6 +322,14 @@ export function MyTasks() {
         <input aria-label="New task" placeholder="Add a personal task" name="text" required maxLength={255}/>
         <button className="docket-primary" type="submit">Quick add</button>
       </form>
+      {!smart && data.work && data.work.candidates.length>0 && <section aria-label="Suggested tasks">
+        <h3>Suggested tasks</h3>
+        <p>Review the evidence before accepting. Suggestions are excluded from task totals.</p>
+        {data.work.candidates.map(candidate=><Suggestion key={candidate.id} candidate={candidate} tasks={data.tasks}
+          team={data.teams.find(t=>t.teamId===data.work?.defaultTeamId)?.name ?? data.work!.defaultTeamId}
+          settingsVersion={data.work!.versions.settings}
+          onDecide={input=>void refresh({action:"decideCandidate",expectedVersion:data.work!.versions.candidates,input})}/>)}
+      </section>}
       {data.work && <SmartListForm key={smart} teams={data.teams} current={current} onSave={(name,filters)=>
         void refresh({action:"saveSmartList",expectedVersion:data.work!.versions.settings,
           input:{name,filters,...(current?{id:current.id}:{})}})}/>}
