@@ -60,6 +60,8 @@ class Timeout extends Error {}
 export class Guardian {
   private readonly store: GuardianStore;
   private readonly inFlight = new Map<string, Promise<GuardianResult>>();
+  private readonly activeCalls = new Set<string>();
+  private readonly stopEpochs = new Map<string, number>();
   private running = 0;
   private health: GuardianHealth | null = null;
   private readonly counters = { modelCalls: 0, reused: 0, humanReviews: 0, skipped: 0 };
@@ -114,13 +116,8 @@ export class Guardian {
     const area = event.area;
     if (this.stopped(area)) return this.hold(event, "emergency_stop");
     // Permission is checked before any reuse; a changed version produces a new key.
-    let permissionVersion: string | null;
-    try {
-      permissionVersion = this.deps.access.permissionVersion(area, event);
-    } catch {
-      permissionVersion = null;
-    }
-    if (typeof permissionVersion !== "string" || !permissionVersion) return this.hold(event, "access_unavailable");
+    const permissionVersion = this.readPermissionVersion(area, event);
+    if (!permissionVersion) return this.hold(event, "access_unavailable");
     const evidence = (Array.isArray(event.evidence) ? event.evidence : [])
       .filter(e => e.visibility === "shared")
       .map(e => ({ sourceId: e.sourceId, revision: e.revision, excerpt: String(e.excerpt).slice(0, MAX_EXCERPT) }))
@@ -141,8 +138,10 @@ export class Guardian {
                     signals: IncidentSignal[], evidence: ReviewerInput["evidence"], permissionVersion: string,
                     key: string): Promise<GuardianResult> {
     const area = event.area;
+    const startEpoch = this.stopEpoch(area);
     const cached = await this.store.getDecision(area, key);
-    if (this.stopped(area)) return this.hold(event, "emergency_stop");
+    if (this.isStoppedSince(area, startEpoch)) return this.hold(event, "emergency_stop");
+    if (this.readPermissionVersion(area, event) !== permissionVersion) return this.hold(event, "access_unavailable");
     if (cached) {
       this.counters.reused += 1;
       return { ruleOutcome: event.ruleOutcome,
@@ -153,20 +152,27 @@ export class Guardian {
     if (await this.store.attempts(area, event.incidentId, event.version, trigger) >= 1) {
       return this.hold(event, "review_limit");
     }
-    if (this.stopped(area)) return this.hold(event, "emergency_stop");
+    if (this.isStoppedSince(area, startEpoch)) return this.hold(event, "emergency_stop");
+    if (this.readPermissionVersion(area, event) !== permissionVersion) return this.hold(event, "access_unavailable");
+    const callId = this.callIdFor(area, event, trigger);
+    // Fence duplicate concurrent dispatches sharing (area, incidentId, version, trigger)
+    // even when their cache keys differ (e.g. different evidence/policy/permission versions).
+    if (this.activeCalls.has(callId)) return this.hold(event, "review_limit");
     if (this.running >= policy.limits.maxConcurrent) return this.hold(event, "concurrency_limit");
     // The slot is taken synchronously so concurrent incidents cannot both pass the check.
+    this.activeCalls.add(callId);
     this.running += 1;
     try {
-      return await this.dispatch(event, policy, trigger, signals, evidence, permissionVersion, key);
+      return await this.dispatch(event, policy, trigger, signals, evidence, permissionVersion, key, callId, startEpoch);
     } finally {
+      this.activeCalls.delete(callId);
       this.running -= 1;
     }
   }
 
   private async dispatch(event: IncidentEvent, policy: EffectiveGuardianPolicy, trigger: "auto" | "explicit",
                          signals: IncidentSignal[], evidence: ReviewerInput["evidence"], permissionVersion: string,
-                         key: string): Promise<GuardianResult> {
+                         key: string, callId: string, startEpoch: number): Promise<GuardianResult> {
     const { reviewer, budget, clock } = this.deps;
     const area = event.area;
     const input: ReviewerInput = deepFreeze({
@@ -186,13 +192,26 @@ export class Guardian {
     if (!isCost(quote)) return this.hold(event, "unpriced");
     if (quote > policy.limits.maxCostPerReview) return this.hold(event, "over_review_cap");
 
-    const callId = "guardian:" + JSON.stringify([areaKey(area), event.incidentId, event.version, trigger]);
-    if (this.stopped(area)) return this.hold(event, "emergency_stop");
+    if (this.isStoppedSince(area, startEpoch)) return this.hold(event, "emergency_stop");
+    if (this.readPermissionVersion(area, event) !== permissionVersion) return this.hold(event, "access_unavailable");
     const reservation = budget.reserve({
       callId, rootTaskId: event.rootTaskId, area: structuredClone(area), maxCost: quote, now: clock.now(), guardian: true
     });
     if (!reservation.ok) return this.hold(event, "budget_unavailable");
-    await this.store.addAttempt(area, event.incidentId, event.version, trigger);
+    try {
+      await this.store.addAttempt(area, event.incidentId, event.version, trigger);
+    } catch {
+      this.releaseBudget(callId);
+      return this.hold(event, this.isStoppedSince(area, startEpoch) ? "emergency_stop" : "model_error");
+    }
+    if (this.isStoppedSince(area, startEpoch)) {
+      this.releaseBudget(callId);
+      return this.hold(event, "emergency_stop");
+    }
+    if (this.readPermissionVersion(area, event) !== permissionVersion) {
+      this.releaseBudget(callId);
+      return this.hold(event, "access_unavailable");
+    }
 
     this.counters.modelCalls += 1;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -217,8 +236,9 @@ export class Guardian {
 
     const cost = isCost(response?.actualCost) ? response.actualCost : null;
     budget.settle(callId, cost);
-    // Responses that arrive after an Emergency Stop are discarded.
-    if (this.stopped(area)) return this.hold(event, "emergency_stop");
+    // Responses that arrive after an Emergency Stop or permission/evidence revocation are discarded.
+    if (this.isStoppedSince(area, startEpoch)) return this.hold(event, "emergency_stop");
+    if (this.readPermissionVersion(area, event) !== permissionVersion) return this.hold(event, "access_unavailable");
     const parsed = parseOutput(response?.output, new Set(evidence.map(e => e.sourceId)));
     if (!parsed) return this.fail(event, policy, "invalid_output");
 
@@ -240,6 +260,8 @@ export class Guardian {
 
     let enforcement = { submitted: false, accepted: false } as { submitted: boolean; accepted: boolean; reason?: string };
     if (recommendation !== "none") {
+      if (this.isStoppedSince(area, startEpoch)) return this.hold(event, "emergency_stop");
+      if (this.readPermissionVersion(area, event) !== permissionVersion) return this.hold(event, "access_unavailable");
       try {
         const verdict = this.deps.safety.submit({
           reviewId: callId, incidentId: event.incidentId, incidentVersion: event.version, area: structuredClone(area),
@@ -255,12 +277,45 @@ export class Guardian {
     return { ruleOutcome: event.ruleOutcome, outcome: { kind: "reviewed", reused: false, decision, enforcement } };
   }
 
-  private stopped(area: Area): boolean {
+  private callIdFor(area: Area, event: IncidentEvent, trigger: "auto" | "explicit"): string {
+    return "guardian:" + JSON.stringify([areaKey(area), event.incidentId, event.version, trigger]);
+  }
+
+  private readPermissionVersion(area: Area, event: IncidentEvent): string | null {
     try {
-      return this.deps.safety.isStopped(area) !== false;
+      const value = this.deps.access.permissionVersion(area, event);
+      return typeof value === "string" && value ? value : null;
     } catch {
-      return true;
+      return null;
     }
+  }
+
+  private releaseBudget(callId: string): void {
+    try {
+      this.deps.budget.release(callId);
+    } catch {
+      // Fail closed even if releasing an unsent reservation throws.
+    }
+  }
+
+  private stopEpoch(area: Area): number {
+    return this.stopEpochs.get(areaKey(area)) ?? 0;
+  }
+
+  private isStoppedSince(area: Area, startEpoch: number): boolean {
+    return this.stopped(area) || this.stopEpoch(area) !== startEpoch;
+  }
+
+  private stopped(area: Area): boolean {
+    const k = areaKey(area);
+    let halted: boolean;
+    try {
+      halted = this.deps.safety.isStopped(area) !== false;
+    } catch {
+      halted = true;
+    }
+    if (halted) this.stopEpochs.set(k, (this.stopEpochs.get(k) ?? 0) + 1);
+    return halted;
   }
 
   private async hold(event: IncidentEvent, reason: HoldReason): Promise<GuardianResult> {
