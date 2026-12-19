@@ -92,7 +92,7 @@ export async function loadPersonal(smartListId="") {
 }
 
 // Clear old items before every request and ignore responses after navigation.
-function usePage<T>(load:()=>Promise<T>, label:string) {
+function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
   const [data,setData]=useState<T>();
   const [error,setError]=useState("");
   const serial=useRef(0);
@@ -124,7 +124,7 @@ function usePage<T>(load:()=>Promise<T>, label:string) {
   },[load]);
   useEffect(()=>{ void refresh(); return ()=>{ serial.current++; }; },[refresh]);
   return {data,refresh,notice:error ? <p role="alert">{error}</p> :
-    !data ? <LoadingSkeleton layout="list">Loading {label}…</LoadingSkeleton> : null};
+    !data ? <LoadingSkeleton layout={label === "tasks" ? "tasks" : "list"}>Loading {label}…</LoadingSkeleton> : null};
 }
 
 const listStyle={display:"grid",gap:"var(--inset)",padding:0,listStyle:"none",margin:0} as const;
@@ -375,7 +375,7 @@ export function MyTasks() {
     <header><h2>My Tasks</h2><button type="button" onClick={()=>void refresh()}>Refresh tasks</button></header>
     {notice}
     {smart && data && !data.work && <button type="button" onClick={()=>setSmart("")}>Return to all tasks</button>}
-    {data && <>
+    {data && <div className="docket-reveal">
       {data.defaults && <DefaultTeam teams={data.teams} current={data.defaults.teamId}
         save={teamId=>void refresh({action:"setDefaultTeam",teamId,expectedVersion:data.defaults!.version})}/>}
       <form className="docket-fields" onSubmit={e=>{
@@ -433,7 +433,7 @@ export function MyTasks() {
         : <TaskList tasks={visible} teams={data.teams} onSave={refresh}/>}
       </>}
       <MessengerAssignments/>
-    </>}
+    </div>}
   </>;
 }
 
@@ -470,6 +470,6 @@ export function ApprovalInbox() {
     <header><h2>Approval Inbox</h2><button type="button" onClick={()=>void refresh()}>Refresh approvals</button></header>
     <p>Read only. Decisions and Jira changes are disabled.</p>
     {notice}
-    {data && <ApprovalList items={data}/>}
+    {data && <div className="docket-reveal"><ApprovalList items={data}/></div>}
   </>;
 }

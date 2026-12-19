@@ -350,6 +350,7 @@ try {
   assert.doesNotMatch(await page.locator("body").textContent(), /Check release|Check pending approvals/);
   const placeholder = page.locator('[data-skeleton="Messenger"] .skeleton-content');
   await placeholder.waitFor();
+  await placeholder.locator(".skeleton-composer").waitFor();
   await responsive("messenger loading");
   await page.emulateMedia({reducedMotion:"reduce"});
   assert.equal(await placeholder.evaluate(el=>getComputedStyle(el).animationName),"none");
@@ -360,6 +361,11 @@ try {
   await page.getByText(/T1.*paused/).waitFor();
   await page.getByText("Review the build",{exact:true}).waitFor();
   assert.equal(await placeholder.count(),0);
+  const reveal = page.locator(".docket-reveal").filter({has:page.locator(".messenger-grid")});
+  assert.equal(await reveal.evaluate(el=>getComputedStyle(el).animationName),"docket-reveal");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  assert.equal(await reveal.evaluate(el=>getComputedStyle(el).animationName),"none");
+  await page.emulateMedia({reducedMotion:"no-preference"});
   await responsive("messenger");
   await button("Close").focus();
   await page.keyboard.press("Escape");

@@ -22,9 +22,25 @@ for (const page of ["Overview", "Studio", "Skills", "Knowledge", "Coach"] as con
 }
 
 test("personal and project lists show placeholders before access is verified", () => {
-  for (const view of [<MyTasks />, <ApprovalInbox />, <Activity />, <WaitingOn />,
+  expectLoading(<MyTasks />, "tasks");
+  for (const view of [ <ApprovalInbox />, <Activity />, <WaitingOn />,
     <ReviewItems reports />, <ReviewItems reports={false} />]) expectLoading(view, "list");
   expectLoading(<IssueResult issueKey="PAY-42" />, "panel");
   expectLoading(<ReleaseRoom />, "panel");
   expectLoading(<ProjectSettings />, "panel");
+});
+
+test("overview reserves its toolbar, navigation, six default widgets and commands", () => {
+  const html = renderToStaticMarkup(<StudioRoutes page="Overview" scope="personal" density="comfortable" />);
+  expect(html.match(/class="skeleton-card"/g)).toHaveLength(6);
+  expect(html).toContain("skeleton-tabs");
+  expect(html).toContain("skeleton-commands");
+  const project = renderToStaticMarkup(<StudioRoutes page="Overview" scope="shared" density="comfortable" />);
+  expect(project.match(/class="skeleton-card"/g)).toHaveLength(5);
+});
+
+test("task placeholders reserve input and action rows without exposing controls", () => {
+  const html = renderToStaticMarkup(<MyTasks />);
+  expect(html).toContain("skeleton-task");
+  expect(html).not.toMatch(/<input|<select|<textarea/);
 });

@@ -82,7 +82,7 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
         </button>
         <span className="docket-scope">{personal ? "Personal" : "Project · "+projectKey}</span>
       </header>
-      <React.Suspense key={page} fallback={<LoadingSkeleton layout={pages.find(name => name === page) ?? "list"}>Opening {page}…</LoadingSkeleton>}>
+      <React.Suspense key={page} fallback={<LoadingSkeleton shared={!personal} layout={pages.find(name => name === page) ?? "list"}>Opening {page}…</LoadingSkeleton>}>
         {page==="Approval Inbox" ? <ApprovalInbox/> : page==="My Tasks" ? <MyTasks/> :
           page==="Waiting On" ? <WaitingOn/> : page==="Agent Activity" ? <Activity/> :
           page==="Risks" || page==="Reports" ? <ReviewItems reports={page==="Reports"}/> :

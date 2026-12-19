@@ -116,7 +116,7 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
   );
   const active = snapshot.rooms.find(room => room.id === selected) ?? snapshot.rooms[0] ?? null;
   return (
-    <>
+    <div className="docket-reveal">
       <button type="button" onClick={() => void reload(active?.id)}>Refresh conversations</button>
       {notice && <p role="status">{notice}</p>}
       {proposals.length>0 && <section aria-label="AI proposals">
@@ -136,6 +136,6 @@ export default function ConnectedMessenger({open}:{open:(page:Destination)=>void
       </section>}
       <Messenger scopeKey={snapshot.scopeKey} rooms={snapshot.rooms} room={active} initialThread={restoredThread}
         onRoom={roomId => void reload(roomId)} onAction={apply} />
-    </>
+    </div>
   );
 }

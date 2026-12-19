@@ -52,7 +52,7 @@ export function ConnectedOverview({
   }
 
   if (status === "error") return <AccessError onRetry={() => void refresh()} />;
-  if (status === "loading" || !overview) return <LoadingSkeleton layout="Overview">Loading Overview…</LoadingSkeleton>;
+  if (status === "loading" || !overview) return <LoadingSkeleton layout="Overview" shared={scope === "shared"}>Loading Overview…</LoadingSkeleton>;
 
   return (
     <div className="overview-connected">
