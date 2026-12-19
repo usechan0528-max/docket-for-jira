@@ -1,0 +1,51 @@
+001/003 Red [ 'PAY' ]
+001/003 Blue [ 'PAY' ]
+001/003 Solo []
+011/013 [ 'instructions' ]
+011 Report A Three lines
+011 Report B Table
+015 user_leader QA { recipientType: 'user', recipientId: 'Mina', deliveryMode: 'batched' }
+015 ai_leader QA {
+  recipientType: 'ai_leader',
+  recipientId: 'PM',
+  deliveryMode: 'batched'
+}
+015 leaderless QA {
+  recipientType: 'activity_log',
+  recipientId: 'Mina',
+  deliveryMode: 'log_only'
+}
+017 { recipientType: 'user', recipientId: 'Mina', deliveryMode: 'batched' } { recipientType: 'user', recipientId: 'Mina', deliveryMode: 'batched' }
+022 20 3 true undefined
+022 21 3 false STEP_LIMIT_EXCEEDED
+022 20 4 false NESTING_DEPTH_EXCEEDED
+024 12
+030 1 0 0
+030 2 0 0
+030 3 1 0
+030 4 1 0
+034 2026-12-17 1 0
+034 2026-12-18 1 1
+036 5 4 [ 'status', 'consentVersion', 'metrics' ]
+038 1 1
+038 2 1
+038 3 1
+038 4 0
+024/047 jira_issue schema rejected
+024/047 jira_comment schema rejected
+024/047 jira_changelog schema rejected
+024/047 confluence schema rejected
+024/047 pdf schema rejected
+024/047 docx schema rejected
+024/047 markdown markdown
+024/047 txt txt
+024/047 excel schema rejected
+024/047 csv csv
+024/047 user_authored user_authored
+024/047 approved_decision schema rejected
+028 NOT_AVAILABLE
+046 schema rejected
+048 feedback
+048 coach.feedback null
+048 coach.rank NOT_AVAILABLE
+048 coach.sendToManager NOT_AVAILABLE

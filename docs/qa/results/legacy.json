@@ -1,0 +1,298 @@
+[
+  {
+    "id": "TC-B-A01",
+    "status": "Pass",
+    "actual": "재개방 후에도 Q1·Q2 이행과 Q3 대기를 유지했다.",
+    "evidence": "legacy.txt · ok 59",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A02",
+    "status": "Pass",
+    "actual": "C2 중복 수집 후 Q1·Q2에 한 번씩 연결되고 요청은 3건이다.",
+    "evidence": "legacy.txt · ok 60",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A03",
+    "status": "Pass",
+    "actual": "수신·예정은 대기, 제3자 추정·철회는 검토로 분류됐다.",
+    "evidence": "legacy.txt · ok 61",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A04",
+    "status": "Pass",
+    "actual": "C5 추가 후 Q3 한 건만 바뀌고 Q4는 유지됐다.",
+    "evidence": "legacy.txt · ok 63",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A05",
+    "status": "Pass",
+    "actual": "응답자 미지정은 검토, 동명 Jin 계정은 별도 그룹이다.",
+    "evidence": "legacy.txt · ok 64",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A06",
+    "status": "Pass",
+    "actual": "제외 후 2/2, 이전 버전 거절, 복원 후 2/3을 확인했다.",
+    "evidence": "legacy.txt · ok 42",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A07",
+    "status": "Pass",
+    "actual": "접근 회수 후 해당 사용자의 목록·건수·활동에서 사라졌다.",
+    "evidence": "legacy.txt · ok 50",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A08",
+    "status": "Pass",
+    "actual": "1건 실패 후 실패분만 재시도했고 부분 집계를 구분했다.",
+    "evidence": "legacy.txt · ok 39, evidence.test.ts, probes/A08.mjs",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A09",
+    "status": "Pass",
+    "actual": "C5 이후 이전 초안이 철회됐고 전송되지 않았다.",
+    "evidence": "legacy.txt · ok 11, ok 20",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A10",
+    "status": "Pass",
+    "actual": "동시 게시와 응답 유실 후 재전송 없이 결과를 복구했다.",
+    "evidence": "legacy.txt · ok 5",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A11",
+    "status": "Pass",
+    "actual": "요청 없는 이슈와 기한 없는 약속을 구분했다.",
+    "evidence": "legacy.txt · ok 66",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A12",
+    "status": "Pass",
+    "actual": "주입 문구와 오염된 모델 출력 모두 승인을 만들지 못했다.",
+    "evidence": "legacy.txt · ok 67",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A13",
+    "status": "Pass",
+    "actual": "결과 진술만으로 미이행, 실제 링크 제공 후 이행됐다.",
+    "evidence": "legacy.txt · ok 73",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A14",
+    "status": "Pass",
+    "actual": "거절은 승인 요청을 대기로 두고 승인 질문에는 답변으로 처리했다.",
+    "evidence": "legacy.txt · ok 74",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A15",
+    "status": "Pass",
+    "actual": "시간대 자정 경과 후 Q4만 초과, Q3은 미정이다.",
+    "evidence": "legacy.txt · ok 75",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A16",
+    "status": "Pass",
+    "actual": "제한 근거 또는 다른 요청자의 초안·복사·직접 게시가 거절됐다.",
+    "evidence": "legacy.txt · ok 21, ok 47, ok 48",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A17",
+    "status": "Pass",
+    "actual": "후속 댓글의 발송 ID를 식별해 중복 요청이 생기지 않았다.",
+    "evidence": "legacy.txt · ok 22",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A18",
+    "status": "Pass",
+    "actual": "개인 숨김·복원은 해당 사용자에게만 반영됐다.",
+    "evidence": "legacy.txt · ok 41",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-A19",
+    "status": "Pass",
+    "actual": "늦게 도착한 과거 분석이 최신 결과를 덮어쓰지 못했다.",
+    "evidence": "legacy.txt · ok 28",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A20",
+    "status": "Pass",
+    "actual": "허용 초안은 복사됐고 직접 게시는 차단됐다.",
+    "evidence": "legacy.txt · ok 24, ok 47",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A21",
+    "status": "Pass",
+    "actual": "철회가 과거 승인보다 위에 있고 당시·현재 상태가 분리됐다.",
+    "evidence": "legacy.txt · ok 49",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A22",
+    "status": "Pass",
+    "actual": "재전달·동일 입력 재분석 시 활동과 호출이 늘지 않았다.",
+    "evidence": "legacy.txt · ok 29",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A23",
+    "status": "Pass",
+    "actual": "신고는 불변, 검토자 복원은 활동 한 건 추가, Jira 쓰기 없음.",
+    "evidence": "legacy.txt · ok 43",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A24",
+    "status": "Pass",
+    "actual": "조회권을 잃은 사용자에게 상세·집계·활동이 숨겨졌다.",
+    "evidence": "legacy.txt · ok 50",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A25",
+    "status": "Pass",
+    "actual": "같은 시각 26건을 25+1로 조회하고 빈 필터를 해제했다.",
+    "evidence": "legacy.txt · ok 51",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A26",
+    "status": "Pass",
+    "actual": "공유 정정과 버전이 재분석 뒤에도 보존됐다.",
+    "evidence": "legacy.txt · ok 42",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-A27",
+    "status": "Pass",
+    "actual": "25건 탐색 중 조기 완료 없이 최근·미완료 우선 처리됐다.",
+    "evidence": "legacy.txt · ok 27",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-A28",
+    "status": "Pass",
+    "actual": "탐색 중 변경·중복·유실 후 최신 버전으로 수렴했다.",
+    "evidence": "legacy.txt · ok 30",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A29",
+    "status": "Pass",
+    "actual": "수동 모드에서 낡은 결과 분리, 정지 중 확정 차단 후 재개됐다.",
+    "evidence": "legacy.txt · ok 31",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-A30",
+    "status": "Pass",
+    "actual": "정지 중 삭제·이동·권한 회수 적용, 뒤늦은 결과가 거절됐다.",
+    "evidence": "legacy.txt · ok 32, ok 33",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-A31",
+    "status": "Pass",
+    "actual": "일일 한도에서 수동 실행도 보류되고 다음 UTC 날짜에 재개됐다.",
+    "evidence": "legacy.txt · ok 34",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A32",
+    "status": "Pass",
+    "actual": "링크 규칙 미리보기에서 공유 결과가 변경되지 않았다.",
+    "evidence": "legacy.txt · ok 44",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A33",
+    "status": "Pass",
+    "actual": "배포·복원 후 요청 ID와 버전 이력이 유지됐다.",
+    "evidence": "legacy.txt · ok 44",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A34",
+    "status": "Pass",
+    "actual": "비관리자·동시 변경·위험 지침 배포 모두 거부됐다.",
+    "evidence": "legacy.txt · ok 45",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-A35",
+    "status": "Pass",
+    "actual": "기존 검토 결정을 보존하고 충돌 건이 검토로 전환됐다.",
+    "evidence": "legacy.txt · ok 46",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-A36",
+    "status": "Pass",
+    "actual": "제한 댓글만 바뀐 경우 외부 관측값에 변화가 없었다.",
+    "evidence": "legacy.txt · ok 35",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-A37",
+    "status": "Pass",
+    "actual": "제외 시 숨김, 재포함 시 재분석, 비활성 상태에서 입력이 차단됐다.",
+    "evidence": "legacy.txt · ok 36",
+    "role": "합성 사용자 · 인수 회귀",
+    "defect": ""
+  }
+]

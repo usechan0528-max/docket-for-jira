@@ -1,0 +1,194 @@
+[
+  {
+    "id": "TC-A-033",
+    "status": "Pass",
+    "actual": "KAN-1·DD-1 각각 자기 키와 No explicit requests, 대기 0건. 개인 업무 QA 1 / Dev 0. 규칙 전용 분석.",
+    "evidence": "results/README.md · 현장 관찰 / 033",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-020",
+    "status": "Blocked",
+    "actual": "두 사이트 모두 대기 0건. 응답자와 판정 시점을 대조할 대기 요청이 없다.",
+    "evidence": "results/README.md · 현장 관찰 / 020",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-021",
+    "status": "Pass",
+    "actual": "수동 분석 후 양쪽 요청 0건, Jira 상태 유지. 정지 후 재개하고 Enabled · automatic 복원·재조회.",
+    "evidence": "results/README.md · 현장 관찰 / 021",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-024",
+    "status": "Blocked",
+    "actual": "제한 댓글과 권한이 다른 두 번째 계정이 없어 회수 후 노출을 확인할 수 없다.",
+    "evidence": "results/README.md · 현장 관찰 / 024",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-042",
+    "status": "Pass",
+    "actual": "두 사이트 모두 배치 0개에서 Channels match saved deployments. 교차 채널이나 실행 흔적 없음.",
+    "evidence": "results/README.md · 현장 관찰 / 042",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-043",
+    "status": "Pass",
+    "actual": "새로고침 전후 My Tasks가 QA 1건, Dev 0건으로 유지됐다.",
+    "evidence": "results/README.md · 현장 관찰 / 043",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-M01",
+    "status": "Blocked",
+    "actual": "PM·QA 프리셋은 보이나 독립 계정 간 팀과 대화 격리는 확인 불가.",
+    "evidence": "results/README.md · 현장 관찰 / M01",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-M02",
+    "status": "Blocked",
+    "actual": "실제 QA 검토와 PM 종합에 필요한 모델 실행 승인과 시험 팀이 없다.",
+    "evidence": "results/README.md · 현장 관찰 / M02",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-M03",
+    "status": "Blocked",
+    "actual": "단건 수동 분석·정지·재개 확인. 대량 탐색과 실패·예산 보류를 일으킬 전용 데이터가 없다.",
+    "evidence": "results/README.md · 현장 관찰 / M03",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-M04",
+    "status": "Blocked",
+    "actual": "규칙 적용 전후를 비교할 QA 링크 요청과 공유 규칙 변경용 환경이 없다.",
+    "evidence": "results/README.md · 현장 관찰 / M04",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-M05",
+    "status": "Blocked",
+    "actual": "A 인계 추가 근거 KAN-2·DD-2에서 승인·철회가 held/stale. rulesOnly로 해석기 예산 차단.",
+    "evidence": "results/README.md · 현장 관찰 / M05",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-M06",
+    "status": "Blocked",
+    "actual": "대기 세 탭은 모두 비어 있어 응답자와 기한 정렬을 확인할 수 없다.",
+    "evidence": "results/README.md · 현장 관찰 / M06",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-M07",
+    "status": "Blocked",
+    "actual": "양쪽 모두 No visible activity. 판정·철회·규칙 변경 이력이 필요하다.",
+    "evidence": "results/README.md · 현장 관찰 / M07",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-M08",
+    "status": "Blocked",
+    "actual": "후속 초안 대상 요청과 요청자 외 계정이 없어 복사 제한을 비교할 수 없다.",
+    "evidence": "results/README.md · 현장 관찰 / M08",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-M09",
+    "status": "Blocked",
+    "actual": "두 번째 계정과 제한 댓글·권한 회수 시험이 보류됐다.",
+    "evidence": "results/README.md · 현장 관찰 / M09",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-M10",
+    "status": "Blocked",
+    "actual": "이미 설치된 두 사이트만 있어 심사자 신규 설치 및 복구 절차는 미확인.",
+    "evidence": "results/README.md · 현장 관찰 / M10",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-T01",
+    "status": "Blocked",
+    "actual": "두 환경 모두 설치 상태다. 신규 사이트에서 안내만으로 설치하는 과정은 미확인.",
+    "evidence": "results/README.md · 현장 관찰 / T01",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-T02",
+    "status": "Blocked",
+    "actual": "타 사용자 팀과 대화를 직접 조회할 별도 권한 계정이 없다.",
+    "evidence": "results/README.md · 현장 관찰 / T02",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-T03",
+    "status": "Blocked",
+    "actual": "실모델 위임과 QA 중단·중복 호출 시험을 위한 승인 및 시험 팀이 없다.",
+    "evidence": "results/README.md · 현장 관찰 / T03",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-T04",
+    "status": "Blocked",
+    "actual": "KAN-2 댓글·DD-2 설명 변경은 단일 작성자이며 판정 보류. 별도 작성자·해석기 필요.",
+    "evidence": "results/README.md · 현장 관찰 / T04",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-T05",
+    "status": "Blocked",
+    "actual": "비관리자 계정 및 규칙 변경·복원용 프로젝트가 없다.",
+    "evidence": "results/README.md · 현장 관찰 / T05",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-T06",
+    "status": "Blocked",
+    "actual": "정지·재개는 확인. 25건 이상 이슈와 역순·유실 이벤트를 제어할 환경이 없다.",
+    "evidence": "results/README.md · 현장 관찰 / T06",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-B-T07",
+    "status": "Blocked",
+    "actual": "제한 댓글, 권한 회수용 계정과 모델 입력 추적 환경이 없다.",
+    "evidence": "results/README.md · 현장 관찰 / T07",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  },
+  {
+    "id": "TC-C-T08",
+    "status": "Blocked",
+    "actual": "추가 합성 이슈의 승인·철회 해석이 보류되어 유효한 요청과 초안이 없다.",
+    "evidence": "results/README.md · 현장 관찰 / T08",
+    "role": "단일 관리자 · 읽기 전용",
+    "defect": ""
+  }
+]

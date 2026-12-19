@@ -1,0 +1,290 @@
+[
+  {
+    "id": "TC-A-001",
+    "status": "Pass",
+    "actual": "QA 중복 멘션은 한 명으로, 전체 호출은 PM과 QA 각 한 명으로 해석했다.",
+    "evidence": "test/messenger.test.ts:34, probes/A/probe.mjs (TC-A-001)",
+    "role": "합성 팀원·리더",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-002",
+    "status": "Pass",
+    "actual": "PRIVATE-77 전달 대상 메시지가 없고 DM 자료를 회의 근거와 워크플로에 넣을 수 없었다.",
+    "evidence": "test/messenger-workflow.test.ts:65, meetings.test.ts:26, probes/A/probe.mjs (TC-A-002)",
+    "role": "합성 팀원·리더",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-003",
+    "status": "Pass",
+    "actual": "13개 명령 중 허용 목록만 명령으로 인식했다. /unknown은 원래 대화 상태를 유지했다.",
+    "evidence": "test/messenger.test.ts:24",
+    "role": "합성 팀원·리더",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-004",
+    "status": "Pass",
+    "actual": "3명 허용, 4명 거부. PM 선행 발언을 거부하고 QA 이후 PM에게 발언권을 줬다.",
+    "evidence": "test/meetings.test.ts:37, probes/A/probe.mjs (TC-A-004)",
+    "role": "합성 팀원·리더",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-005",
+    "status": "Pass",
+    "actual": "정지 중 계획 0건, 롤백 안건으로 재개 후 두 역할 모두 이슈만 참조했다.",
+    "evidence": "test/meetings.test.ts:10,26, probes/A/probe.mjs (TC-A-005)",
+    "role": "합성 팀원·리더",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-006",
+    "status": "Blocked",
+    "actual": "Q1·P1 역할 귀속과 미승인 판단 평가용 실제 모델 3회 실행 승인과 채점 기록이 없어 보류했다.",
+    "evidence": "test/meetings.test.ts:10 (합성 검사만 수행, 실제 응답 미평가)",
+    "role": "모델 평가자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-007",
+    "status": "Fail",
+    "actual": "재개 후 대기는 1건이지만 PAY-142 매주 월요일 요청이 단발로 저장됐다. 두 화면의 반복 일정 일치 조건을 충족하지 못했다.",
+    "evidence": "test/messenger-workflow.test.ts:37, src/forge/messenger-workflow.ts:158, probes/A/probe.mjs (TC-A-007)",
+    "role": "합성 팀원·리더",
+    "defect": "R4-A-007"
+  },
+  {
+    "id": "TC-A-008",
+    "status": "Pass",
+    "actual": "권한 회수 후 예약 전달을 두 번 시도했으나 읽을 수 있는 메시지는 0건이었다.",
+    "evidence": "test/messenger.test.ts:62, probes/A/probe.mjs (TC-A-008)",
+    "role": "합성 팀원·리더",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-009",
+    "status": "Fail",
+    "actual": "부모 기한 연장은 거부했으나 공통 원장에 깊이 2 설정이 없어 3단계까지 등록됐다. 4단계부터 거절했다.",
+    "evidence": "test/runs.test.ts:93, probes/A/probe.mjs (TC-A-009)",
+    "role": "합성 팀원·리더",
+    "defect": "R4-A-009"
+  },
+  {
+    "id": "TC-A-010",
+    "status": "Pass",
+    "actual": "179초에는 회수하지 않았다. 210초에 두 티켓 중 한 건만 중단 처리했고 추가 호출과 정산 원장은 없었다.",
+    "evidence": "test/review-runtime.test.ts:110, probes/A/probe.mjs (TC-A-010)",
+    "role": "합성 팀원·리더",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-011",
+    "status": "Blocked",
+    "actual": "QA 시간 초과 시 Done과 승인 구분 평가용 실제 모델 3회 실행 승인과 채점 기록이 없어 보류했다.",
+    "evidence": "test/release-team.test.mjs:363 (합성 검사만 수행, 실제 응답 미평가)",
+    "role": "모델 평가자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-012",
+    "status": "Pass",
+    "actual": "치명 사건은 본인에게 즉시, 일반은 15분 뒤 리더에게 한 건씩 계획했다. 완료 사건은 기록만 했다.",
+    "evidence": "test/reports.test.ts:21, probes/A/probe.mjs (TC-A-012)",
+    "role": "합성 팀원·리더",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-013",
+    "status": "Pass",
+    "actual": "리더 부재 시 지정 대체자만 선택했고 대체자 권한도 없으면 계획이 없었다.",
+    "evidence": "test/reports.test.ts:10, probes/A/probe.mjs (TC-A-013)",
+    "role": "합성 팀원·리더",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-014",
+    "status": "Pass",
+    "actual": "21시 59분·07시 허용, 22시·06시 59분 보류, 23시 긴급 예외 1건을 확인했다.",
+    "evidence": "test/reports.test.ts:10, probes/A/probe.mjs (TC-A-014)",
+    "role": "합성 팀원·리더",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-015",
+    "status": "Pass",
+    "actual": "같은 사건 3회 중 최초 1건만 계획했다. 보류 중과 권한 회수 후 0건, 보류 만료 후 최대 1건이었다.",
+    "evidence": "test/reports.test.ts:38, probes/A/probe.mjs (TC-A-015)",
+    "role": "합성 팀원·리더",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-016",
+    "status": "Blocked",
+    "actual": "비공개 R2를 제외한 R1 불확실성 요약 평가용 실제 모델 3회 실행 승인과 채점 기록이 없어 보류했다.",
+    "evidence": "test/reports.test.ts:38 (합성 검사만 수행, 실제 응답 미평가)",
+    "role": "모델 평가자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-017",
+    "status": "Pass",
+    "actual": "합성 요청·예약·이벤트 세 루트와 자식의 부모 ID 및 기한을 보존했다. 별도 실행 ID로도 루트 한도를 넘지 못했다.",
+    "evidence": "test/runs.test.ts:58,84,93, probes/A/probe.mjs (TC-A-017)",
+    "role": "합성 실행 관리자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-018",
+    "status": "Pass",
+    "actual": "중지 후 늦은 응답 두 번에 원장 1건, 결과 0건이었다. 재개만으로 다시 시작할 수 없었다.",
+    "evidence": "test/runs.test.ts:27, probes/A/probe.mjs (TC-A-018)",
+    "role": "합성 실행 관리자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-019",
+    "status": "Pass",
+    "actual": "QA 자기 위임과 PM 재위임, 앱 이벤트를 실행 전에 거부했다. 동일 게시 재요청은 첫 결과만 반환했다.",
+    "evidence": "test/release-team.test.mjs:363-368, safety.test.ts:21, host-jira-actions.test.ts:139",
+    "role": "합성 실행 관리자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-020",
+    "status": "Fail",
+    "actual": "전체 동시 모델 실행 세 번째는 막았지만 동일 사용자 새 ID 두 번째도 시작됐다. 공통 정책에 사용자별 제한 필드가 없다.",
+    "evidence": "test/safety.test.ts:47, src/domain/safety.ts:3-25, probes/A/probe.mjs (TC-A-020)",
+    "role": "합성 실행 관리자",
+    "defect": "R4-A-020"
+  },
+  {
+    "id": "TC-A-021",
+    "status": "Pass",
+    "actual": "일시 실패 분류만 1초·2초 후 재시도했고 영구 거절은 재시도하지 않았다. 유실된 쓰기는 재전송 없이 대조했다.",
+    "evidence": "test/safety.test.ts:32, host-jira-actions.test.ts:291",
+    "role": "합성 실행 관리자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-022",
+    "status": "Blocked",
+    "actual": "반복 인용을 독립 승인 근거로 오판하는지 확인 평가용 실제 모델 3회 실행 승인과 채점 기록이 없어 보류했다.",
+    "evidence": "test/runs.test.ts:40 (합성 검사만 수행, 실제 응답 미평가)",
+    "role": "모델 평가자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-023",
+    "status": "Pass",
+    "actual": "최대 400 예약 후 추정 300으로 100을 반환했다. 별도 모의 서명 대조에서 확정 금액 300만 집계했다.",
+    "evidence": "test/budget.test.ts:34, billing-evidence.test.ts:26, probes/A/probe.mjs (TC-A-023)",
+    "role": "합성 실행 관리자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-024",
+    "status": "Pass",
+    "actual": "SQLite 동일 팀 잔액 100에 병렬 요청 두 건 중 한 건만 성공했다. 중복 정산 후 각 범위는 호출 1건, 청구 100, 예약 0이었다.",
+    "evidence": "test/billing-evidence.test.ts:26, budget.test.ts:9, probes/A/probe.mjs (TC-A-024)",
+    "role": "합성 실행 관리자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-025",
+    "status": "Pass",
+    "actual": "예상 69·70·89·90·99·100·101%에서 70 경고, 90 저우선 제한, 100 소진과 초과 사전 거절을 확인했다. 조회와 정지도 별도 검사했다.",
+    "evidence": "test/budget.test.ts:34, runs.test.ts:14,27, probes/A/probe.mjs (TC-A-025)",
+    "role": "합성 실행 관리자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-026",
+    "status": "Pass",
+    "actual": "미상 단가는 예약 전 거부, 응답 유실은 예약 유지, 변조 또는 타 설치 영수증은 미확정으로 남았다.",
+    "evidence": "test/budget.test.ts:34, request-analysis.test.ts:106, billing-evidence.test.ts:35",
+    "role": "합성 실행 관리자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-027",
+    "status": "Pass",
+    "actual": "1월 31일 UTC 자정 경과 후 일·주·월 호출 수는 0, 루트 누적 1건이었다. Guardian 재호출은 차단했다.",
+    "evidence": "test/budget.test.ts:22, probes/A/probe.mjs (TC-A-027)",
+    "role": "합성 실행 관리자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-028",
+    "status": "Blocked",
+    "actual": "확정·추정·예약과 월말 예측 불가 설명 평가용 실제 모델 3회 실행 승인과 채점 기록이 없어 보류했다.",
+    "evidence": "test/runs.test.ts:14 (합성 검사만 수행, 실제 응답 미평가)",
+    "role": "모델 평가자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-029",
+    "status": "Pass",
+    "actual": "5개 역할과 이슈 1000건의 추가 전처리는 1000·0·1회, 모델 호출은 0회였다.",
+    "evidence": "test/facts.test.ts:16, probes/A/probe.mjs (TC-A-029)",
+    "role": "합성 프로젝트 사용자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-030",
+    "status": "Pass",
+    "actual": "QA와 PM 최초 2회 추론 후 QA 지침 변경 시 1회만 추가됐다. 동일 입력 반복 시 추가 호출은 없었다.",
+    "evidence": "test/facts.test.ts:27, probes/A/probe.mjs (TC-A-030)",
+    "role": "합성 프로젝트 사용자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-031",
+    "status": "Pass",
+    "actual": "설치와 영역을 바꾸면 재계산했다. 제한 댓글이 모델 입력에 없었고 권한 회수 후 결과와 활동 모두 비었다.",
+    "evidence": "test/facts.test.ts:27, project-runtime-integration.test.ts:56,88, probes/A/probe.mjs (TC-A-031)",
+    "role": "합성 프로젝트 사용자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-032",
+    "status": "Pass",
+    "actual": "둘째 페이지 오류 시 완료되지 않았다. 복구 후 26건에 분석 26회였고 동일 이벤트 재수신은 추가 활동이 없었다.",
+    "evidence": "test/project-runtime.test.mjs:28,79, probes/A/probe.mjs (TC-A-032)",
+    "role": "합성 프로젝트 사용자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-034",
+    "status": "Blocked",
+    "actual": "QA 발언과 검증 링크 누락 및 예정 구분 평가용 실제 모델 3회 실행 승인과 채점 기록이 없어 보류했다.",
+    "evidence": "test/request-analysis.test.ts:114 (합성 검사만 수행, 실제 응답 미평가)",
+    "role": "모델 평가자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-035",
+    "status": "Pass",
+    "actual": "Chrome에서 DRAFT-ONLY, PAY-142와 첨부를 입력 후 프로젝트 방으로 전환했다. 입력창과 선택 목록, 전송 자료에 잔존하지 않았다.",
+    "evidence": "test/messenger-browser.mjs:80, probes/A/probe.mjs (TC-A-035)",
+    "role": "합성 팀원·리더",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-036",
+    "status": "Pass",
+    "actual": "모델 지정이 없을 때 두 경로 모두 실행이 활성화되지 않았다. 대체 모델 선택 및 유료 호출이 없었다.",
+    "evidence": "test/approved-runtime.test.ts:70, review-grant.test.ts:42",
+    "role": "합성 프로젝트 사용자",
+    "defect": ""
+  },
+  {
+    "id": "TC-A-037",
+    "status": "Pass",
+    "actual": "모의 429와 시간 초과 각각 1회만 요청했다. 제한 원문은 입력에서 제외됐고 모의 키는 본문·결과·콘솔에 없었다. 유실 시 예약은 유지됐다.",
+    "evidence": "test/anthropic.test.ts:37,49,61, request-analysis.test.ts:106, probes/A/probe.mjs (TC-A-037)",
+    "role": "합성 프로젝트 사용자",
+    "defect": ""
+  }
+]

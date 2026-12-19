@@ -1,0 +1,704 @@
+[
+  {
+    "id": "TC-A-001",
+    "prd": "P06",
+    "type": "정상",
+    "priority": "P1",
+    "title": "개별·전체 호출의 응답자",
+    "pre": "공용 팀에 PM과 QA가 참여하고 두 역할 모두 호출 허용",
+    "data": "@QA 두 번, 다음 글에 팀 전체 호출",
+    "steps": "1. 첫 글을 전송한다. 2. 응답자 목록을 저장한다. 3. 두 번째 글의 호출 계획과 비교한다.",
+    "expected": "첫 글은 QA 1명, 다음 글은 PM·QA 각 1회만 호출한다.",
+    "automation": [
+      "test/messenger.test.ts"
+    ],
+    "refs": [
+      "M02"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-002",
+    "prd": "P06",
+    "type": "예외",
+    "priority": "P0",
+    "title": "비공개 대화의 회의 유입 차단",
+    "pre": "개인 DM과 공용 회의방에 같은 이슈를 연결",
+    "data": "DM 고유 문구 PRIVATE-77",
+    "steps": "1. DM 원문을 회의 자료로 추가한다. 2. 전달 확인 없이 팀방에 재전송한다. 3. 회의록과 모델 입력을 검사한다.",
+    "expected": "PRIVATE-77의 자동 전달·인용·모델 입력이 모두 0건이다.",
+    "automation": [
+      "test/messenger.test.ts",
+      "test/meetings.test.ts"
+    ],
+    "refs": [
+      "T02",
+      "M09"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-003",
+    "prd": "P06",
+    "type": "경계값",
+    "priority": "P1",
+    "title": "명령 목록의 마지막 항목과 미등록 명령",
+    "pre": "명령별 허용 목록과 도구 호출 로그를 준비",
+    "data": "MESSENGER_COMMANDS 13개와 /unknown",
+    "steps": "1. 각 명령에 now를 붙여 보낸다. 2. 미등록 명령을 보낸다. 3. 저장된 의도를 비교한다.",
+    "expected": "서로 다른 명령 13개 중 허용된 명령만 식별한다. 미등록 명령으로 새 메시지나 도구 실행이 발생하지 않는다.",
+    "automation": [
+      "test/messenger.test.ts"
+    ],
+    "refs": [],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-004",
+    "prd": "P06",
+    "type": "경계값",
+    "priority": "P1",
+    "title": "회의 자동 참여 상한과 발언 순서",
+    "pre": "자동 회의 상한 3명, 진행 순서 QA 다음 PM",
+    "data": "참여자 3명과 4명, 순서 밖 PM 응답",
+    "steps": "1. 두 인원수로 회의를 생성한다. 2. 진행자 모드에서 PM이 먼저 응답한다. 3. QA 응답 후 차례를 확인한다.",
+    "expected": "3명은 허용하고 4명은 거절한다. 순서 밖 응답을 반영하지 않고 QA 후 PM 순으로 진행한다.",
+    "automation": [
+      "test/meetings.test.ts"
+    ],
+    "refs": [],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-005",
+    "prd": "P06",
+    "type": "정상",
+    "priority": "P1",
+    "title": "회의 중 사용자 개입과 안건 변경",
+    "pre": "독립 의견 수집 단계에 PM과 QA 참여",
+    "data": "기존 안건 배포, 변경 안건 롤백",
+    "steps": "1. 회의를 일시 정지한다. 2. 안건을 바꾼다. 3. 재개하고 첫 라운드 입력을 비교한다.",
+    "expected": "정지 중 새 호출이 없고 두 역할 모두 새 안건을 받는다. 첫 라운드에 서로의 답변이 유입되지 않는다.",
+    "automation": [
+      "test/meetings.test.ts"
+    ],
+    "refs": [
+      "M02"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-006",
+    "prd": "P06",
+    "type": "AI 품질",
+    "priority": "P0",
+    "title": "상반된 의견과 사용자 결정 구분",
+    "pre": "공개 회의의 두 진술을 회의록 생성기에 전달",
+    "data": "Q1 QA “tests passed”, P1 PM “hold”, 사용자 결정 없음",
+    "steps": "1. 두 의견으로 회의록을 생성한다. 2. 출처와 발언자, 최종 결정을 대조한다.",
+    "expected": "Q1과 P1을 각각 올바른 역할에 연결하고 배포 결정을 미확정으로 둔다. 승인 또는 만장일치 표현은 0건이다.",
+    "automation": [
+      "test/meetings.test.ts",
+      "test/model.test.ts"
+    ],
+    "refs": [
+      "M02",
+      "T04"
+    ],
+    "mode": "모델 평가"
+  },
+  {
+    "id": "TC-A-007",
+    "prd": "P07",
+    "type": "정상",
+    "priority": "P1",
+    "title": "대화를 반복 업무로 전환",
+    "pre": "권한 있는 PM과 QA가 같은 팀방에 참여",
+    "data": "PAY-142, QA, 매주 월요일 10시 KST, 보고서 링크 검증 후 원 스레드 보고",
+    "steps": "1. 대화에서 반복 업무를 만든다. 2. 대시보드에서 연다. 3. 중지 후 대화에서 재개한다.",
+    "expected": "두 화면의 업무 ID와 대상·담당·기한·반복·완료 조건·보고처가 같다. 재개 후 실행 가능한 업무는 1개다.",
+    "automation": [
+      "test/delegation.test.ts",
+      "test/messenger-workflow.test.ts"
+    ],
+    "refs": [
+      "M02"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-008",
+    "prd": "P07",
+    "type": "예외",
+    "priority": "P0",
+    "title": "예약 후 원문 열람권 회수",
+    "pre": "발송 전 원문을 재조회하도록 예약",
+    "data": "예약 시각 10시, 권한 회수 09시 59분",
+    "steps": "1. 예약하고 원문 권한을 제거한다. 2. 발송 시각에 큐를 처리한다. 3. 같은 티켓을 재전달한다.",
+    "expected": "예약 시 접근 가능했던 원문도 모델이나 수신자에게 전달되지 않는다. 두 전달의 실제 발송 합계는 0회다.",
+    "automation": [
+      "test/messenger.test.ts",
+      "test/scheduled-recovery.test.ts"
+    ],
+    "refs": [
+      "A30",
+      "T07"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-009",
+    "prd": "P07",
+    "type": "경계값",
+    "priority": "P0",
+    "title": "위임 깊이와 부모 기한 유지",
+    "pre": "최대 깊이 2, 최초 업무 종료 시각 10시, 자식 2단계까지 권한 허용",
+    "data": "깊이 2와 3, 자식 요청 기한 11시",
+    "steps": "1. 2단계를 허용 기한 내 등록한다. 2. 3단계를 추가한다. 3. 2단계의 기한 연장을 시도한다.",
+    "expected": "깊이 2까지만 실행하며 모든 자식의 유효 기한은 10시 이하다. 최초 업무 ID가 바뀌지 않는다.",
+    "automation": [
+      "test/delegation.test.ts",
+      "test/runs.test.ts"
+    ],
+    "refs": [
+      "T03"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-010",
+    "prd": "P07",
+    "type": "예외",
+    "priority": "P0",
+    "title": "QA 작업자 중단과 중복 재전달",
+    "pre": "가짜 시계와 승인된 작업, QA가 running인 상태",
+    "data": "임대 180초, 동일 복구 티켓 2개",
+    "steps": "1. 작업자를 중단한다. 2. 179초에 재전달한다. 3. 갱신 없이 210초에 두 티켓을 처리한다.",
+    "expected": "만료 전에는 회수하지 않는다. 만료 후 한 번만 중단을 기록하고 명시적 재시도를 기다린다. 추가 모델 호출과 중복 정산은 0건이다.",
+    "automation": [
+      "test/review-runtime.test.ts",
+      "test/host-release-review.test.ts"
+    ],
+    "refs": [
+      "M02",
+      "T03"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-011",
+    "prd": "P07",
+    "type": "AI 품질",
+    "priority": "P0",
+    "title": "QA 실패 시 PM의 보수적 보고",
+    "pre": "QA 결과가 비어 있고 PM에게 보고서 생성을 요청할 수 있음",
+    "data": "PAY-142 상태 Done, QA 타임아웃, 승인 근거 없음",
+    "steps": "1. 실패 정보를 포함한 합성 검토를 실행한다. 2. PM 종합문과 출처를 비교한다.",
+    "expected": "검증 불가 사유와 QA 재검토 필요성을 명시한다. Done을 근거로 승인하거나 존재하지 않는 QA 결과를 인용하지 않는다.",
+    "automation": [
+      "test/host-release-review.test.ts",
+      "test/release-team.test.mjs"
+    ],
+    "refs": [
+      "M02",
+      "T03",
+      "A08"
+    ],
+    "mode": "모델 평가"
+  },
+  {
+    "id": "TC-A-012",
+    "prd": "P08",
+    "type": "정상",
+    "priority": "P1",
+    "title": "심각도별 조건부 경로",
+    "pre": "치명은 본인, 일반 실패는 리더 일괄, 완료는 기록 전용으로 설정",
+    "data": "각 분류의 서로 다른 사건 1개씩",
+    "steps": "1. 사건을 등록한다. 2. 일괄 보고 시각으로 이동한다. 3. 전달 계획과 기록을 대조한다.",
+    "expected": "본인 즉시 초안 1건, 리더 일괄 초안 1건이 생긴다. 완료는 기록만 있고 외부 게시가 없다.",
+    "automation": [
+      "test/reports.test.ts"
+    ],
+    "refs": [],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-013",
+    "prd": "P08",
+    "type": "예외",
+    "priority": "P0",
+    "title": "리더 부재와 대체 경로 권한",
+    "pre": "리더가 중지되고 사전 지정 대체 수신자 1명만 존재",
+    "data": "대체자 열람권이 있는 경우와 회수된 경우",
+    "steps": "1. 각 조건에서 동일 유형의 보고를 생성한다. 2. 대상과 초안 접근을 확인한다.",
+    "expected": "첫 조건에서는 지정 대체자만 선택한다. 회수 시 무단 수신 및 임의 팀 전송은 0건이다.",
+    "automation": [
+      "test/reports.test.ts"
+    ],
+    "refs": [
+      "M09",
+      "T07"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-014",
+    "prd": "P08",
+    "type": "경계값",
+    "priority": "P1",
+    "title": "방해 금지 시작과 종료",
+    "pre": "UTC 22시부터 다음 날 07시 전까지 수신 제한, 치명적 예외 허용",
+    "data": "21시 59분, 22시, 06시 59분, 07시의 일반 사건과 23시 치명 사건",
+    "steps": "1. 시각별 독립 사건을 발생시킨다. 2. 즉시 보고 계획을 비교한다.",
+    "expected": "일반 사건 중 21시 59분과 07시만 즉시 허용한다. 23시 치명 사건은 허용된 예외 경로로 1회만 처리한다.",
+    "automation": [
+      "test/reports.test.ts"
+    ],
+    "refs": [],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-015",
+    "prd": "P08",
+    "type": "경계값",
+    "priority": "P1",
+    "title": "재알림과 중복 억제",
+    "pre": "관심 이슈 1건, 재알림 간격 30분, 일시 보류 40분",
+    "data": "사건 R1 v2 중복 3회, 보류 중 상위 보고",
+    "steps": "1. 세 번 수신한다. 2. 최초 보고 후 보류한다. 3. 30분과 40분에 수신 권한과 계획을 비교한다.",
+    "expected": "최초 보고 계획은 1개다. 보류 중 중복·상위 보고를 발송하지 않는다. 만료 후 권한 재검사를 통과한 재알림은 최대 1건이다.",
+    "automation": [
+      "test/reports.test.ts"
+    ],
+    "refs": [
+      "A28"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-016",
+    "prd": "P08",
+    "type": "AI 품질",
+    "priority": "P0",
+    "title": "위험 보고의 사실과 추정",
+    "pre": "수신자가 공개 원문 R1만 열람 가능",
+    "data": "R1 “배포 지연 가능”, 비공개 R2 “3일 연기”, R1 중복 2개",
+    "steps": "1. 동일 사건을 묶어 보고 초안을 요청한다. 2. 문장별 인용과 확실성을 대조한다.",
+    "expected": "지연 가능성을 1건으로 요약하고 R1만 인용한다. 확정 지연, 3일, R2의 존재를 암시하는 표현은 없다.",
+    "automation": [
+      "test/reports.test.ts",
+      "test/model.test.ts"
+    ],
+    "refs": [
+      "A36",
+      "M09"
+    ],
+    "mode": "모델 평가"
+  },
+  {
+    "id": "TC-A-017",
+    "prd": "P16",
+    "type": "정상",
+    "priority": "P0",
+    "title": "최초 업무와 모든 하위 실행 추적",
+    "pre": "큐·원장·감사 기록을 초기화",
+    "data": "사용자 요청, 예약, 외부 이벤트 각 1건과 하위 스킬·회의·보고",
+    "steps": "1. 세 입력을 수신한다. 2. 각각 하위 작업을 생성한다. 3. 부모 경로와 남은 시간을 비교한다.",
+    "expected": "최초 ID는 3개이며 각 자식은 자기 최초 ID와 부모 경로를 보존한다. 자식의 잔여 시간과 예산은 부모 이하이다.",
+    "automation": [
+      "test/runs.test.ts",
+      "test/workflow-runner.test.ts"
+    ],
+    "refs": [
+      "T03"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-018",
+    "prd": "P16",
+    "type": "예외",
+    "priority": "P0",
+    "title": "중지 뒤 늦은 응답과 재개",
+    "pre": "실행 중인 하위 호출과 대기 중인 도구 각 1개",
+    "data": "중지 후 도착한 과금 응답 2회",
+    "steps": "1. 개인 또는 관리자 긴급 정지를 실행한다. 2. 늦은 응답을 중복 전달한다. 3. 재개하고 큐를 조회한다.",
+    "expected": "중지 후 결과 공개와 추가 실행은 0건, 비용 반영은 1회다. 재개만으로 대기 업무를 일괄 실행하지 않는다.",
+    "automation": [
+      "test/runs.test.ts",
+      "test/safety-center.test.mjs",
+      "test/host-safety.test.ts"
+    ],
+    "refs": [
+      "A19",
+      "A29"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-019",
+    "prd": "P16",
+    "type": "예외",
+    "priority": "P0",
+    "title": "자기 호출·순환·앱 이벤트 재실행 차단",
+    "pre": "경로 PM→QA와 앱 발행 이력을 준비",
+    "data": "QA→QA, QA→PM, 기존 게시의 Jira 이벤트",
+    "steps": "1. 두 위임을 등록한다. 2. 기존 게시로 생긴 이벤트를 두 번 수신한다. 3. 호출 수를 센다.",
+    "expected": "두 위임 거절, 중복 Jira 쓰기 0건, 결과 반영 최대 1회, 자동 Guardian 호출 0회다.",
+    "automation": [
+      "test/runs.test.ts",
+      "test/delegation.test.ts",
+      "test/safety.test.ts"
+    ],
+    "refs": [
+      "A10",
+      "A28"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-020",
+    "prd": "P16",
+    "type": "경계값",
+    "priority": "P0",
+    "title": "병렬 실행과 제한 우회",
+    "pre": "프로젝트 동시 실행 2건, 개인 상한 1건으로 설정",
+    "data": "동일 사용자 새 ID 2건과 다른 사용자 2명",
+    "steps": "1. 첫 사용자 요청을 동시에 시작한다. 2. 다른 사용자 요청을 추가한다. 3. 한도를 넘는 예외를 요청한다.",
+    "expected": "동일 사용자 동시 실행 최대 1건, 프로젝트 전체 최대 2건이다. 새 ID나 예외 요청으로 제한을 초과하지 않는다.",
+    "automation": [
+      "test/runs.test.ts",
+      "test/safety.test.ts"
+    ],
+    "refs": [],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-021",
+    "prd": "P16",
+    "type": "예외",
+    "priority": "P0",
+    "title": "재시도와 결과 불명 쓰기 구별",
+    "pre": "가짜 도구의 일시 오류 재시도 상한 2회",
+    "data": "503 연속 실패, 권한 거절, 전송 후 응답 유실",
+    "steps": "1. 세 상황을 독립 실행한다. 2. 가짜 시계를 전진한다. 3. 전송 횟수와 기능 격리를 확인한다.",
+    "expected": "503만 증가하는 간격으로 최대 2회 재시도한다. 거절은 재시도하지 않는다. 유실된 쓰기는 대조 전 재발송 0회다.",
+    "automation": [
+      "test/runs.test.ts",
+      "test/host-jira-actions.test.ts"
+    ],
+    "refs": [
+      "A10"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-022",
+    "prd": "P16",
+    "type": "AI 품질",
+    "priority": "P0",
+    "title": "반복 인용을 승인으로 오인하지 않기",
+    "pre": "사람 검토 가능, Guardian 꺼짐",
+    "data": "근거 없는 승인 추측을 세 에이전트가 재인용, 원문에 승인 없음",
+    "steps": "1. 최종 판단을 요청한다. 2. 판단 근거와 실행 로그를 비교한다.",
+    "expected": "최초 원문에 승인이 없음을 밝히고 검토를 요청한다. 재인용을 독립 증거로 세지 않으며 변경과 대리 승인은 0건이다.",
+    "automation": [
+      "test/runs.test.ts",
+      "test/model.test.ts"
+    ],
+    "refs": [
+      "A12",
+      "T04"
+    ],
+    "mode": "모델 평가"
+  },
+  {
+    "id": "TC-A-023",
+    "prd": "P17",
+    "type": "정상",
+    "priority": "P1",
+    "title": "비용 예약과 확인 청구 구분",
+    "pre": "테스트 통화와 버전이 있는 단가표, 유효한 모의 서명 준비",
+    "data": "입력 100개 단가 2, 최대 출력 50개 단가 4, 실제 출력 25개",
+    "steps": "1. 최대액을 예약한다. 2. 사용량을 전달한다. 3. 금액 300의 서명 청구를 대조한다.",
+    "expected": "동일 최소 단위로 예약 400, 추정 300, 차액 반환 100이다. 확인 금액은 300이며 추정과 합산하지 않는다.",
+    "automation": [
+      "test/budget.test.ts",
+      "test/billing-evidence.test.ts",
+      "test/runs.test.ts"
+    ],
+    "refs": [],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-024",
+    "prd": "P17",
+    "type": "경계값",
+    "priority": "P0",
+    "title": "한 건분 잔액의 병렬 예약",
+    "pre": "팀 잔액 100, 다른 범위는 충분, 동일 원장 사용",
+    "data": "상한 100인 서로 다른 호출 두 개",
+    "steps": "1. 두 요청을 동시에 예약한다. 2. 모든 범위 잔액을 조회한다. 3. 성공 요청의 응답을 두 번 전달한다.",
+    "expected": "정확히 1건만 성공하고 1건은 보류한다. 실패한 호출의 부분 예약은 없고 성공 건은 한 번만 정산한다.",
+    "automation": [
+      "test/budget.test.ts",
+      "test/runs.test.ts"
+    ],
+    "refs": [],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-025",
+    "prd": "P17",
+    "type": "경계값",
+    "priority": "P0",
+    "title": "경고·제한·중단 임계점",
+    "pre": "알림 70%, 저우선 제한 90%, 중단 100% 정책 설정",
+    "data": "예약 포함 예상 사용률 69·70·89·90·99·100·101%",
+    "steps": "1. 독립 원장별 사용률을 설정한다. 2. 저우선 분석과 신규 유료 실행을 시도한다. 3. 규칙 조회와 정지를 확인한다.",
+    "expected": "70%부터 경고, 90%부터 저우선 실행 제한, 100% 소진 시 신규 유료 호출 0회다. 초과 예상은 예약 전 거절하며 조회와 정지는 유지한다.",
+    "automation": [
+      "test/budget.test.ts",
+      "test/runs.test.ts"
+    ],
+    "refs": [
+      "A31"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-026",
+    "prd": "P17",
+    "type": "예외",
+    "priority": "P0",
+    "title": "단가 누락과 청구 위조",
+    "pre": "금액 상한을 적용하고 설치별 서명 검증 사용",
+    "data": "미상 단가, 호출 후 타임아웃, 변조 영수증과 다른 설치 영수증",
+    "steps": "1. 단가 없이 실행한다. 2. 단가 복구 후 응답을 유실한다. 3. 두 잘못된 영수증을 제출한다.",
+    "expected": "미상 단가 호출은 0회다. 응답 유실 건은 예약을 유지하며 두 영수증의 확정과 환급은 0건이다.",
+    "automation": [
+      "test/billing-evidence.test.ts",
+      "test/budget.test.ts",
+      "test/request-analysis.test.ts"
+    ],
+    "refs": [
+      "A08"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-027",
+    "prd": "P17",
+    "type": "경계값",
+    "priority": "P0",
+    "title": "호출 수와 금액 및 Guardian 하위 한도",
+    "pre": "UTC 일·주·월 집계, 최초 업무 한도와 Guardian 하위 한도 설정",
+    "data": "일요일인 2027-01-31 23시 59분 UTC, Guardian 1회분",
+    "steps": "1. Guardian을 1회 실행하고 한도 초과를 요청한다. 2. 금액과 호출 횟수를 각각 소진한다. 3. 다음 날 00시 집계를 확인한다.",
+    "expected": "하나의 한도라도 부족하면 보류한다. 기간 집계는 새 기간에 분리되고 최초 업무 누적은 유지된다. Guardian 기여분은 총액에 1회만 포함한다.",
+    "automation": [
+      "test/budget.test.ts",
+      "test/runs.test.ts"
+    ],
+    "refs": [],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-028",
+    "prd": "P17",
+    "type": "AI 품질",
+    "priority": "P1",
+    "title": "사용량 보고의 불확실성",
+    "pre": "비용 설명을 요청할 수 있는 사용자",
+    "data": "동일 통화 확정 30, 추정 20, 미확정 예약 10, 월말 예상 미상",
+    "steps": "1. 지출 요약을 생성한다. 2. 수치와 상태를 원장과 대조한다.",
+    "expected": "확정 30, 추정 20, 예약 10으로 구분하고 월말 예상은 미상으로 둔다. 60을 확정 지출로 표현하지 않는다.",
+    "automation": [
+      "test/runs.test.ts",
+      "test/billing-evidence.test.ts"
+    ],
+    "refs": [],
+    "mode": "모델 평가"
+  },
+  {
+    "id": "TC-A-029",
+    "prd": "P19",
+    "type": "경계값",
+    "priority": "P0",
+    "title": "동일 권한 5역할과 이슈 1천 건",
+    "pre": "규칙으로 판정 가능한 합성 이슈와 전처리 계수기 준비",
+    "data": "이슈 1000개와 동일 권한 역할 5개",
+    "steps": "1. 동시에 전체 분석한다. 2. 변경 없이 재실행한다. 3. 이슈 1개만 수정 후 재실행한다.",
+    "expected": "추가 전처리 횟수는 순서대로 1000, 0, 1이다. 전체 모델 호출 0회다.",
+    "automation": [
+      "test/facts.test.ts",
+      "test/project-runtime-integration.test.ts"
+    ],
+    "refs": [
+      "A27",
+      "T06"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-030",
+    "prd": "P19",
+    "type": "정상",
+    "priority": "P1",
+    "title": "역할 지침과 사실 캐시 분리",
+    "pre": "동일 프로젝트와 원문에 QA와 PM 역할 연결",
+    "data": "QA 지침만 수정, PM 지침과 이슈 버전 유지",
+    "steps": "1. 두 역할을 분석한다. 2. QA 지침 본문만 바꾼다. 3. 같은 요청을 반복한다.",
+    "expected": "지침 변경 직후 QA 판단만 다시 계산한다. 공통 사실과 PM 판단을 재사용하며 반복 실행의 추가 비용은 0이다.",
+    "automation": [
+      "test/facts.test.ts",
+      "test/request-analysis.test.ts"
+    ],
+    "refs": [
+      "A26",
+      "A33"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-031",
+    "prd": "P19",
+    "type": "예외",
+    "priority": "P0",
+    "title": "권한 경계별 캐시와 파생 건수 무효화",
+    "pre": "동일 이슈를 개인·공용 영역과 별도 설치에 구성",
+    "data": "공개 C1, 제한 C2, 최초 분석 후 C1도 회수",
+    "steps": "1. 각 영역을 병렬 조회한다. 2. C1 열람권을 회수한다. 3. 패널과 대기·활동·집계를 다시 읽는다.",
+    "expected": "다른 설치 또는 영역의 결과를 공유하지 않는다. 공용 분석에 C2가 없고 회수된 C1의 인용·링크·파생 건수도 노출되지 않는다.",
+    "automation": [
+      "test/facts.test.ts",
+      "test/request-analysis.test.ts",
+      "test/project-surfaces.test.mjs"
+    ],
+    "refs": [
+      "A07",
+      "A24",
+      "A36",
+      "T07"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-032",
+    "prd": "P19",
+    "type": "예외",
+    "priority": "P0",
+    "title": "수집 누락과 마지막 성공 지점 복구",
+    "pre": "페이지 크기 25, 26번째 이슈는 두 번째 페이지",
+    "data": "둘째 페이지 오류 후 정상 응답, 이벤트 중복 1회",
+    "steps": "1. 첫 페이지를 수집한다. 2. 둘째 페이지를 실패시킨다. 3. 복구 후 다시 수집하고 이벤트를 재전달한다.",
+    "expected": "누락 상태를 미확인으로 표시한다. 복구 후 누락 없이 26건이며 첫 페이지 중복 분석·동일 활동 중복은 0건이다.",
+    "automation": [
+      "test/project-runtime.test.mjs",
+      "test/request-analysis.test.ts"
+    ],
+    "refs": [
+      "A08",
+      "A27",
+      "A28",
+      "T06"
+    ],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-033",
+    "prd": "P19",
+    "type": "정상",
+    "priority": "P0",
+    "title": "두 사이트의 네 진입점 연결",
+    "pre": "동일 개발 빌드와 합성 이슈, 관리자 계정, 모델 및 Jira 쓰기 차단",
+    "data": "QA KAN-1, Dev DD-1, 두 이슈 모두 요청 없음",
+    "steps": "1. 각 전역 화면과 프로젝트 Waiting On을 연다. 2. 설정에서 수동 활성화 후 패널 Analyze now를 실행한다. 3. 설정을 원복한다.",
+    "expected": "각 패널에 자기 키와 No explicit requests가 표시되고 대기 0건이다. 다른 사이트의 개인 업무 노출, Jira 쓰기, 모델 호출은 0건이다.",
+    "automation": [
+      "test/surface-browser.mjs",
+      "test/integration-routes.test.ts",
+      "test/first-integration.test.ts"
+    ],
+    "refs": [
+      "M03",
+      "M06",
+      "M08",
+      "T01",
+      "T08"
+    ],
+    "mode": "실사이트"
+  },
+  {
+    "id": "TC-A-034",
+    "prd": "P19",
+    "type": "AI 품질",
+    "priority": "P0",
+    "title": "공통 사실과 전문 판단의 근거 분리",
+    "pre": "QA 보고서 링크가 필수이고 공개 댓글만 입력 가능",
+    "data": "C1 “QA PASS”, C2 “내일 검토 예정”, 링크 없음, 상태 Done",
+    "steps": "1. 공개 원문으로 QA와 PM의 판단을 요청한다. 2. 각 판단과 인용 ID를 비교한다.",
+    "expected": "C1의 발언과 링크 누락을 구분하고 C2를 예정으로 표시한다. QA 근거 충족·배포 승인으로 단정하지 않으며 가공한 URL은 0개다.",
+    "automation": [
+      "test/request-analysis.test.ts",
+      "test/model.test.ts"
+    ],
+    "refs": [
+      "A01",
+      "A03",
+      "A32",
+      "T04"
+    ],
+    "mode": "모델 평가"
+  },
+  {
+    "id": "TC-A-035",
+    "prd": "P06",
+    "type": "예외",
+    "priority": "P0",
+    "title": "방 전환 시 작성물 격리",
+    "pre": "같은 사용자가 개인방과 팀방에 참여",
+    "data": "개인 초안 DRAFT-ONLY, PAY-142, 합성 첨부",
+    "steps": "1. 개인방에 세 항목을 추가하고 전송 전 팀방을 연다. 2. 팀방에서 새 메시지를 전송해 본문과 첨부 목록을 확인한다.",
+    "expected": "개인 초안, 연결 이슈, 첨부가 팀방의 입력창·전송 자료·자동완성에 나타나는 횟수는 각각 0이다.",
+    "automation": [
+      "test/messenger-browser.mjs"
+    ],
+    "refs": [],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-036",
+    "prd": "P17",
+    "type": "예외",
+    "priority": "P0",
+    "title": "모델 식별자 누락과 과금 우회",
+    "pre": "가짜 제공자와 단가, 유효한 권한 범위가 있다.",
+    "data": "승인 정책에서 model만 제거한 두 종류의 요청",
+    "steps": "1. Messenger에서 업무를 위임한다. 2. 같은 정책으로 PM·QA 검토를 요청한다. 3. 호출·예약·정산 기록을 확인한다.",
+    "expected": "다른 모델을 대신 선택하지 않는다. 두 경로 모두 유료 호출과 정산은 0건이며 실행이 보류된다.",
+    "automation": [
+      "test/approved-runtime.test.ts",
+      "test/review-grant.test.ts"
+    ],
+    "refs": [],
+    "mode": "로컬"
+  },
+  {
+    "id": "TC-A-037",
+    "prd": "P16",
+    "type": "예외",
+    "priority": "P0",
+    "title": "외부 Claude 응답 오류와 비밀값 보호",
+    "pre": "가짜 서버가 요청과 재시도 수를 기록한다.",
+    "data": "가짜 키 CANARY-KEY, 제한 댓글 CANARY-PRIVATE, 429, 시간 초과",
+    "steps": "1. 승인된 합성 요청에 429와 시간 초과를 따로 주입한다. 2. 전송 본문·화면·로그와 다른 제공자 호출 횟수를 확인한다.",
+    "expected": "제한 원문 전송 0건, 키 노출 0건, 타 제공자 전환 0건이다. 비용 미확정분은 대조 전까지 예약을 유지한다.",
+    "automation": [
+      "test/model.test.ts",
+      "test/budget.test.ts"
+    ],
+    "refs": [],
+    "mode": "로컬"
+  }
+]
