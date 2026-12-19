@@ -164,9 +164,23 @@ export class Guardian {
     // The slot is taken synchronously so concurrent incidents cannot both pass the check.
     this.activeCalls.add(callId);
     this.running += 1;
+    let release:(()=>Promise<void>)|null=null;
     try {
-      return await this.dispatch(event, policy, trigger, signals, evidence, permissionVersion, key, callId, startEpoch);
+      if(this.store.acquireSlot){
+        release=await this.store.acquireSlot(callId,policy.limits.maxConcurrent);
+        if(!release) return this.hold(event,"concurrency_limit");
+        if(await this.store.attempts(area,event.incidentId,event.version,trigger)>=1)
+          return this.hold(event,"review_limit");
+        if((await this.loadHealth()).isolated) return this.hold(event,"guardian_isolated");
+      }
+      return await this.dispatch(event, policy, trigger, signals, evidence, permissionVersion, key, callId, startEpoch,
+        call=>{
+          const held=release;
+          release=null;
+          if(held) void call.then(held,held).catch(()=>undefined);
+        });
     } finally {
+      if(release) await release().catch(()=>undefined);
       this.activeCalls.delete(callId);
       this.running -= 1;
     }
@@ -174,7 +188,7 @@ export class Guardian {
 
   private async dispatch(event: IncidentEvent, policy: EffectiveGuardianPolicy, trigger: "auto" | "explicit",
                          signals: IncidentSignal[], evidence: ReviewerInput["evidence"], permissionVersion: string,
-                         key: string, callId: string, startEpoch: number): Promise<GuardianResult> {
+                         key: string, callId: string, startEpoch: number, holdUntil:(call:Promise<unknown>)=>void): Promise<GuardianResult> {
     const { reviewer, budget, clock } = this.deps;
     const area = event.area;
     const input: ReviewerInput = deepFreeze({
@@ -227,6 +241,7 @@ export class Guardian {
     } catch (error) {
       budget.settle(callId, null);
       if (error instanceof Timeout) {
+        holdUntil(call);
         // A late response is never used, but its metered cost is still reconciled.
         call.then(late => { if (isCost(late?.actualCost)) budget.settle(callId, late.actualCost); }, () => undefined);
         return this.fail(event, policy, "timeout");
@@ -253,7 +268,7 @@ export class Guardian {
       decidedAt: clock.now(), cost
     };
     await this.store.putDecision(area, key, decision);
-    await this.setHealth({ ...(await this.loadHealth()), consecutiveFailures: 0 });
+    await this.updateHealth(current=>({...current,consecutiveFailures:0}));
     await this.store.appendRecord({
       area: structuredClone(area), incidentId: event.incidentId, incidentVersion: event.version,
       rootTaskId: event.rootTaskId, at: clock.now(), kind: "reviewed", reason: null, recommendation, cost
@@ -332,13 +347,12 @@ export class Guardian {
 
   private async fail(event: IncidentEvent, policy: EffectiveGuardianPolicy,
                      reason: "timeout" | "model_error" | "invalid_output"): Promise<GuardianResult> {
-    const health = await this.loadHealth();
-    const failures = health.consecutiveFailures + 1;
-    const isolate = failures >= policy.limits.isolateAfterFailures;
-    await this.setHealth({
-      consecutiveFailures: failures,
-      isolated: health.isolated || isolate,
-      isolatedAt: health.isolatedAt ?? (isolate ? this.deps.clock.now() : null)
+    const now=this.deps.clock.now();
+    await this.updateHealth(health=>{
+      const failures = health.consecutiveFailures + 1;
+      const isolate = failures >= policy.limits.isolateAfterFailures;
+      return {consecutiveFailures:failures, isolated:health.isolated || isolate,
+        isolatedAt:health.isolatedAt ?? (isolate ? now : null)};
     });
     return this.hold(event, reason);
   }
@@ -348,19 +362,23 @@ export class Guardian {
     const warnings = (await this.store.listRecords(area)).filter(r =>
       r.kind === "reviewed" && r.at > since && r.recommendation !== null && WARNINGS.has(r.recommendation)).length;
     if (warnings >= policy.limits.isolateAfterAlerts) {
-      const health = await this.loadHealth();
-      if (!health.isolated) await this.setHealth({ ...health, isolated: true, isolatedAt: this.deps.clock.now() });
+      const now=this.deps.clock.now();
+      await this.updateHealth(health=>({...health,isolated:true,isolatedAt:health.isolatedAt??now}));
     }
   }
 
   private async loadHealth(): Promise<GuardianHealth> {
-    if (!this.health) this.health = await this.store.health();
+    if (!this.health || this.store.updateHealth) this.health = await this.store.health();
     return { ...this.health };
   }
 
-  private async setHealth(health: GuardianHealth) {
-    this.health = { ...health };
-    await this.store.setHealth(health);
+  private async updateHealth(reduce:(current:GuardianHealth)=>GuardianHealth) {
+    if(this.store.updateHealth){
+      this.health=await this.store.updateHealth(reduce);
+      return;
+    }
+    this.health=reduce(await this.loadHealth());
+    await this.store.setHealth(this.health);
   }
 }
 

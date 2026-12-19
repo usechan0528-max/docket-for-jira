@@ -47,6 +47,24 @@ async function cas<T>(store: RevisionStore, scope: Scope, resource: string, init
 export function revisionGuardianStore(store: RevisionStore, installationId: string): GuardianStore {
   const healthy: GuardianHealth = { consecutiveFailures: 0, isolated: false, isolatedAt: null };
   return {
+    async acquireSlot(callId,limit) {
+      const scope=executionScope(installationId);
+      const key="guardian-running:v1";
+      const id=digest(callId);
+      const token=randomUUID();
+      type Slot={id:string;token:string;limit:number};
+      if(!Number.isSafeInteger(limit) || limit<1) return null;
+      try {
+        await store.transition<Slot[],void>(scope,key,[],slots=>{
+          if(slots.length>=limit || slots.some(s=>s.id===id || slots.length>=s.limit)) throw new Rejected();
+          return {state:[...slots,{id,token,limit}],result:undefined};
+        });
+      } catch { return null; }
+      // A lost worker leaves a held slot for operator reconciliation. Never assume a timed-out call ended.
+      return ()=>store.transition<Slot[],void>(scope,key,[],slots=>({
+        state:slots.filter(s=>s.token!==token),result:undefined
+      }));
+    },
     async getDecision(area, key) {
       return (await store.read<GuardianDecision>(areaScope(area), "guardian-decision:" + digest(key)))?.value;
     },
@@ -59,7 +77,10 @@ export function revisionGuardianStore(store: RevisionStore, installationId: stri
     },
     async addAttempt(area, incidentId, version, trigger) {
       await store.transition<number, void>(areaScope(area), "guardian-attempt:" + digest([incidentId, version, trigger]), 0,
-        current => ({ state: current + 1, result: undefined }));
+        current => {
+          if(current!==0) throw new Rejected();
+          return {state:1,result:undefined};
+        });
     },
     async appendRecord(record) {
       await store.transition<GuardianRecord[], void>(areaScope(record.area), "guardian-records", [],
@@ -67,6 +88,13 @@ export function revisionGuardianStore(store: RevisionStore, installationId: stri
     },
     async listRecords(area) {
       return (await store.read<GuardianRecord[]>(areaScope(area), "guardian-records"))?.value ?? [];
+    },
+    async updateHealth(reduce) {
+      return store.transition<GuardianHealth, GuardianHealth>(executionScope(installationId), "guardian-health", healthy,
+        current => {
+          const state=reduce(current);
+          return {state,result:state};
+        });
     },
     async health() {
       return (await store.read<GuardianHealth>(executionScope(installationId), "guardian-health"))?.value ?? { ...healthy };

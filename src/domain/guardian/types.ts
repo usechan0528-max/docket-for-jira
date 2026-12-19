@@ -219,12 +219,15 @@ export interface GuardianHealth {
 
 /** Storage port. Every read and write is scoped to one area. */
 export interface GuardianStore {
+  /** Persistent hosts must arbitrate across workers before reserving a review. */
+  acquireSlot?(callId:string, limit:number):Promise<null | (()=>Promise<void>)>;
   getDecision(area: Area, key: string): Promise<GuardianDecision | undefined>;
   putDecision(area: Area, key: string, decision: GuardianDecision): Promise<void>;
   attempts(area: Area, incidentId: string, version: number, trigger: "auto" | "explicit"): Promise<number>;
   addAttempt(area: Area, incidentId: string, version: number, trigger: "auto" | "explicit"): Promise<void>;
   appendRecord(record: GuardianRecord): Promise<void>;
   listRecords(area: Area): Promise<GuardianRecord[]>;
+  updateHealth?(reduce:(current:GuardianHealth)=>GuardianHealth):Promise<GuardianHealth>;
   health(): Promise<GuardianHealth>;
   setHealth(health: GuardianHealth): Promise<void>;
 }
