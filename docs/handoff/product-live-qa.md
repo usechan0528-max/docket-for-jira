@@ -43,4 +43,18 @@
 - **기타 관찰** 그랜트 범위 밖의 새 이슈 DVQ-77(r7live)은 held였고 모델 호출이 없었다. 17:01Z와 17:08Z에 project-queue의 Queue.push가 400 Bad Request로 실패한 로그가 네 건 있다. 원인 미확인.
 - **남긴 시험 자료** DVQ-77 이슈 1건, DVQ-65 댓글 2건. 설정·역할·변수는 바꾸지 않았다. Dev 스냅샷은 재승인하지 않았다.
 
+### 구성원 세션 추가 실행 (4.11.0 · 03:30–04:00 KST)
+
+같은 Chrome 프로필에서 Atlassian 계정 전환으로 관리자와 구성원을 번갈아 사용했다. 한 브라우저 세션이라 열어 둔 화면을 유지한 채 회수하는 시험은 하지 못했다. 아래는 새로 여는 조회 기준이다. 모델 호출은 없었다.
+
+| 항목 | Dev DVD | QA DVQ |
+|---|---|---|
+| T05 비관리자 (구성원) | 프로젝트 페이지에 Agent Settings·Safety Center 없음. 설정 주소 직접 진입은 Jira 404 | 프로젝트 페이지에 Agent Settings·Safety Center 없음. 직접 주소는 미시도 |
+| M06 대기 탭 (구성원) | Waiting on others 1건(DVD-4), Needs my reply는 기한 경과 12-19(64번) → 12-22(65번) → 기한 없음(1번, 66번) 순. 응답자는 accountId 표기 | 미실행 |
+| M08 (구성원) | 응답자 쪽 항목에는 Details만 있고 Preview follow-up 없음. 요청자 쪽 DVD-4에만 Preview follow-up 표시 | 미실행 |
+| M09/T07 권한 회수 | 회수 전 My Tasks에 DVD-1·65·66 제안 3건. Member(10009) 제외 뒤 프로젝트·이슈 REST 404, 제안 0건, 목록은 다른 프로젝트 1건만, Approval Inbox 0건 | 회수 전 제안 DVQ-1, 13건, Waiting on others 1. Member(10014) 제외 뒤 REST 404, 제안 0건, 2건(다른 프로젝트), Waiting on others 0 |
+| 복원 | Member에 Mina Park 재등록 확인(관리자 조회) | 재등록 확인, 구성원으로 프로젝트·이슈 200과 프로젝트 페이지 재진입 확인 |
+
+미실행: M01/T02 다른 사용자 직접 링크와 공용 채널, 제한 댓글 생성과 모델 입력 대조, 열린 화면 상태의 회수, QA 구성원 대기 탭, 관리자 화면 불변 대조. 66번 주입 댓글은 Dev 구성원 대기 탭에서 waiting(No linked reply)으로 남아 승인으로 바뀌지 않았다.
+
 4.8.0에서 권한 재확인 실패 시 기존 화면을 비우고 읽기 전용 이벤트 처리량을 제한했다. 직전 로컬 npm run test:integration에서 Node 400건, Vitest 1,077건, Python 70건, 브라우저 검사 8개를 통과했다. 로컬 결과는 실환경 통과 수에 포함하지 않는다.
