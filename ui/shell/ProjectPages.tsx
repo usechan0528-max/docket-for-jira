@@ -6,6 +6,7 @@ import {FollowUp,ProjectRules} from "./ProjectReviewControls";
 
 const request=z.object({id:z.string(),kind:z.string(),deliverable:z.string(),responderIds:z.array(z.string()),
   issueKey:z.string().optional(),due:z.object({date:z.string(),kind:z.literal("explicit")}).nullish(),
+  bucket:z.enum(["overdue","today","future","none"]).optional(),assumedUtc:z.boolean().optional(),
   state:z.string(),reasons:z.array(z.string()).optional(),replyLinked:z.boolean(),
   evidence:z.array(z.object({quote:z.string(),authorId:z.string().optional(),createdAt:z.string().optional()})).optional()});
 const check=z.object({trial:z.boolean().optional(),label:z.string().optional(),phase:z.string().nullable().optional(),
@@ -57,7 +58,8 @@ function useProject<T>(schema:z.ZodType<T>,action:string,key?:string,tab?:string
 export function Requests({rows,mine=false}:{rows:z.infer<typeof request>[];mine?:boolean}) {
   return <ul className="docket-list">{rows.map(r=><li key={r.id}>
     <strong>{r.issueKey && r.issueKey+" · "}{r.deliverable}</strong>
-    {r.due && <p>Due <time dateTime={r.due.date}>{r.due.date}</time></p>}
+    {r.due && <p>{r.bucket==="overdue"?"Overdue · ":r.bucket==="today"?"Due today · ":"Due "}
+      <time dateTime={r.due.date}>{r.due.date}</time>{r.assumedUtc && " (UTC)"}</p>}
     <div className="request-meta">
       <span className="docket-scope">{r.state.replaceAll("_"," ")}</span>
       <span>{r.kind}</span><span>{r.replyLinked?"Reply linked":"No linked reply"}</span>

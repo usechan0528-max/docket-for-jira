@@ -69,6 +69,7 @@ export type WaitingTab = "others" | "me" | "team";
 
 export interface WaitingEntry extends Omit<AssessedRequest, "risks"> {
   bucket: DueBucket;
+  assumedUtc: boolean;
   /** Assessment risks plus view-time risks such as overdue. */
   risks: Array<RiskReason | "overdue">;
 }
@@ -117,10 +118,11 @@ export function waitingOn(
   };
   for (const request of requests) {
     if (request.state !== "waiting" || hidden.has(request.id)) continue;
-    const { bucket } = dueBucket(request, options.now, options.timeZone);
+    const { bucket, assumedUtc } = dueBucket(request, options.now, options.timeZone);
     const entry: WaitingEntry = {
       ...request,
       bucket,
+      assumedUtc,
       risks: bucket === "overdue" ? [...request.risks, "overdue"] : [...request.risks]
     };
     if (tab === "others") {
