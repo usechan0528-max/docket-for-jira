@@ -34,6 +34,16 @@ test.each(snapshots)("renders the authorized $view snapshot without counting occ
   expect(html).toContain("UTC");
   expect(html).toContain("Jira results may be incomplete");
   expect(html).not.toContain("Mark done");
+  expect(html).not.toContain("Edit task order");
+});
+
+test("manual order is only editable from the complete unfiltered list",()=>{
+  const work=workSnapshot.parse({...base,view:"list",sort:"manual",coverage:{jiraComplete:true}});
+  const display=(filter:string,filtered:boolean)=>renderToStaticMarkup(<WorkView work={work}
+    filter={filter} filtered={filtered} onSort={()=>{}} onPlan={()=>{}} onView={()=>{}} personal={()=>null}/>);
+  expect(display("all",false)).toContain("Use recommended order");
+  expect(display("open",false)).not.toContain("Use recommended order");
+  expect(display("all",true)).not.toContain("Use recommended order");
 });
 
 test("rejects duplicate work and missing projections",()=>{

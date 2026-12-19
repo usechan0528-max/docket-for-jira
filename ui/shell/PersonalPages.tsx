@@ -1,5 +1,5 @@
 import { hostResult } from "./hostResult";
-import { WorkView,workSnapshot,type TaskLayout } from "./WorkView";
+import { WorkView,workSnapshot,type TaskLayout,type OrderChange } from "./WorkView";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MessengerAssignments } from "../messenger/Assignment";
 import { z } from "zod";
@@ -29,9 +29,10 @@ type Approval=z.infer<typeof approval>;
 type Mutation=
   | {action:"setDefaultTeam";expectedVersion:number;teamId:string|null}
   | {action:"setAccess";expectedVersion:number;input:{taskId:string;mode:"agents";agentIds:string[]}}
-  | {action:"saveSmartList";expectedVersion:number;input:{name:string;filters:Record<string,string[]>}}
+  | {action:"saveSmartList";expectedVersion:number;input:{id?:string;name:string;filters:Record<string,string[]>}}
+  | {action:"deleteSmartList";expectedVersion:number;input:{id:string}}
   | {action:"applyMyDay";expectedVersion:number;input:{date:string;itemIds:string[]}}
-  | {action:"savePreferences";expectedVersion:number;input:{lastView:TaskLayout}}
+  | {action:"savePreferences";expectedVersion:number;input:{lastView:TaskLayout}|OrderChange}
   | {action:"quickAdd";expectedVersion:number;input:{text:string}}
   | {action:"command";taskId:string;expectedVersion:number;command:Record<string,unknown>}
   | {action:"setAccess";expectedVersion:number;input:{taskId:string;mode:"none"|"teams";teamIds?:string[]}};
@@ -85,7 +86,7 @@ function usePage<T>(load:()=>Promise<T>) {
   const [error,setError]=useState("");
   const serial=useRef(0);
   const writing=useRef(false);
-  const refresh=useCallback(async (mutation?:Mutation)=>{
+  const refresh=useCallback(async (mutation?:Mutation,afterSave?:()=>void)=>{
     if(writing.current) return;
     const id=++serial.current;
     setData(undefined);
@@ -94,6 +95,10 @@ function usePage<T>(load:()=>Promise<T>) {
       if(mutation) {
         writing.current=true;
         await submitTask(mutation);
+        if(afterSave && id===serial.current) {
+          afterSave();
+          return;
+        }
       }
       const value=await load();
       if(id===serial.current) setData(value);
@@ -213,37 +218,48 @@ export function TaskList({tasks,teams,onSave}:{
   })}</ul>;
 }
 
-function SmartListForm({teams,onSave}:{teams:Team[];onSave:(name:string,filters:Record<string,string[]>)=>void}) {
+type SavedList=z.infer<typeof workSnapshot>["smartLists"][number];
+function SmartListForm({teams,current,onSave}:{teams:Team[];current:SavedList|undefined;
+  onSave:(name:string,filters:Record<string,string[]>)=>void}) {
+  const changed=useRef(new Set<string>());
+  const previous=(key:string)=>current?.filters[key] ?? [];
+  const initial=(key:string)=>previous(key).length===1 ? previous(key)[0] : "";
   const field=(name:string,label:string,values:string[]) => <label>{label}
-    <select name={name}><option value="">Any</option>
+    <select name={name} defaultValue={initial(name)}><option value="">Any</option>
       {values.map(value=><option key={value} value={value}>{value==="jira"?"Jira":value.replaceAll("_"," ")}</option>)}
     </select>
   </label>;
   return <details>
-    <summary>Create Smart List</summary>
-    <form className="docket-fields" onSubmit={event=>{
+    <summary>{current?"Edit Smart List":"Create Smart List"}</summary>
+    <form className="docket-fields" onChange={event=>{
+      const control=event.target;
+      if(control instanceof HTMLInputElement || control instanceof HTMLSelectElement) changed.current.add(control.name);
+    }} onSubmit={event=>{
       event.preventDefault();
       const values=new FormData(event.currentTarget);
       const name=String(values.get("name")).trim();
-      const filters:Record<string,string[]>={statuses:["todo","in_progress","done"]};
+      const filters:Record<string,string[]>=current ? {...current.filters} : {statuses:["todo","in_progress","done"]};
       for(const key of ["sources","relations","due","statuses","priorities","teamIds","projectIds","assigneeIds"]){
+        if(current && !changed.current.has(key)) continue;
         const value=String(values.get(key) ?? "").trim();
         if(value) filters[key]=[value];
+        else if(key==="statuses") filters[key]=["todo","in_progress","done"];
+        else delete filters[key];
       }
       if(name) onSave(name,filters);
     }}>
-      <label>List name<input name="name" required maxLength={100} pattern=".*\S.*"/></label>
+      <label>List name<input name="name" defaultValue={current?.name} required maxLength={100} pattern=".*\S.*"/></label>
       {field("sources","Work source",["personal","jira"])}
       {field("relations","Relation",["assigned","requested","promised","waiting","blocking_others","dependency","watching","needs_review"])}
       {field("due","Due window",["overdue","today","week","later","none"])}
       {field("statuses","Task status",["todo","in_progress","done"])}
       {field("priorities","Priority level",["highest","high","medium","low","lowest"])}
-      <label>Personal team<select name="teamIds"><option value="">Any</option>
+      <label>Personal team<select name="teamIds" defaultValue={initial("teamIds")}><option value="">Any</option>
         {teams.map(t=><option value={t.teamId} key={t.teamId}>{t.name ?? t.teamId}</option>)}
       </select></label>
-      <label>Project ID<input name="projectIds" maxLength={200}/></label>
-      <label>Assignee account ID<input name="assigneeIds" maxLength={200}/></label>
-      <button type="submit">Save Smart List</button>
+      <label>Project ID<input name="projectIds" defaultValue={initial("projectIds")} maxLength={200}/></label>
+      <label>Assignee account ID<input name="assigneeIds" defaultValue={initial("assigneeIds")} maxLength={200}/></label>
+      <button type="submit">{current?"Update Smart List":"Save Smart List"}</button>
     </form>
   </details>;
 }
@@ -253,6 +269,7 @@ export function MyTasks() {
   const load=useCallback(()=>loadPersonal(smart),[smart]);
   const {data,refresh,notice}=usePage(load);
   const [filter,setFilter] = useState("all");
+  const current=data?.work?.smartLists.find(list=>list.id===smart);
   const visible = data?.tasks.filter(task => filter === "all" || task.status === filter) ?? [];
   return <>
     <header><h2>My Tasks</h2><button type="button" onClick={()=>void refresh()}>Refresh tasks</button></header>
@@ -269,8 +286,9 @@ export function MyTasks() {
         <input aria-label="New task" placeholder="Add a personal task" name="text" required maxLength={255}/>
         <button className="docket-primary" type="submit">Quick add</button>
       </form>
-      {data.work && <SmartListForm teams={data.teams} onSave={(name,filters)=>
-        void refresh({action:"saveSmartList",expectedVersion:data.work!.versions.settings,input:{name,filters}})}/>}
+      {data.work && <SmartListForm key={smart} teams={data.teams} current={current} onSave={(name,filters)=>
+        void refresh({action:"saveSmartList",expectedVersion:data.work!.versions.settings,
+          input:{name,filters,...(current?{id:current.id}:{})}})}/>}
       <div className="docket-fields">
         {data.work && <label>Saved list<select value={smart} onChange={event=>{
           setFilter("all");
@@ -279,6 +297,11 @@ export function MyTasks() {
           <option value="">All work</option>
           {data.work.smartLists.map(list=><option value={list.id} key={list.id}>{list.name}</option>)}
         </select></label>}
+        {current && <Confirmation trigger="Delete Smart List" title="Delete this saved list?" confirm="Delete list"
+          onConfirm={()=>void refresh({action:"deleteSmartList",expectedVersion:data.work!.versions.settings,
+            input:{id:current.id}},()=>{setFilter("all");setSmart("");})}>
+          <p>Delete {current.name}? Your tasks and Jira issues will stay unchanged.</p>
+        </Confirmation>}
         <label htmlFor="task-status">Filter tasks</label>
         <select id="task-status" value={filter} onChange={event=>setFilter(event.currentTarget.value)}>
           <option value="all">All tasks</option><option value="open">Open</option><option value="done">Done</option>
@@ -286,6 +309,7 @@ export function MyTasks() {
         {!data.work && !smart && <span className="docket-scope" role="status">{visible.length} of {data.tasks.length}</span>}
       </div>
       {data.work ? <WorkView work={data.work} filter={filter} filtered={!!smart}
+        onSort={input=>void refresh({action:"savePreferences",expectedVersion:data.work!.versions.settings,input})}
         onPlan={itemIds=>void refresh({action:"applyMyDay",expectedVersion:data.work!.versions.settings,
           input:{date:data.work!.today,itemIds}})}
         onView={lastView=>void refresh({action:"savePreferences",expectedVersion:data.work!.versions.settings,input:{lastView}})}

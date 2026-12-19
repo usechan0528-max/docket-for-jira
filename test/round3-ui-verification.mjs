@@ -194,6 +194,7 @@ try {
     if(payload.action==="savePreferences") return ws.savePreferences(minaCtx,request);
     if(payload.action==="applyMyDay") return ws.applyMyDay(minaCtx,request);
     if(payload.action==="saveSmartList") return ws.saveSmartList(minaCtx,request);
+    if(payload.action==="deleteSmartList") return ws.deleteSmartList(minaCtx,request);
     if(payload.action==="teams") return {ok:true,data:{items:[{...TEAMS[0],name:"Release"}]}};
     if(payload.action==="setDefaultTeam") return ws.setDefaultTeam(minaCtx,{...request,input:{teamId:payload.teamId}});
     if(payload.action==="quickAdd") return ws.quickAdd(minaCtx,request);
@@ -283,6 +284,18 @@ try {
 
   await page.getByRole("button",{name:"My Tasks",exact:true}).click();
   const tasks=page.locator(".work-view");
+  await tasks.getByText("Edit task order").click();
+  const original=await tasks.locator("article").first().textContent();
+  await tasks.getByRole("button",{name:/Move down/}).first().click();
+  await tasks.getByRole("button",{name:"Save order"}).click();
+  await tasks.getByText("Manual order",{exact:true}).waitFor();
+  assert.notEqual(await tasks.locator("article").first().textContent(),original);
+  await button("Refresh tasks").click();
+  await tasks.getByText("Manual order",{exact:true}).waitFor();
+  assert.notEqual(await tasks.locator("article").first().textContent(),original);
+  await tasks.getByRole("button",{name:"Use recommended order"}).click();
+  await tasks.getByText("Recommended order",{exact:true}).waitFor();
+  assert.equal(await tasks.locator("article").first().textContent(),original);
   for(const view of ["List","Board","Calendar","Timeline"]){
     const choice=tasks.getByRole("button",{name:view,exact:true});
     if(view!=="List") await choice.click();
@@ -307,7 +320,15 @@ try {
   await tasks.getByText("1 of 1").waitFor();
   assert.equal((await tasks.textContent()).includes("Prepare handoff"),false);
   assert.equal(await tasks.getByText("Plan My Day").count(),0);
-  await page.getByLabel("Saved list").selectOption("");
+  await page.getByText("Edit Smart List",{exact:true}).click();
+  assert.equal(await page.getByLabel("Due window").inputValue(),"today");
+  await page.getByLabel("List name").fill("Personal today");
+  await page.getByLabel("Work source").selectOption("personal");
+  await page.getByRole("button",{name:"Update Smart List"}).click();
+  await tasks.locator("article").filter({hasText:"Prepare handoff"}).waitFor();
+  assert.equal(await page.getByLabel("Saved list").locator("option:checked").textContent(),"Personal today");
+  await page.getByRole("button",{name:"Delete Smart List"}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"Delete list"}).click();
   await tasks.getByText("2 of 2").waitFor();
   canReadTask=false;
   await button("Refresh tasks").click();
@@ -454,6 +475,7 @@ try {
     densitiesVerified: ["comfortable", "compact"],
     checksPassed: [
       "my_tasks_four_views_my_day_smart_list_revocation",
+      "manual_order_and_smart_list_update_delete",
       "personal_task_default_team_agent_selection_and_revocation",
       "my_tasks_delegation_control_and_revocation",
       "keyboard_dialog_escape_focus_restore",

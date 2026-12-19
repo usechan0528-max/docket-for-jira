@@ -14,10 +14,11 @@ const row=z.object({
   }))})
 });
 const shared={
+  sort:z.enum(["manual","recommended"]).default("recommended"),
   defaultTeamId:id.nullable(),
   today:date,timeZone:id,assumedUtc:z.boolean(),versions:z.object({settings:z.number().int().nonnegative()}),
   coverage:z.object({jiraComplete:z.boolean()}),myDay:z.array(id),total:z.number().int().nonnegative(),
-  smartLists:z.array(z.object({id,name:id})),
+  smartLists:z.array(z.object({id,name:id,filters:z.record(z.string(),z.array(id))})),
   list:z.object({rows:z.array(row)}),
   dayPreview:z.object({
     date,capacityMinutes:z.number(),totalMinutes:z.number(),defer:z.array(id),
@@ -94,7 +95,40 @@ function DayPlanner({work,onPlan}:{work:Snapshot;onPlan:(ids:string[])=>void}) {
   </details>;
 }
 
-export function WorkView({work,filter,onView,onPlan,personal,filtered=false}:{
+export type OrderChange={sort:"manual";manualOrder:string[]}|{sort:"recommended"};
+function TaskOrder({work,save}:{work:Snapshot;save:(change:OrderChange)=>void}) {
+  const [items,setItems]=React.useState(work.list.rows);
+  function move(index:number,offset:number){
+    const next=[...items];
+    const [moved]=next.splice(index,1);
+    next.splice(index+offset,0,moved!);
+    setItems(next);
+  }
+  return <>
+    <div className="docket-fields">
+      <span>{work.sort==="manual"?"Manual order":"Recommended order"}</span>
+      {work.sort==="manual" && <button type="button" onClick={()=>save({sort:"recommended"})}>
+        Use recommended order</button>}
+    </div>
+    {items.length>1 && items.length<=500 && <details>
+      <summary>Edit task order</summary>
+      <ol>{items.map((item,index)=><li key={item.itemId}>
+        <div className="docket-fields">
+          <span>{item.issueKey && item.issueKey+" · "}{item.title}</span>
+          <button type="button" disabled={index===0} aria-label={"Move up "+item.title}
+            onClick={()=>move(index,-1)}>Move up</button>
+          <button type="button" disabled={index===items.length-1} aria-label={"Move down "+item.title}
+            onClick={()=>move(index,1)}>Move down</button>
+        </div>
+      </li>)}</ol>
+      <button type="button" onClick={()=>save({sort:"manual",manualOrder:items.map(item=>item.itemId)})}>Save order</button>
+      <button type="button" onClick={()=>setItems(work.list.rows)}>Reset changes</button>
+    </details>}
+  </>;
+}
+
+export function WorkView({work,filter,onView,onPlan,onSort,personal,filtered=false}:{
+  onSort?:(change:OrderChange)=>void;
   filtered?:boolean;
   onPlan:(ids:string[])=>void;
   work:Snapshot;filter:string;onView:(layout:TaskLayout)=>void;personal:(taskId:string)=>React.ReactNode
@@ -166,6 +200,8 @@ export function WorkView({work,filter,onView,onPlan,personal,filtered=false}:{
       {" · Overdue "}{work.list.rows.filter(r=>r.due==="overdue").length}</div>
     {!work.coverage.jiraComplete && <p role="status">Jira results may be incomplete. Refresh tasks to check again.</p>}
     {!filtered && <DayPlanner work={work} onPlan={onPlan}/>}
+    {onSort && work.view==="list" && !filtered && filter==="all" && work.coverage.jiraComplete &&
+      <TaskOrder work={work} save={onSort}/>}
     {layout()}
   </div>;
 }
