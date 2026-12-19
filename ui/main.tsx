@@ -1,3 +1,4 @@
+import "./knowledge/pdfLoader";
 import { invoke, view } from "@forge/bridge";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";

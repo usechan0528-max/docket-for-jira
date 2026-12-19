@@ -79,11 +79,18 @@ try {
       return { ok: false };
     } };
   });
+  let blockWorker = false;
+  const workers = [];
+  const external = [];
+  page.on("worker", worker => workers.push(worker.url()));
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
+    if (url.origin !== "https://docket.test") external.push(url.origin);
     if (url.origin !== "https://docket.test" || !/^\/(index\.html|assets\/[\w.-]+)$/.test(url.pathname)) return route.abort();
-    const contentType = url.pathname.endsWith(".js") ? "text/javascript" : url.pathname.endsWith(".css") ? "text/css" : "text/html";
-    return route.fulfill({ body: await readFile("ui/dist" + url.pathname), contentType });
+    if (blockWorker && url.pathname.includes("pdf.worker")) return route.abort();
+    const contentType = /\.m?js$/.test(url.pathname) ? "text/javascript" : url.pathname.endsWith(".css") ? "text/css" : "text/html";
+    return route.fulfill({ body: await readFile("ui/dist" + url.pathname), contentType,
+      headers: { "Content-Security-Policy": "script-src 'self'; worker-src 'self'; connect-src 'none'" } });
   });
 
   await page.goto("https://docket.test/index.html");
@@ -128,11 +135,46 @@ try {
   assert.equal(await content.inputValue(), "");
   assert.equal(await picker.evaluate(el => el.files.length), 0);
   assert.equal(await page.getByRole("button", { name: "Connect source" }).isDisabled(), true);
-  await pick("pdf", "scan.pdf", Buffer.from("%PDF-1.7"));
-  await page.getByText(/PDF text extraction is not available here/).waitFor();
+  // Generate a real three-page PDF locally. The blank middle page must not renumber the last citation.
+  await page.locator("#km-type").selectOption("pdf");
+  assert.equal(await picker.getAttribute("accept"), ".pdf,.json");
+  assert.equal(workers.length, 0);
+  const fixture = await browser.newPage();
+  await fixture.setContent("<p>First gate</p><div style='break-before:page;height:10px'></div><p style='break-before:page'>Final gate</p>");
+  const pdfBytes = await fixture.pdf();
+  await pick("pdf", "review.pdf", pdfBytes);
+  await page.getByText(/Loaded "review.pdf" as 2 cited section/).waitFor();
+  assert.deepEqual(JSON.parse(await content.inputValue()), [
+    { text: "First gate", locator: { page: 1 } }, { text: "Final gate", locator: { page: 3 } }
+  ]);
+  assert.equal(workers.length, 1);
+  assert.equal(new URL(workers[0]).origin, "https://docket.test");
+  assert.equal(connects.length, 1);
+  const preview = await content.inputValue();
+  await page.getByRole("button", { name: "Connect source" }).click();
+  await page.getByText('Connected "review" (Live).').waitFor();
+  assert.equal(connects[1].sourceType, "pdf");
+  assert.equal(connects[1].content, preview);
+  assert.deepEqual(Object.keys(connects[1]).sort(), ["content", "referenceMode", "sourceType", "title"]);
+  await fixture.setContent("<div style='border:1px solid black;height:100px'></div>");
+  await pick("pdf", "scan.pdf", await fixture.pdf());
+  await fixture.close();
+  await page.getByText(/No selectable text was found/).waitFor();
+  assert.equal(await content.inputValue(), "");
+  await pick("pdf", "broken.pdf", Buffer.from("%PDF-1.7"));
+  await page.getByText(/Could not read this PDF/).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Connect source" }).isDisabled(), true);
+  blockWorker = true;
+  await pick("pdf", "blocked.pdf", pdfBytes);
+  await page.getByText(/Could not load "blocked.pdf". Could not read this PDF/).waitFor();
+  assert.equal(await content.inputValue(), "");
+  await pick("pdf", "review.json", Buffer.from(preview));
+  await page.getByText(/Loaded "review.json" as 2 cited section/).waitFor();
+  assert.deepEqual(JSON.parse(await content.inputValue()), JSON.parse(preview));
+  assert.deepEqual(external, []);
   await pick("txt", "big.txt", Buffer.from("a".repeat(200_000)));
   await page.getByText(/Could not load "big\.txt"\. This file is too large\./).waitFor();
-  assert.equal(connects.length, 1);
+  assert.equal(connects.length, 2);
 
   // The form stays within narrow panels.
   for (const width of [1200, 768, 480, 320]) {

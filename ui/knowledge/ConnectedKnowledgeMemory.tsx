@@ -51,7 +51,7 @@ export function ConnectedKnowledgeMemory({
     title: "Release Gate Notes", content: "# QA Gate\nRequire QA report link before release." });
   const openPdf = registeredPdfParser();
   const session = React.useRef<IntakeSession | null>(null);
-  session.current ??= new IntakeSession(draft, setDraft, 
+  session.current ??= new IntakeSession(draft, setDraft,
     // Resolved when a file is read, so a parser registered after the first render is still used.
     (file, type) => readKnowledgeFile(file, type, { openPdf: registeredPdfParser() }));
   const [connecting, setConnecting] = useState(false);
@@ -131,7 +131,7 @@ export function ConnectedKnowledgeMemory({
               <option value="jira_changelog">Jira history</option>
               <option value="confluence" disabled>Confluence page (requires page read access)</option>
               <option value="approved_decision">Approved decision</option>
-              <option value="pdf">PDF sections</option>
+              <option value="pdf">PDF</option>
               <option value="docx">DOCX sections</option>
               <option value="excel">Excel rows</option>
               <option value="markdown">Markdown</option>
