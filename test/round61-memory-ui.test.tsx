@@ -53,3 +53,12 @@ test("a disabled memory offers re-enable and shows its full history without its 
   expect(html.match(/>Re-enable</g)).toHaveLength(1);
   expect(render({ memories: [memory({ status: "Disabled", text: null })] })).not.toContain("Re-enable");
 });
+
+test("a pinned source that changed explains why it is not quoted", () => {
+  const source = { sourceId: "doc-ref:x:PAY-1:7", scope, sourceType: "jira_comment" as const, title: "PAY-1:7", referenceMode: "Pinned" as const,
+    revision: "c1", syncStatus: "stale" as const, chunkCount: 1, connectedAt: "2026-12-19T00:00:00Z", updatedAt: "2026-12-19T00:00:00Z" };
+  const html = render({ sources: [source as never] });
+  expect(html).toContain("jira_comment · Pinned · stale");
+  expect(html).toContain("It is not quoted until you disconnect it");
+  expect(render({ sources: [{ ...source, syncStatus: "synced" } as never] })).not.toContain("It is not quoted");
+});

@@ -139,14 +139,14 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
     case "knowledge.list":
     case "knowledge.open":
     case "knowledge.search": {
-      const docs=await readableDocuments(host,scope,readReference);
+      const {listed,citable:docs}=await readableDocuments(host,scope,readReference);
       if(name==="knowledge.open"){
         const a=z.strictObject({sourceId:id,chunkId:z.string().max(512),citedRevision:id}).parse(fields);
         if(!docs.some(d=>d.sourceId===a.sourceId&&d.revision===a.citedRevision)) deny();
         const {chunks}=await km.searchKnowledge(scope,{hasSourceAccess:source=>source===a.sourceId});
         return chunks.find(c=>c.chunkId===a.chunkId && c.revision===a.citedRevision) ?? deny();
       }
-      if(name==="knowledge.list") { empty.parse(fields); return docs; }
+      if(name==="knowledge.list") { empty.parse(fields); return listed; }
       const {keywords}=z.strictObject({keywords:z.array(id).max(30)}).parse(fields);
       return km.searchKnowledge(scope,{keywords,hasSourceAccess:source=>docs.some(d=>d.sourceId===source)});
     }
@@ -154,7 +154,7 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
       const {citations}=z.strictObject({citations:z.array(z.strictObject({
         sourceId:id,citedRevision:id
       })).max(100)}).parse(fields);
-      const docs=new Set((await readableDocuments(host,scope,readReference)).map(s=>s.sourceId));
+      const docs=new Set((await readableDocuments(host,scope,readReference)).citable.map(s=>s.sourceId));
       const result=await km.verifyCitations(scope,citations,{hasSourceAccess:source=>docs.has(source)});
       return {...result,items:result.items.map(item=>({...item,quote:null}))};
     }

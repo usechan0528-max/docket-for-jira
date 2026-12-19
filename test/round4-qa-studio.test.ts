@@ -46,7 +46,10 @@ test("C024 C047 authorized source types preserve matching evidence and reject st
   await expect(call("knowledge.connect",{sourceType:"approved_decision",reference:"pending",referenceMode:"Live"})).rejects.toThrow();
   expect((await call("knowledge.search",{keywords:["MARKER_approved_decision_END"]})).chunks).toEqual([]);
   update();
-  expect((await call("knowledge.search",{keywords:["MARKER_jira_issue_END"]})).chunks).toEqual([]);
+  // A live reference follows the current revision. The earlier revision is no longer cited or opened.
+  const [followed]=(await call("knowledge.search",{keywords:["MARKER_jira_issue_END"]})).chunks;
+  expect(followed).toMatchObject({sourceType:"jira_issue",revision:"later"});
+  await expect(call("knowledge.open",{sourceId:followed.sourceId,chunkId:followed.chunkId,citedRevision:"original"})).rejects.toThrow();
   revoke();
   expect(await call("knowledge.list")).toHaveLength(7);
   await expect(call("knowledge.connect",{sourceType:"jira_comment",referenceMode:"Live",title:"Fake",content:"Fake"})).rejects.toThrow();

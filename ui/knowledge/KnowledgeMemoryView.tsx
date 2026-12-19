@@ -99,6 +99,11 @@ export function KnowledgeMemoryView({
                       </span>
                     </div>
                     <p className="km-muted">Revision: {src.revision}</p>
+                    {src.syncStatus === "stale" && (
+                      <p className="km-muted">
+                        The source changed after it was pinned. It is not quoted until you disconnect it and connect the current version.
+                      </p>
+                    )}
                     <button type="button" onClick={() => onDisconnectSource(src.sourceId)}>
                       Disconnect
                     </button>
