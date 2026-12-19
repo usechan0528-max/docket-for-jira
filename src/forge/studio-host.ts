@@ -21,6 +21,7 @@ import { sourceReader } from "./studio-source-reader";
 import { studioFeedPorts } from "./studio-feed.js";
 import { StudioReportingStore } from "./studio-reporting.js";
 import { StudioReportRuntime } from "./studio-report-runtime.js";
+import { ownerReports } from "./studio-report-access.js";
 
 const definitions = "studio:definitions-v2";
 const id = z.string().trim().min(1).max(255);
@@ -224,7 +225,9 @@ export async function studioCall(revisions: RevisionStore, context: unknown,
           linkedProjects.add(target);
           return true;
         },sourceReader(revisions,{...identity,moduleKey:"docket-global"}),{reporting:new StudioReportingStore(checkedStore),
-          reportDelivery:new StudioReportRuntime(checkedStore)});
+          // The personal inbox is checked interactively as this caller; a project library has no inbox.
+          reportDelivery:projectId ? new StudioReportRuntime(checkedStore)
+            : ownerReports(checkedStore,{installationId,accountId})});
     }
     return await authorized(projectId,writing) ? {ok:true,requestId,data:data ?? null} : error(requestId);
   } catch (cause) {
