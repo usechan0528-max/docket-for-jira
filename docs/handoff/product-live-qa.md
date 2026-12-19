@@ -57,4 +57,24 @@
 
 미실행: M01/T02 다른 사용자 직접 링크와 공용 채널, 제한 댓글 생성과 모델 입력 대조, 열린 화면 상태의 회수, QA 구성원 대기 탭, 관리자 화면 불변 대조. 66번 주입 댓글은 Dev 구성원 대기 탭에서 waiting(No linked reply)으로 남아 승인으로 바뀌지 않았다.
 
+### 무기한 분석 활성화 반영 (673315b · development 4.15.0 · 18:10–18:45Z)
+
+codex/persistent-analysis(003099e)를 병합했다. `DOCKET_ACTIVATION`은 두 설치 모두 `persistentReviews: true`, `writes: 0`, `guardian: true`이고 `expires`가 없다. 이전 값은 암호화되어 읽을 수 없었다. 쓰기 기한을 넘겨받지 않으려고 쓰기 0으로 두었다. `DOCKET_READ_ONLY_REVIEW=true`라 실효 동작은 같다. 이전 쓰기 창(08:55 KST)을 되살리려면 원래 `expires`와 `writes`를 다시 넣어야 한다. 4.13.0과 4.14.0은 이 실행이 배포하지 않았다. 다른 작업자의 배포와 겹쳤을 수 있다.
+
+| 항목 | Dev DVD | QA DVQ |
+|---|---|---|
+| 스냅샷 재승인 | 8/8 (59–66번) | 8/8 세 차례 |
+| 프로젝트 영역 누적(Safety Center) | 28회, 추정 97,192 마이크로달러, 예약 0 | 재분석 전 27회, 추정 93,121, 예약 0. 이후 정산 1건 3,045 |
+| held·ROOT_MISMATCH | 일일 한도 도달로 재분석 미시도 | 65번 수동 분석 1회 성공(18:24Z 정산 900/429토큰). held → 이행 0/3, 대기 1, 검토 2, 결과 v4 |
+| 일일 한도 | Daily limit reached | 위 분석 뒤 Daily limit reached. 다음 UTC 자정까지 새 분석 보류 |
+| T05 구성원 직접 주소 | (앞 절) 404 | 404 |
+| M06·M08 구성원 대기 탭 | (앞 절) | Waiting on others DVQ-4에 Preview follow-up, Needs my reply는 기한 경과 64번 → 기한 없음 1번, 응답자 쪽은 Details만 |
+
+- **철회 활동 수정본(e29a57f) 실환경 재시험 미완** QA 65번의 Hotfix build approval이 제3자 주장으로 needs review가 된 뒤, 관리자 승인·철회 댓글 2건(10085, 10086)을 넣고 재승인했다. 수동 분석은 일일 한도로 거부됐다("Waiting for a model budget or authorization"). 한도가 풀린 뒤 Analyze now 한 번이면 확인된다. 기대 활동은 10083#0의 approval withdrawn, needs review → needs review다.
+- **v4에서 본 것** 65번의 이전 활동(v1, v2)은 남아 있고 v4에 requested 10083#0(new → needs review)이 추가됐다. 전언 댓글은 승인으로 연결되지 않았다.
+- **재승인 뒤 자동 재분석 없음** 재승인만으로는 held가 풀리지 않았다. 백그라운드 권한 철회 상태인지, 한도 때문인지 구분하지 못했다.
+- **Queue.push 400** 문서와 커뮤니티에 원인이 명시돼 있지 않고, 이번 실행에서 재발하지 않았다. 원인 미확정. df34196에서 거부 시 플랫폼 코드·상세·본문 키 목록만 로그에 남기도록 했다.
+- **거부 사유 로그** 673315b. 프로젝트 분석 승인 거부 시 사유 코드(ROOT_MISMATCH, other_window, duplicate 등)를 남긴다. 살아 있는 창 안의 두 번째 원문을 같은 창에서 분석하는 회귀 시험을 추가했다.
+- **남긴 시험 자료 추가** DVQ-65 댓글 10085, 10086.
+
 4.8.0에서 권한 재확인 실패 시 기존 화면을 비우고 읽기 전용 이벤트 처리량을 제한했다. 직전 로컬 npm run test:integration에서 Node 400건, Vitest 1,077건, Python 70건, 브라우저 검사 8개를 통과했다. 로컬 결과는 실환경 통과 수에 포함하지 않는다.
