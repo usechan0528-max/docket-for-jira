@@ -8,7 +8,7 @@ import {projectEventHandler} from "./hosts/project-events";
 import {trialSender,trialPhases,trialResource,trialState,runRole,projectModel,type TrialLedger} from "./sol";
 import {transmit} from "./sol-transport";
 import {reserveAttempt,verifyAnalysis} from "./openai-check";
-import api, {route,getAppContext,fetch} from "@forge/api";
+import api, {route,getAppContext} from "@forge/api";
 import {randomUUID} from "node:crypto";
 import {z} from "zod";
 import {callerFrom,fail,guarded,ok,type Caller} from "./hosts/common";
@@ -285,18 +285,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
         },
         reserve:()=>store.transition({area:"execution",installationId},"openai-qa-v1",{used:0},
           state=>({state:{used:reserveAttempt(state.used)},result:true})),
-        send:async body=>{
-          const res=await fetch("https://api.openai.com/v1/responses",{method:"POST",redirect:"error",
-            signal:AbortSignal.timeout(15000),headers:{"Content-Type":"application/json",
-              Authorization:"Bearer "+process.env.OPENAI_API_KEY},body:JSON.stringify(body)});
-          if(!res.ok){
-            const code=await res.json().then((v:any)=>v?.error?.code).catch(()=>null);
-            console.warn("OpenAI trial status",res.status,["insufficient_quota","model_not_found","invalid_api_key",
-              "rate_limit_exceeded"].includes(code)?code:"request_failed");
-            throw Error("NOT_AVAILABLE");
-          }
-          return res.json();
-        }});
+        send:transmit});
       return ok(result);
     }
     if(moduleKey==="docket-issue" && (!caller.issueId || !["completionCheck","analysis.analyzeNow"].includes(action) ||

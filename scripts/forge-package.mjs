@@ -17,7 +17,10 @@ export function stage(openAITrial=false,confluence=false) {
       if (!entry.includes("<html ")) throw Error("MISSING_UI_ENTRY");
       writeFileSync(html,entry.replace("<html ","<html data-confluence "));
     }
-    if (openAITrial) manifest.permissions.external = {fetch:{backend:[{address:"https://api.openai.com"}]}};
+    if (openAITrial) {
+      copyFileSync(resolve("dist","forge","trial-send.js"),resolve(dir,"src","forge","trial-send.js"));
+      manifest.permissions.external = {fetch:{backend:[{address:"https://api.openai.com"}]}};
+    }
     writeFileSync(path,stringify(manifest));
   }
   return dir;
