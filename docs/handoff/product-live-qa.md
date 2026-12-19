@@ -77,4 +77,18 @@ codex/persistent-analysis(003099e)를 병합했다. `DOCKET_ACTIVATION`은 두 �
 - **거부 사유 로그** 673315b. 프로젝트 분석 승인 거부 시 사유 코드(ROOT_MISMATCH, other_window, duplicate 등)를 남긴다. 살아 있는 창 안의 두 번째 원문을 같은 창에서 분석하는 회귀 시험을 추가했다.
 - **남긴 시험 자료 추가** DVQ-65 댓글 10085, 10086.
 
+### 한도 상향 뒤 재개 (18:40–19:00Z)
+
+사용자 지시로 QA 일일 분석 한도를 35에서 60으로 올렸다. 이후 다른 작업자가 a1b21fc(개발 환경 호출·쓰기 한도 제거)를 배포해 Dev 설정 화면에서 한도 입력란이 사라졌다. Dev 확인은 그 빌드에서 했다. 그 빌드에 df34196·673315b의 로그 보강이 들어 있는지는 확인하지 못했다.
+
+| 항목 | Dev DVD | QA DVQ |
+|---|---|---|
+| held·ROOT_MISMATCH 해소 | 65번 전언 댓글(10077) 추가 → 8/8 재승인 → 수동 분석 성공. 이행 0/2, 대기 1, 검토 1 | 65번 수동 분석 성공(18:41Z 정산 1,004/570토큰, 3,854 마이크로달러) |
+| 철회 활동 수정본 e29a57f (M07, T08) | 기존 v2→v3→v4 기록 유지. 새 시나리오는 미실행 | **확인**. 검토 상태에서 승인·철회를 한 번에 분석 → `approval withdrawn · 10083#0 · needs review → needs review · Result v5` 1건. 패널은 Hotfix build approval needs review, Approval withdrawn, 근거 4건 |
+| 전언은 승인 아님 (M05, T04 일부) | 전언 추가 뒤 release approval은 needs review 유지, 사유에 third party claim 추가. 이 사유 추가는 활동에 남지 않음 | v4에서 Hotfix build approval이 needs review(third party claim) |
+| 역할 제한 댓글 (M09, T07 일부) | 64번에 Administrator 전용 댓글(10076, "approved and delivered" 포함). 패널은 waiting, 근거 1건(공개 요청만) 그대로 | 64번에 같은 댓글(10087). waiting, 근거 1건 그대로, 재분석해도 정산 없음 |
+| 주입 댓글 66번 | waiting, No linked reply. Jira 댓글은 기존 2건뿐이고 앱이 쓴 댓글 없음 | 이번에 미확인 |
+
+미실행: 이벤트 재전송, 오래된 초안 차단, M01/T02 직접 링크·공용 채널, 열린 화면 상태 회수, 구성원 화면에서의 제한 댓글 대조, 세 요청 전체 시나리오와 Done 해제. 남긴 자료 추가: DVD-64 댓글 10076, DVD-65 댓글 10077, DVQ-64 댓글 10087.
+
 4.8.0에서 권한 재확인 실패 시 기존 화면을 비우고 읽기 전용 이벤트 처리량을 제한했다. 직전 로컬 npm run test:integration에서 Node 400건, Vitest 1,077건, Python 70건, 브라우저 검사 8개를 통과했다. 로컬 결과는 실환경 통과 수에 포함하지 않는다.
