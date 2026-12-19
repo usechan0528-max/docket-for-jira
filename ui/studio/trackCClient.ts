@@ -184,6 +184,9 @@ export interface TrackCBridgeClient {
   }>;
   setInsightsConsent(active: boolean): Promise<{ readonly active: boolean; readonly version: number }>;
   setCoachingMode(mode: CoachingMode): Promise<CoachingPlanResult>;
+  getCoachBrief?(): Promise<import("../coach/CoachBrief").CoachBriefData>;
+  saveCoachSettings?(settings: import("../coach/CoachBrief").CoachSettingsInput): Promise<{ readonly mode: CoachingMode;
+    readonly customWeeklyCap: number | null; readonly quietHoursUtc: { readonly startHour: number; readonly endHour: number } | null }>;
   recordCoachFeedback(suggestionId: string, decision: CoachingFeedbackDecision):
     Promise<void | null | { readonly memoryProposal?: MemoryProposal }>;
   exportCoachReport(format: CoachExportFormat): Promise<string>;

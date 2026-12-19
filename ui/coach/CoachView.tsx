@@ -82,7 +82,7 @@ export function CoachView({
               confirm="Revoke now"
               onConfirm={() => onToggleConsent(false)}
             >
-              Revoking consent immediately stops scheduled coaching reports and hides derived insights.
+              Revoking consent stops coaching and removes your goals, coach settings, feedback and pending coach proposals. Your tasks are not changed.
             </Confirmation>
           ) : (
             <button className="docket-primary" type="button" onClick={() => onToggleConsent(true)}>

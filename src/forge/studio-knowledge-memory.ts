@@ -1442,6 +1442,31 @@ export class StudioKnowledgeMemoryStore {
   }
 
   /**
+   * Removes pending proposals whose pattern key starts with the prefix, text included. Used when the
+   * source of those proposals is switched off. It is not a rejection, so no cooldown is recorded.
+   */
+  async withdrawPendingProposals(scope: LibraryScope, patternPrefix: string): Promise<number> {
+    const target = libraryScopeKey(scope);
+    return this.updateResource<PersistedMemoryState, number>(
+      toStorageScope(scope),
+      MEMORY_STATE_RESOURCE,
+      emptyMemoryState(),
+      (state) => {
+        const doomed = Object.values(state.proposals).filter((p) => libraryScopeKey(p.scope) === target &&
+          p.status === "Pending" && p.patternKey.startsWith(patternPrefix));
+        if (!doomed.length) throw new Unchanged<number>(0);
+        const proposals = { ...state.proposals };
+        const patternHistory = { ...state.patternHistory };
+        for (const p of doomed) {
+          delete proposals[p.proposalId];
+          delete patternHistory[`${target}:${p.agentId}:${p.patternKey}`];
+        }
+        return { state: { ...state, proposals, patternHistory }, result: doomed.length };
+      }
+    );
+  }
+
+  /**
    * Permanently purges the memory body from persisted state (and scrubs the linked
    * proposal text) so neither retrieval nor storage inspection can resurrect deleted text.
    */

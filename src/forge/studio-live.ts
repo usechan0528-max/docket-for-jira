@@ -4,7 +4,7 @@ import {definitionJourney} from "./studio-definition-journeys";
 import {connectSource,readableDocuments,type ReadReference} from "./studio-references";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { COACHING_MODES } from "../domain/coach";
+import { COACHING_MODES, buildCoachBrief } from "../domain/coach";
 import type { LibraryScope } from "../domain/library";
 import type { MemoryAgent } from "../domain/memory/types";
 import type { StudioDeploymentActor } from "./studio-deployments";
@@ -37,6 +37,7 @@ export interface LivePorts {
 export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope,actor:StudioDeploymentActor,
   name:string,fields:Record<string,unknown>,browse:(id:string)=>Promise<boolean>,readReference?:ReadReference,ports:LivePorts={}) {
   const {deployments,skills,knowledgeMemory:km,workspaceData:work}=host;
+  const coachData=()=>host.getInsightsAndCoach(actor,scope);
   const definition=await definitionJourney(host,scope,actor,name,fields,browse);
   if(definition!==undefined) return definition;
   switch(name) {
@@ -280,21 +281,47 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
       const a=z.strictObject({expectedVersion:z.number().int().nonnegative(),settings:z.unknown()}).parse(fields);
       return reporting.save(scope,a.expectedVersion,a.settings);
     }
-    case "insights.get": empty.parse(fields); return host.getInsightsAndCoach(actor,scope);
+    case "insights.get": empty.parse(fields); return coachData();
     case "insights.consent": {
       const record=await work.setConsent(scope,z.strictObject({active:z.boolean()}).parse(fields).active);
+      if(!record.active) {
+        // Withdrawal removes what the coach kept and what it was still waiting to propose.
+        await work.clearCoachData(scope);
+        await km.withdrawPendingProposals(scope,"coach:");
+      }
       return {active:record.active,version:record.consentVersion};
+    }
+    case "coach.settings": {
+      if(!(await work.getConsent(scope)).active) deny();
+      const hour=z.number().int().min(0).max(23);
+      const a=z.strictObject({mode:z.enum(COACHING_MODES).optional(),customWeeklyCap:z.number().int().min(0).max(14).nullable().optional(),
+        quietHoursUtc:z.strictObject({startHour:hour,endHour:hour}).nullable().optional(),
+        goals:z.array(z.strictObject({goalId:id,title:z.string().trim().min(1).max(200),baselineValue:z.number().finite(),
+          targetValue:z.number().finite(),checkInDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/)})).max(10).optional()
+      }).refine(v=>Object.values(v).some(x=>x!==undefined)).parse(fields);
+      const saved=await work.configureCoach(scope,a);
+      return {mode:saved.mode,customWeeklyCap:saved.customWeeklyCap,quietHoursUtc:saved.quietHoursUtc,goals:saved.goals};
+    }
+    case "coach.brief": {
+      empty.parse(fields);
+      // Without consent nothing is read or computed.
+      if(!(await work.getConsent(scope)).active) return {status:"consent_required"};
+      const data=await coachData();
+      if(!data.consentActive || !data.insights.metrics) return {status:"consent_required"};
+      const kept=await work.getCoachState(scope);
+      return {status:"ok",...buildCoachBrief(data.insights.metrics,{periodDays:30}),
+        settings:{mode:kept.mode,customWeeklyCap:kept.customWeeklyCap,quietHoursUtc:kept.quietHoursUtc}};
     }
     case "coach.mode":
       // Coach settings are only stored while Work Insights consent is active.
       if(!(await work.getConsent(scope)).active) deny();
       await work.configureCoach(scope,z.strictObject({mode:z.enum(COACHING_MODES)}).parse(fields));
-      return (await host.getInsightsAndCoach(actor,scope)).coachingPlan;
+      return (await coachData()).coachingPlan;
     case "coach.feedback": {
       const a=z.strictObject({suggestionId:id,decision:z.enum(["accept","edit","later","reject"])}).parse(fields);
       // Read the suggestion from the current plan. Client text never reaches memory.
       const accepted=a.decision==="accept"
-        ? (await host.getInsightsAndCoach(actor,scope).catch(()=>null))?.coachingPlan.suggestions
+        ? (await coachData().catch(()=>null))?.coachingPlan.suggestions
             .find(s=>s.suggestionId===a.suggestionId)
         : undefined;
       await work.recordCoachFeedback(scope,a.suggestionId,a.decision);

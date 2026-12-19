@@ -6,8 +6,10 @@ import {
   planCoaching,
   type CoachingGoal,
   type CoachingMode,
-  type CoachingPlanResult
+  type CoachingPlanResult,
+  type QuietHoursWindow
 } from "../../src/domain/coach/index";
+import { CoachBriefView, CoachSettingsForm, type CoachBriefData } from "./CoachBrief";
 import { AccessError, StatusNote, type Density } from "../components/Workspace";
 import { CoachView } from "./CoachView";
 import type { TrackCBridgeClient } from "../studio/trackCClient";
@@ -20,6 +22,7 @@ export interface ConnectedCoachProps {
     readonly insights: InsightsResult;
     readonly coachingPlan: CoachingPlanResult;
     readonly goals: readonly CoachingGoal[];
+    readonly brief?: CoachBriefData;
   };
 }
 
@@ -34,6 +37,9 @@ export function ConnectedCoach({ density, client, initialState }: ConnectedCoach
   );
   const [goals, setGoals] = useState<readonly CoachingGoal[]>(initialState?.goals ?? []);
   const [evidence,setEvidence]=useState<{waiting:number;approvals:number;risks:number}|null>();
+  const [brief, setBrief] = useState<CoachBriefData | undefined>(initialState?.brief);
+  const [quietHours, setQuietHours] = useState<QuietHoursWindow | null>(
+    initialState?.brief?.status === "ok" ? initialState.brief.settings?.quietHoursUtc ?? null : null);
   const [exported, setExported] = useState<string>("");
   const [status, setStatus] = useState<"loading" | "ready" | "error">(initialState ? "ready" : "loading");
   const [notice, setNotice] = useState<string>("");
@@ -47,12 +53,17 @@ export function ConnectedCoach({ density, client, initialState }: ConnectedCoach
       setCoachingPlan(data.coachingPlan);
       setGoals(data.goals);
       setEvidence(data.evidenceSummary);
+      // The brief is extra detail. Its absence never blocks the page.
+      const nextBrief = data.consentActive && client.getCoachBrief ? await client.getCoachBrief().catch(() => undefined) : undefined;
+      setBrief(nextBrief);
+      setQuietHours(nextBrief?.status === "ok" ? nextBrief.settings?.quietHoursUtc ?? null : null);
       setStatus("ready");
     } catch {
       setConsentActive(false);
       setInsights({ status: "consent_required", consentVersion: 0, metrics: null });
       setGoals([]);
       setEvidence(undefined);
+      setBrief(undefined);
       setExported("");
       setStatus("error");
     }
@@ -73,7 +84,7 @@ export function ConnectedCoach({ density, client, initialState }: ConnectedCoach
       </StatusNote>}
       {notice && <StatusNote title="Work Coach">{notice}</StatusNote>}
 
-      {consentActive && (
+      {consentActive && !client.saveCoachSettings && (
         <div className="docket-fields">
           <label htmlFor="coach-mode-select">Coaching mode</label>
           <select
@@ -94,6 +105,19 @@ export function ConnectedCoach({ density, client, initialState }: ConnectedCoach
           </select>
         </div>
       )}
+      {consentActive && client.saveCoachSettings && (
+        <CoachSettingsForm key={`${coachingPlan.mode}:${coachingPlan.weeklyCap}:${quietHours?.startHour}:${quietHours?.endHour}`}
+          mode={coachingPlan.mode} weeklyCap={coachingPlan.weeklyCap} quietHoursUtc={quietHours}
+          onSave={async settings => {
+            try {
+              const saved = await client.saveCoachSettings!(settings);
+              setQuietHours(saved.quietHoursUtc);
+              setNotice("Coach settings saved.");
+              await refresh();
+            } catch { setNotice("Coach settings were not saved. Reload and try again."); }
+          }} />
+      )}
+      {consentActive && brief && <CoachBriefView brief={brief} />}
 
       <CoachView
         scopeLabel="Personal · Work Insights & Coach"
@@ -104,6 +128,8 @@ export function ConnectedCoach({ density, client, initialState }: ConnectedCoach
         goals={goals}
         onToggleConsent={async (nextActive) => {
           if (!nextActive) {
+            setBrief(undefined);
+            setQuietHours(null);
             setEvidence(undefined);
             setGoals([]);
             setExported("");
@@ -112,7 +138,7 @@ export function ConnectedCoach({ density, client, initialState }: ConnectedCoach
           setNotice(
             nextActive
               ? "Consent granted. Loading personal 30-day work insights."
-              : "Consent revoked. Scheduled coaching stopped and derived insights cleared."
+              : "Consent revoked. Coaching stopped, and your goals, coach settings, feedback and pending coach proposals were removed."
           );
           await refresh();
         }}
