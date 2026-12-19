@@ -3,7 +3,7 @@ import {approvedReview} from "../src/forge/review-grant";
 import type {ReleaseTask} from "../src/domain/release-team";
 const mock=vi.hoisted(()=>({getIssue:vi.fn(),check:vi.fn(),settings:vi.fn(),list:vi.fn(),chat:vi.fn()}));
 vi.mock("@forge/api",()=>({default:{asUser:()=>({})}}));
-vi.mock("@forge/llm",()=>({list:mock.list,chat:mock.chat}));
+vi.mock("../src/forge/anthropic",()=>({list:mock.list,chat:mock.chat}));
 vi.mock("../src/forge/jira-evidence",()=>({backgroundProjectAccess:mock.check,reader:()=>({})}));
 vi.mock("../src/forge/project-evidence",()=>({projectEvidence:()=>({getIssue:mock.getIssue})}));
 vi.mock("../src/forge/hosts/project",()=>({
@@ -11,8 +11,8 @@ vi.mock("../src/forge/hosts/project",()=>({
 }));
 const task={installationId:"site",ownerAccountId:"owner",teamId:"team",projectId:"123",issueId:"1",
   issueKey:"PAY-1",rootTaskId:"root"} as ReleaseTask;
-const policy={installationId:"site",accountId:"owner",teamId:"team",projectId:"123",issueId:"1",generation:3,
-  expiresAt:Date.now()+60000,model:"approved",inputRate:2,outputRate:3,maxInputTokens:4000,maxOutputTokens:200,
+const policy={externalTransfer:"anthropic",installationId:"site",accountId:"owner",teamId:"team",projectId:"123",issueId:"1",generation:3,
+  expiresAt:Date.now()+60000,model:"claude-approved",inputRate:2,outputRate:3,maxInputTokens:4000,maxOutputTokens:200,
   dailyCost:50000,dailyCalls:8,rootCost:22000,rootCalls:2};
 afterEach(()=>{vi.unstubAllEnvs();vi.resetAllMocks();});
 test("only a scoped review grant with current evidence and policy can activate the release model",async()=>{
@@ -24,7 +24,7 @@ test("only a scoped review grant with current evidence and policy can activate t
   expect(mock.list).not.toHaveBeenCalled();
   vi.stubEnv("DOCKET_REVIEW_GRANT",JSON.stringify(policy));
   mock.check.mockResolvedValue(true);
-  mock.list.mockResolvedValue({models:[{model:"approved",status:"active"}]});
+  mock.list.mockResolvedValue({models:[{model:"claude-approved",status:"active"}]});
   mock.settings.mockResolvedValue({value:{generation:3,enabled:true,paused:false,policy:{version:"1"},excludedLabels:["skip"]}});
   const facts={...task,complete:true,sources:[],sourceVersion:1};
   mock.getIssue.mockResolvedValue({kind:"facts",facts,labels:[]});

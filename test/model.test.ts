@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import { activeModels, callModel, selectModel, type ModelPolicy } from "../src/forge/model";
 
 const sdk = vi.hoisted(() => ({ chat: vi.fn(), list: vi.fn() }));
-vi.mock("@forge/llm", () => sdk);
+vi.mock("../src/forge/anthropic", () => sdk);
 
 const fast: ModelPolicy = {
   model: "example-fast", mode: "Fast", inputRate: 1, outputRate: 3,
@@ -18,9 +18,9 @@ const usage = { input_tokens: 100, output_tokens: 10 };
 
 test("active model discovery excludes deprecated and unverified models", async () => {
   sdk.list.mockResolvedValueOnce({ models: [{ model: "safe", status: "active" }, {model: "old", status: "deprecated"}] });
-  expect(await activeModels()).toEqual(["safe"]);
+  expect(await activeModels(["safe","old"])).toEqual(["safe"]);
   sdk.list.mockRejectedValueOnce(new Error("secret"));
-  expect(await activeModels()).toEqual([]);
+  expect(await activeModels(["safe","old"])).toEqual([]);
 });
 
 test("auto respects policy preference, availability, pricing and the full reservation", () => {
@@ -114,7 +114,7 @@ test("offline execution binds one exact server job and drops a reply revoked dur
   const job={rootTaskId:"r",taskId:"r",runId:"run",agentRunId:"agent",skillRunId:"skill",teamId:"team",
     target:"reviewer",kind:"model" as const,path:["reviewer"],deadline:Date.now()+60000,stopEpoch:0,
     callId:"c",action:"review",sourceRefs:["a"],inputVersion:"v1"};
-  const grant={job,accountId:"owner",projectId:"1",issueId:"2",revision:"abc",policies,mode:"Fast" as const,
+  const grant={externalTransfer:"anthropic" as const,expiresAt:job.deadline,job,accountId:"owner",projectId:"1",issueId:"2",revision:"abc",policies,mode:"Fast" as const,
     costLimit:3000,limits:["installation","root:r","project:1","team:team","agent:reviewer"].map(
       scope=>({scope,cost:5000,calls:5,period:"lifetime" as const}))};
   const evidence=vi.fn<Parameters<typeof offlineModelAuthority>[2]>(async()=>({ok:true,projectId:"1",issueId:"2",revision:"abc",sources:facts}));

@@ -1,9 +1,11 @@
+import {projectInterpreter} from "../project-model";
+import {isDeepStrictEqual} from "node:util";
 import {issueFingerprint} from "../../domain/requests/sources";
 import {StudioWorkspaceDataStore} from "../studio-workspace-data";
 import { z } from "zod";
 import type { BudgetPort, Interpreter, RequestPolicy } from "../../domain/requests/types.js";
 import { ProjectRuntime } from "../project/runtime.js";
-import type { RuntimeRecord, RuntimeSettings } from "../project/runtime.js";
+import type { ProjectRuntimeOptions, RuntimeRecord, RuntimeSettings } from "../project/runtime.js";
 import { ProjectReviewService } from "../project/surfaces.js";
 import type {
   DirectoryPort, PolicyVersionRecord, ReviewAccessPort, ReviewState, ReviewerActivityRow, Decision, Report
@@ -246,7 +248,24 @@ export function fencedStore(records: ProjectRecords, start: ProjectSettingsRecor
 
 // ── Host ─────────────────────────────────────────────────────────────────────
 
+export function projectModels(records: ProjectRecords, start: ProjectSettingsRecord, accountId: string,
+  jira: ProjectJiraPort, clock: () => string, background: boolean): ProjectRuntimeOptions["modelFor"] {
+  return (facts, policy) => {
+    if (facts.installationId !== records.installationId || facts.projectId !== records.projectId) return null;
+    return projectInterpreter(records.revisions, accountId, facts, policy, async () => {
+      const live = (await records.settings(clock)).value;
+      if (!live.enabled || live.paused || live.settingsVersion !== start.settingsVersion ||
+          live.generation !== start.generation || (background && live.mode !== "automatic") ||
+          !isDeepStrictEqual(runtimeSettings(live).policy, policy)) return false;
+      const fresh = await jira.getIssue(facts.issueId);
+      return fresh.kind === "facts" && !fresh.labels.some(l => live.excludedLabels.includes(l)) &&
+        isDeepStrictEqual(fresh.facts, facts);
+    }, background);
+  };
+}
+
 export interface ProjectHostDeps {
+  useProjectModel?: boolean;
   revisions: RevisionStore;
   permissions: PermissionPort;
   /** Caller-scoped (asUser) read-only Jira port for the project. */
@@ -388,6 +407,8 @@ async function invoke(deps: ProjectHostDeps, caller: Caller, projectId: string, 
   const runtime = ProjectRuntime.restore({
     installationId: caller.installationId, projectId, clock: deps.clock, interpreter: deps.interpreter, budget: deps.budget,
     store,
+    modelFor: deps.useProjectModel && input.action === "analysis.analyzeNow"
+      ? projectModels(records, settings.value, viewer, userJira, deps.clock, false) : undefined,
     ...(deps.signals ? { signals: deps.signals } : {}),
     jira: {
       listIssues: () => Promise.reject(Error("NOT_AVAILABLE")),

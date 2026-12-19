@@ -34,9 +34,10 @@ test("project events and reconciliation use separate trusted handlers",()=>{
   assert.ok(modules.function.some(f=>f.handler==="analysis.reconcile"));
 });
 
-test("Forge LLM adapter declares its model family without enabling writes",()=>{
-  const {modules}=parse(readFileSync("manifest.yml","utf8"));
-  assert.deepEqual(modules.llm,[{key:"docket-model",model:["claude"]}]);
+test("Only the backend may reach Anthropic and Forge billing is disabled",()=>{
+  const {modules,permissions}=parse(readFileSync("manifest.yml","utf8"));
+  assert.equal(modules.llm,undefined);
+  assert.deepEqual(permissions.external,{fetch:{backend:[{address:"https://api.anthropic.com"}]}});
 });
 
 test("installation and upgrade initialize the SQL schema without waiting for the hourly repair",()=>{

@@ -59,3 +59,18 @@ test('new roots share concurrency and rolling change limits', () => {
   expect(checkExecution(waiting,{...other,checkpoint:'start'}).ok).toBe(false);
   expect(checkExecution(waiting,{...other,checkpoint:'start',now:60001}).ok).toBe(true);
 });
+
+test("A020: personal and shared ceilings include replacement IDs and Guardian",()=>{
+  const attempt=(state:typeof running,userId:string,id:string,kind:SafetyInput['kind']='model')=>{
+    const request={...input,userId,rootTaskId:id,callId:id,kind,limits:{perUser:1,concurrentModels:2}};
+    const queued=checkExecution(state,request);
+    expect(queued.ok).toBe(true);
+    return checkExecution(queued.state,{...request,checkpoint:'start'});
+  };
+  const first=attempt(initialSafety(),'alice','a');
+  expect(first.ok).toBe(true);
+  expect(attempt(first.state,'alice','b','guardian').reason).toBe('CONCURRENCY');
+  const second=attempt(first.state,'bob','c');
+  expect(second.ok).toBe(true);
+  expect(attempt(second.state,'carol','d').reason).toBe('CONCURRENCY');
+});

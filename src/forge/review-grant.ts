@@ -14,8 +14,9 @@ import type {RevisionStore} from "./storage";
 const id=z.string().trim().min(1).max(255);
 const positive=z.number().int().positive();
 const config=z.strictObject({
+  externalTransfer:z.literal("anthropic"),
   installationId:id,accountId:id,teamId:id,projectId:id,issueId:id,generation:z.number().int().nonnegative(),
-  expiresAt:positive,model:id,inputRate:z.number().int().nonnegative(),outputRate:z.number().int().nonnegative(),
+  expiresAt:positive,model:z.string().regex(/^claude-[a-z0-9-]+$/),inputRate:positive,outputRate:positive,
   maxInputTokens:positive,maxOutputTokens:positive,dailyCost:positive,dailyCalls:positive,rootCost:positive,rootCalls:positive
 });
 
@@ -49,7 +50,7 @@ export async function approvedReview(store:RevisionStore,task:ReleaseTask):Promi
   const original=await load();
   if(!original || original.dailyLimit===0 || (task.qa &&
     !isDeepStrictEqual(task.qa.basis,sourceBasis(original.facts,original.policy.version)))) return null;
-  const selected=selectModel("Standard",[{...p,mode:"Standard"}],await activeModels(),Math.min(p.rootCost,p.dailyCost));
+  const selected=selectModel("Standard",[{...p,mode:"Standard"}],await activeModels([p.model]),Math.min(p.rootCost,p.dailyCost));
   if(!selected?.maxCost || !current()) return null;
   const visible=async(owner:string,site:string,id:string)=>owner===accountId && site===installationId &&
     id===issueId && isDeepStrictEqual(original,await load());

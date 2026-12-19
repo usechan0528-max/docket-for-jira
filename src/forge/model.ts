@@ -1,3 +1,4 @@
+import { chat, list } from "./anthropic";
 import { z } from "zod";
 import { quoteCost, type Meter } from "../domain/budget.js";
 
@@ -13,9 +14,9 @@ export type ModelPolicy = z.infer<typeof policy>;
 export type ModelMode = "Auto" | ModelPolicy["mode"];
 export type ModelSelection = ModelPolicy & { maxCost: number };
 
-export async function activeModels(): Promise<string[]> {
+export async function activeModels(ids:readonly string[]): Promise<string[]> {
   try {
-    const { models } = await (await import("@forge/llm")).list();
+    const { models } = await list(ids);
     return models.filter(item => item.status === "active").map(item => item.model);
   } catch {
     return [];
@@ -31,6 +32,7 @@ export function selectModel(mode: ModelMode, policies: readonly ModelPolicy[],
     if (!parsed.success) continue;
     const p = parsed.data;
     if ((mode !== "Auto" && p.mode !== mode) || !available.includes(p.model)) continue;
+    if (!p.inputRate || !p.outputRate) continue;
     const maxCost = quoteCost(p.maxInputTokens, p.maxOutputTokens, p.inputRate, p.outputRate);
     if (maxCost !== null && maxCost <= costLimit) return { ...p, maxCost };
   }
@@ -87,17 +89,16 @@ export async function callModel(selection: ModelSelection, facts: readonly {sour
 
   let actualCost: number | null = null;
   try {
-    const response = await (await import("@forge/llm")).chat({
+    const response = await chat({
       model: selected.model, messages, max_completion_tokens: selected.maxOutputTokens
     });
     // Metering survives malformed or truncated assistant output.
     const usage = usageSchema.safeParse(response.usage);
-    if (usage.success) {
-      record?.({model:selected.model,inputTokens:usage.data.input_tokens,outputTokens:usage.data.output_tokens});
-      actualCost = quoteCost(usage.data.input_tokens, usage.data.output_tokens, selected.inputRate, selected.outputRate);
-      if (usage.data.input_tokens > selected.maxInputTokens || usage.data.output_tokens > selected.maxOutputTokens)
-        return { actualCost, output: null };
-    }
+    if (!usage.success) return {actualCost,output:null};
+    record?.({model:selected.model,inputTokens:usage.data.input_tokens,outputTokens:usage.data.output_tokens});
+    actualCost = quoteCost(usage.data.input_tokens, usage.data.output_tokens, selected.inputRate, selected.outputRate);
+    if (usage.data.input_tokens > selected.maxInputTokens || usage.data.output_tokens > selected.maxOutputTokens)
+      return { actualCost, output: null };
     const content = responseSchema.parse(response).choices[0]!.message.content;
     const json = typeof content === "string" ? content : content.map(part => part.text).join("");
     const output = outputSchema.parse(JSON.parse(json));
@@ -145,7 +146,13 @@ export async function reviewCompletion(selection:ModelSelection,role:"qa"|"pm",i
   const fail=():never=>{throw Error("REVIEW_UNAVAILABLE");};
   if(!selected || !selected.maxCost || selected.maxCost!==selection.maxCost) return fail();
   const instruction=role==="qa" ? [
-    "Extract requests as JSON {candidates,claims}, both arrays. Quote exact substrings.",
+    "Extract requests as JSON {candidates,claims}, both arrays. Quote exact substrings. No markdown.",
+    "Separate independently requested deliverables. Use only explicit mentions from the request as responders.",
+    "Without a mentioned responder use assignment unknown and responderIds []. A promise is not approval.",
+    "Only link claims to requests from earlier sources. Never invent a date, identity or a separate source.",
+    "For a single source return claims: [] even if paragraphs describe a conversation.",
+    "Use only listed fields. Omit optional fields instead of null. Copy contiguous quotes without ellipses.",
+    "Use separate units for independently reportable checks. Never expand or paraphrase quoted text.",
     "Each candidate has sourceId (source id), revision, unit (zero-based integer per source), quote,",
     "kind (approval, delivery, answer, action, promise or review), assignment (single, any, all, role or unknown),",
     "responderIds (array of account IDs) and deliverable (short English label).",
@@ -160,7 +167,7 @@ export async function reviewCompletion(selection:ModelSelection,role:"qa"|"pm",i
   ];
   if(Buffer.byteLength(JSON.stringify(messages),"utf8")>selected.maxInputTokens) return fail();
   try{
-    const result=await (await import("@forge/llm")).chat({model:selected.model,messages,max_completion_tokens:selected.maxOutputTokens});
+    const result=await chat({model:selected.model,messages,max_completion_tokens:selected.maxOutputTokens});
     const usage=usageSchema.parse(result.usage);
     record({model:selected.model,inputTokens:usage.input_tokens,outputTokens:usage.output_tokens});
     if(usage.input_tokens>selected.maxInputTokens || usage.output_tokens>selected.maxOutputTokens) return fail();

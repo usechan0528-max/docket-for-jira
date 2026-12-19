@@ -24,6 +24,7 @@ interface RecordState extends Job {
   result?:z.infer<typeof proposal>;
 }
 export interface Gate {
+  userId?:string;
   area?:Area;
   now:number;
   authorized:boolean;
@@ -37,7 +38,7 @@ export interface Gate {
 }
 export interface Ledger {
   controls?:ControlState;
-  admissions?:{callId:string;enqueuedAt:number;area?:Area}[];
+  admissions?:{callId:string;enqueuedAt:number;area?:Area;delegationDepth?:number;depthLimit?:number}[];
   safety:ReturnType<typeof initialSafety>;
   budget:ReturnType<typeof initialBudget>;
   jobs:RecordState[];
@@ -82,7 +83,14 @@ function check(state:Ledger,job:Job,gate:Gate,checkpoint:SafetyInput["checkpoint
     return {ok:false,state:state.safety,reason:"ACCESS_DENIED"};
   if (!admitted(state,job,checkpoint==="enqueue"?gate.now:undefined,gate.area))
     return {ok:false,state:state.safety,reason:"STOPPED"};
-  return checkExecution(state.safety,{...job,checkpoint,now:gate.now,
+  const userId=gate.userId ?? (gate.area?.kind==="personal" ? gate.area.ownerAccountId : undefined);
+  if (checkpoint!=="enqueue" && gate.safetyLimits?.maxDelegationDepth!==undefined) {
+    const depth=state.admissions?.find(j=>j.callId===job.callId)?.delegationDepth;
+    if (depth===undefined || !Number.isSafeInteger(gate.safetyLimits.maxDelegationDepth) ||
+        depth>gate.safetyLimits.maxDelegationDepth)
+      return {ok:false,state:state.safety,reason:"INVALID_PARENT"};
+  }
+  return checkExecution(state.safety,{...job,userId,checkpoint,now:gate.now,
     authorized:gate.authorized && gate.inputVersion===job.inputVersion,
     approvalValid:gate.approvalValid,limits:gate.safetyLimits,appEvent:gate.appEvent,resultFingerprint});
 }
@@ -117,9 +125,15 @@ export function advanceRun(state:Ledger, event:Event, gate:Gate):Ledger {
     if ((existing && existing.parentTaskId!==job.parentTaskId) ||
         (job.taskId===job.rootTaskId && job.parentTaskId!==undefined)) throw Error("INVALID_PARENT");
     let ancestor=job;
-    for (let depth=0;ancestor.taskId!==job.rootTaskId;depth++) {
+    const requested=gate.safetyLimits?.maxDelegationDepth ?? 3;
+    if (!Number.isSafeInteger(requested) || requested<0) throw Error("INVALID_PARENT");
+    const ceiling=(id?:string)=>state.admissions?.find(a=>a.callId===id)?.depthLimit ?? 3;
+    let depthLimit=Math.min(3,requested,ceiling(root?.callId));
+    let delegationDepth=0;
+    for (;ancestor.taskId!==job.rootTaskId;delegationDepth++) {
       const parent=family.find(j=>j.taskId===ancestor.parentTaskId);
-      if (!parent || depth>=3 || ancestor.deadline>parent.deadline) throw Error("INVALID_PARENT");
+      depthLimit=Math.min(depthLimit,ceiling(parent?.callId));
+      if (!parent || delegationDepth>=depthLimit || ancestor.deadline>parent.deadline) throw Error("INVALID_PARENT");
       ancestor=parent;
     }
     if (new Set([...family.map(j=>j.taskId),job.taskId]).size>9) throw Error("CHILD_LIMIT");
@@ -129,7 +143,7 @@ export function advanceRun(state:Ledger, event:Event, gate:Gate):Ledger {
     const queued=check(state,job,gate,"enqueue");
     if (!queued.ok) throw Error(queued.reason);
     return {...state,safety:queued.state,admissions:[...(state.admissions??[]),
-      {callId:job.callId,enqueuedAt:gate.now,area:gate.area}],jobs:[...state.jobs,{...job,phase:"queued"}]};
+      {callId:job.callId,enqueuedAt:gate.now,area:gate.area,delegationDepth,depthLimit}],jobs:[...state.jobs,{...job,phase:"queued"}]};
   }
 
   const job=state.jobs.find(j=>j.callId===event.callId);

@@ -12,6 +12,11 @@ import type { OverviewViewModel, WorkspacePreferences } from "../../src/domain/o
  * Typed client contract connecting all 5 Track C live views to Track C's persistent Forge host
  * (src/forge/track-c-host.ts) or a mock/in-memory bridge during local testing.
  */
+export type SkillDraft={
+  name:string; kind:"Instruction"|"Action"|"Workflow"; origin?:string; source?:string;
+  steps:readonly {id:string;type:string;label:string}[]
+};
+export type SkillPreview=SkillExecutionResult & {expectedOutput?:string;requiredPermissions?:readonly string[]};
 export interface TrackCBridgeClient {
   // Studio & Deployments
   listDefinitions(scope: "personal" | "shared"): Promise<readonly StoredDefinition[]>;
@@ -83,10 +88,11 @@ export interface TrackCBridgeClient {
 
   // Skills
   listSkills(): Promise<readonly StoredSkillDefinition[]>;
-  saveSkill(input: { name: string; kind: "Instruction" | "Action" | "Workflow"; steps: readonly { id: string; type: string; label: string }[] }): Promise<StoredSkillDefinition>;
+  saveSkill(input: SkillDraft): Promise<StoredSkillDefinition>;
+  previewDraft?(draft:SkillDraft,inputs:Record<string,string>):Promise<SkillPreview>;
   publishSkill(skillId: string, expectedVersion: number): Promise<StoredSkillDefinition>;
   validateSkill(definition: Record<string, unknown>): Promise<SkillValidationResult>;
-  runSkill(skillId: string, inputs: Record<string, unknown>): Promise<SkillExecutionResult>;
+  runSkill(skillId: string, inputs: Record<string, unknown>): Promise<SkillPreview>;
   exportSkill(skillId: string, format: "json" | "markdown"): Promise<string>;
   importSkill(format: "json" | "markdown", content: string): Promise<StoredSkillDefinition>;
 
@@ -94,13 +100,14 @@ export interface TrackCBridgeClient {
   listKnowledge(scope: "personal" | "shared"): Promise<readonly StoredKnowledgeSource[]>;
   connectKnowledge(
     scope: "personal" | "shared",
-    input: { title: string; sourceType: string; referenceMode: "Live" | "Pinned"; content: string }
+    input: {sourceType:string;referenceMode:"Live"|"Pinned"} & ({title:string;content:string}|{reference:string})
   ): Promise<StoredKnowledgeSource>;
   searchKnowledge(scope: "personal" | "shared", keywords: readonly string[]): Promise<RetrieveChunksResult>;
   disconnectKnowledge(scope: "personal" | "shared", sourceId: string, revoke: boolean): Promise<void>;
   listMemoryState(projectId?:string): Promise<{
     readonly proposals: readonly MemoryProposal[];
     readonly memories: readonly LongTermMemoryEntry[];
+    readonly disabled?: readonly LongTermMemoryEntry[];
   }>;
   proposeMemory(agentId: string, text: string): Promise<MemoryProposal>;
   decideMemory(
@@ -109,6 +116,8 @@ export interface TrackCBridgeClient {
     memoryScope?: "project_only" | "agent_common",
     projectId?: string
   ): Promise<LongTermMemoryEntry | null>;
+  openKnowledge?(sourceId:string,chunkId:string,citedRevision:string):Promise<RetrieveChunksResult["chunks"][number]>;
+  editMemory?(memoryId:string,text:string,expectedVersion:number):Promise<LongTermMemoryEntry>;
   disableMemory(memoryId: string): Promise<void>;
   deleteMemory(memoryId: string): Promise<void>;
 

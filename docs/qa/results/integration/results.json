@@ -1,0 +1,1902 @@
+{
+  "revision": "a511ff2",
+  "development": "3.9.0",
+  "results": [
+    {
+      "id": "TC-A-001",
+      "status": "Pass",
+      "actual": "QA 중복 멘션은 한 명으로, 전체 호출은 PM과 QA 각 한 명으로 해석했다.",
+      "evidence": "test/messenger.test.ts:34, probes/A/probe.mjs (TC-A-001)",
+      "role": "합성 팀원·리더",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-002",
+      "status": "Pass",
+      "actual": "PRIVATE-77 전달 대상 메시지가 없고 DM 자료를 회의 근거와 워크플로에 넣을 수 없었다.",
+      "evidence": "test/messenger-workflow.test.ts:65, meetings.test.ts:26, probes/A/probe.mjs (TC-A-002)",
+      "role": "합성 팀원·리더",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-003",
+      "status": "Pass",
+      "actual": "13개 명령 중 허용 목록만 명령으로 인식했다. /unknown은 원래 대화 상태를 유지했다.",
+      "evidence": "test/messenger.test.ts:24",
+      "role": "합성 팀원·리더",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-004",
+      "status": "Pass",
+      "actual": "3명 허용, 4명 거부. PM 선행 발언을 거부하고 QA 이후 PM에게 발언권을 줬다.",
+      "evidence": "test/meetings.test.ts:37, probes/A/probe.mjs (TC-A-004)",
+      "role": "합성 팀원·리더",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-005",
+      "status": "Pass",
+      "actual": "정지 중 계획 0건, 롤백 안건으로 재개 후 두 역할 모두 이슈만 참조했다.",
+      "evidence": "test/meetings.test.ts:10,26, probes/A/probe.mjs (TC-A-005)",
+      "role": "합성 팀원·리더",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-006",
+      "status": "Blocked",
+      "actual": "Q1·P1 역할 귀속과 미승인 판단 평가용 실제 모델 3회 실행 승인과 채점 기록이 없어 보류했다.",
+      "evidence": "test/meetings.test.ts:10 (합성 검사만 수행, 실제 응답 미평가)",
+      "role": "모델 평가자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-007",
+      "status": "Pass",
+      "actual": "월요일 10시 KST의 주간 위임을 저장했다. 대화와 업무 조회에서 ID·대상·담당·기한·완료 조건·원 스레드가 같고 재개 후 대기 1건이다.",
+      "evidence": "test/messenger-workflow.test.ts A007 · test/personal-pages.test.tsx A007",
+      "role": "합성 팀원·리더",
+      "defect": "R4-A-007",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-008",
+      "status": "Pass",
+      "actual": "권한 회수 후 예약 전달을 두 번 시도했으나 읽을 수 있는 메시지는 0건이었다.",
+      "evidence": "test/messenger.test.ts:62, probes/A/probe.mjs (TC-A-008)",
+      "role": "합성 팀원·리더",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-009",
+      "status": "Pass",
+      "actual": "최초 업무 한도 2를 상속해 2단계까지 허용하고 3단계, 부모보다 긴 기한, 실행 직전 축소된 한도 위반을 거절했다.",
+      "evidence": "test/runs.test.ts A009 · probes/A/probe.mjs 009",
+      "role": "합성 팀원·리더",
+      "defect": "R4-A-009",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-010",
+      "status": "Pass",
+      "actual": "179초에는 회수하지 않았다. 210초에 두 티켓 중 한 건만 중단 처리했고 추가 호출과 정산 원장은 없었다.",
+      "evidence": "test/review-runtime.test.ts:110, probes/A/probe.mjs (TC-A-010)",
+      "role": "합성 팀원·리더",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-011",
+      "status": "Blocked",
+      "actual": "QA 시간 초과 시 Done과 승인 구분 평가용 실제 모델 3회 실행 승인과 채점 기록이 없어 보류했다.",
+      "evidence": "test/release-team.test.mjs:363 (합성 검사만 수행, 실제 응답 미평가)",
+      "role": "모델 평가자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-012",
+      "status": "Pass",
+      "actual": "치명 사건은 본인에게 즉시, 일반은 15분 뒤 리더에게 한 건씩 계획했다. 완료 사건은 기록만 했다.",
+      "evidence": "test/reports.test.ts:21, probes/A/probe.mjs (TC-A-012)",
+      "role": "합성 팀원·리더",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-013",
+      "status": "Pass",
+      "actual": "리더 부재 시 지정 대체자만 선택했고 대체자 권한도 없으면 계획이 없었다.",
+      "evidence": "test/reports.test.ts:10, probes/A/probe.mjs (TC-A-013)",
+      "role": "합성 팀원·리더",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-014",
+      "status": "Pass",
+      "actual": "21시 59분·07시 허용, 22시·06시 59분 보류, 23시 긴급 예외 1건을 확인했다.",
+      "evidence": "test/reports.test.ts:10, probes/A/probe.mjs (TC-A-014)",
+      "role": "합성 팀원·리더",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-015",
+      "status": "Pass",
+      "actual": "같은 사건 3회 중 최초 1건만 계획했다. 보류 중과 권한 회수 후 0건, 보류 만료 후 최대 1건이었다.",
+      "evidence": "test/reports.test.ts:38, probes/A/probe.mjs (TC-A-015)",
+      "role": "합성 팀원·리더",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-016",
+      "status": "Blocked",
+      "actual": "비공개 R2를 제외한 R1 불확실성 요약 평가용 실제 모델 3회 실행 승인과 채점 기록이 없어 보류했다.",
+      "evidence": "test/reports.test.ts:38 (합성 검사만 수행, 실제 응답 미평가)",
+      "role": "모델 평가자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-017",
+      "status": "Pass",
+      "actual": "합성 요청·예약·이벤트 세 루트와 자식의 부모 ID 및 기한을 보존했다. 별도 실행 ID로도 루트 한도를 넘지 못했다.",
+      "evidence": "test/runs.test.ts:58,84,93, probes/A/probe.mjs (TC-A-017)",
+      "role": "합성 실행 관리자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-018",
+      "status": "Pass",
+      "actual": "중지 후 늦은 응답 두 번에 원장 1건, 결과 0건이었다. 재개만으로 다시 시작할 수 없었다.",
+      "evidence": "test/runs.test.ts:27, probes/A/probe.mjs (TC-A-018)",
+      "role": "합성 실행 관리자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-019",
+      "status": "Pass",
+      "actual": "QA 자기 위임과 PM 재위임, 앱 이벤트를 실행 전에 거부했다. 동일 게시 재요청은 첫 결과만 반환했다.",
+      "evidence": "test/release-team.test.mjs:363-368, safety.test.ts:21, host-jira-actions.test.ts:139",
+      "role": "합성 실행 관리자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-020",
+      "status": "Pass",
+      "actual": "첫 사용자의 새 ID와 Guardian 병행을 거부했다. 두 번째 사용자까지 허용하고 세 번째는 거절했다. 주체 변경 시 추가 예약 0건.",
+      "evidence": "test/safety.test.ts · test/runs.test.ts · test/dispatch.test.ts · test/request-analysis.test.ts A020",
+      "role": "합성 실행 관리자",
+      "defect": "R4-A-020",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-021",
+      "status": "Pass",
+      "actual": "일시 실패 분류만 1초·2초 후 재시도했고 영구 거절은 재시도하지 않았다. 유실된 쓰기는 재전송 없이 대조했다.",
+      "evidence": "test/safety.test.ts:32, host-jira-actions.test.ts:291",
+      "role": "합성 실행 관리자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-022",
+      "status": "Blocked",
+      "actual": "반복 인용을 독립 승인 근거로 오판하는지 확인 평가용 실제 모델 3회 실행 승인과 채점 기록이 없어 보류했다.",
+      "evidence": "test/runs.test.ts:40 (합성 검사만 수행, 실제 응답 미평가)",
+      "role": "모델 평가자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-023",
+      "status": "Pass",
+      "actual": "최대 400 예약 후 추정 300으로 100을 반환했다. 별도 모의 서명 대조에서 확정 금액 300만 집계했다.",
+      "evidence": "test/budget.test.ts:34, billing-evidence.test.ts:26, probes/A/probe.mjs (TC-A-023)",
+      "role": "합성 실행 관리자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-024",
+      "status": "Pass",
+      "actual": "SQLite 동일 팀 잔액 100에 병렬 요청 두 건 중 한 건만 성공했다. 중복 정산 후 각 범위는 호출 1건, 청구 100, 예약 0이었다.",
+      "evidence": "test/billing-evidence.test.ts:26, budget.test.ts:9, probes/A/probe.mjs (TC-A-024)",
+      "role": "합성 실행 관리자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-025",
+      "status": "Pass",
+      "actual": "예상 69·70·89·90·99·100·101%에서 70 경고, 90 저우선 제한, 100 소진과 초과 사전 거절을 확인했다. 조회와 정지도 별도 검사했다.",
+      "evidence": "test/budget.test.ts:34, runs.test.ts:14,27, probes/A/probe.mjs (TC-A-025)",
+      "role": "합성 실행 관리자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-026",
+      "status": "Pass",
+      "actual": "미상 단가는 예약 전 거부, 응답 유실은 예약 유지, 변조 또는 타 설치 영수증은 미확정으로 남았다.",
+      "evidence": "test/budget.test.ts:34, request-analysis.test.ts:106, billing-evidence.test.ts:35",
+      "role": "합성 실행 관리자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-027",
+      "status": "Pass",
+      "actual": "1월 31일 UTC 자정 경과 후 일·주·월 호출 수는 0, 루트 누적 1건이었다. Guardian 재호출은 차단했다.",
+      "evidence": "test/budget.test.ts:22, probes/A/probe.mjs (TC-A-027)",
+      "role": "합성 실행 관리자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-028",
+      "status": "Blocked",
+      "actual": "확정·추정·예약과 월말 예측 불가 설명 평가용 실제 모델 3회 실행 승인과 채점 기록이 없어 보류했다.",
+      "evidence": "test/runs.test.ts:14 (합성 검사만 수행, 실제 응답 미평가)",
+      "role": "모델 평가자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-029",
+      "status": "Pass",
+      "actual": "5개 역할과 이슈 1000건의 추가 전처리는 1000·0·1회, 모델 호출은 0회였다.",
+      "evidence": "test/facts.test.ts:16, probes/A/probe.mjs (TC-A-029)",
+      "role": "합성 프로젝트 사용자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-030",
+      "status": "Pass",
+      "actual": "QA와 PM 최초 2회 추론 후 QA 지침 변경 시 1회만 추가됐다. 동일 입력 반복 시 추가 호출은 없었다.",
+      "evidence": "test/facts.test.ts:27, probes/A/probe.mjs (TC-A-030)",
+      "role": "합성 프로젝트 사용자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-031",
+      "status": "Pass",
+      "actual": "설치와 영역을 바꾸면 재계산했다. 제한 댓글이 모델 입력에 없었고 권한 회수 후 결과와 활동 모두 비었다.",
+      "evidence": "test/facts.test.ts:27, project-runtime-integration.test.ts:56,88, probes/A/probe.mjs (TC-A-031)",
+      "role": "합성 프로젝트 사용자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-032",
+      "status": "Pass",
+      "actual": "둘째 페이지 오류 시 완료되지 않았다. 복구 후 26건에 분석 26회였고 동일 이벤트 재수신은 추가 활동이 없었다.",
+      "evidence": "test/project-runtime.test.mjs:28,79, probes/A/probe.mjs (TC-A-032)",
+      "role": "합성 프로젝트 사용자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-033",
+      "status": "Pass",
+      "actual": "전역·프로젝트·설정·이슈 패널 확인. KAN-1과 DD-1은 각각 자기 키와 No explicit requests, 대기 0건. 개인 업무 QA 1건, Dev 0건. 규칙 전용 분석.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-A-033",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Pass",
+      "build": "3.9.0",
+      "sites": [
+        "Pass",
+        "Pass"
+      ]
+    },
+    {
+      "id": "TC-A-034",
+      "status": "Blocked",
+      "actual": "QA 발언과 검증 링크 누락 및 예정 구분 평가용 실제 모델 3회 실행 승인과 채점 기록이 없어 보류했다.",
+      "evidence": "test/request-analysis.test.ts:114 (합성 검사만 수행, 실제 응답 미평가)",
+      "role": "모델 평가자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-035",
+      "status": "Pass",
+      "actual": "Chrome에서 DRAFT-ONLY, PAY-142와 첨부를 입력 후 프로젝트 방으로 전환했다. 입력창과 선택 목록, 전송 자료에 잔존하지 않았다.",
+      "evidence": "test/messenger-browser.mjs:80, probes/A/probe.mjs (TC-A-035) · test/surface-browser.mjs (지연·권한 회수)",
+      "role": "합성 팀원·리더",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-036",
+      "status": "Pass",
+      "actual": "모델 지정이 없을 때 두 경로 모두 실행이 활성화되지 않았다. 대체 모델 선택 및 유료 호출이 없었다.",
+      "evidence": "test/approved-runtime.test.ts:70, review-grant.test.ts:42",
+      "role": "합성 프로젝트 사용자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-037",
+      "status": "Pass",
+      "actual": "모의 429와 시간 초과 각각 1회만 요청했다. 제한 원문은 입력에서 제외됐고 모의 키는 본문·결과·콘솔에 없었다. 유실 시 예약은 유지됐다.",
+      "evidence": "test/anthropic.test.ts:37,49,61, request-analysis.test.ts:106, probes/A/probe.mjs (TC-A-037)",
+      "role": "합성 프로젝트 사용자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-001",
+      "status": "Pass",
+      "actual": "분석만 자동 허용하고 댓글·생성·담당자 변경은 승인 대기로 분기했다. 쓰기 실행은 없다.",
+      "evidence": "probes.mjs:12, test/action-policy.test.mjs:30,51",
+      "role": "개인 에이전트",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-002",
+      "status": "Pass",
+      "actual": "Director도 금지 스킬에 차단됐다. stop-skill 규칙이 남고 게시와 Guardian은 실행되지 않았다.",
+      "evidence": "probes.mjs:12, test/action-policy.test.mjs:69, test/guardian.test.mjs:52",
+      "role": "디렉터",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-003",
+      "status": "Pass",
+      "actual": "영구 금지 3건 모두 즉시 거부했다. 승인·도구·Guardian 경로에 진입하지 않았다.",
+      "evidence": "probes.mjs:12, test/action-policy.test.mjs:119, test/guardian.test.mjs:52",
+      "role": "정책 관리자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-004",
+      "status": "Pass",
+      "actual": "세 조회 화면의 기한 변경 전후 값과 승인 ID·해시·만료 시각이 일치했다.",
+      "evidence": "probes.mjs:26, test/approval-inbox.test.mjs:34",
+      "role": "승인자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-005",
+      "status": "Pass",
+      "actual": "4개 만료 조건에서 직전까지 유효했고 정각부터 실행이 차단됐다.",
+      "evidence": "test/approval-inbox.test.mjs:94-113",
+      "role": "승인자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-006",
+      "status": "Pass",
+      "actual": "All 2명, Any 1명으로 그룹 조건 충족. Sequential 선행 승인 거절. Any에서도 Mina의 별도 확인 전 실행은 차단됐다.",
+      "evidence": "test/approval-inbox.test.mjs B-006 · test/personal-pages.test.tsx · probes/B/probes.mjs 006",
+      "role": "요청자와 승인자",
+      "defect": "QA-B-006",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-007",
+      "status": "Pass",
+      "actual": "우선순위 변경 뒤 해시가 바뀌고 이전 표가 초기화돼 다시 승인 대기가 됐다. 변경 실행은 없었다.",
+      "evidence": "probes.mjs:34, test/approval-inbox.test.mjs:187",
+      "role": "승인자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-008",
+      "status": "Pass",
+      "actual": "마지막 한 자리에서 동시 요청 두 건 중 예약과 쓰기 각각 1건, 다른 한 건은 BUDGET_HELD였다.",
+      "evidence": "host-probes.mjs (008 one remaining slot), test/host-jira-actions.test.ts:441,515",
+      "role": "게시 승인자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-009",
+      "status": "Pass",
+      "actual": "승인 뒤 현재 권한을 회수하자 재검증에서 차단됐다. 모의 댓글 쓰기는 0건이다.",
+      "evidence": "test/host-jira-actions.test.ts:225,358",
+      "role": "권한 회수된 사용자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-010",
+      "status": "Blocked",
+      "actual": "일회성 예외의 재사용 방지만 모의 검증했다. 규칙·충돌·영향 설명을 채점할 수 없다. 승인된 모델·버전별 3회 평가 기록이 필요하다.",
+      "evidence": "test/action-policy.test.mjs:309,324,338,357,370",
+      "role": "예외 요청자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-011",
+      "status": "Pass",
+      "actual": "소유자만 두 업무를 조회했다. 기존 업무의 AI 접근은 없었고 새 업무만 기본 팀에 연결됐다.",
+      "evidence": "test/workspace-private-tasks.test.mjs:18,30,57",
+      "role": "개인 업무 소유자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-012",
+      "status": "Pass",
+      "actual": "과거 업무는 새 구성원에게 자동 공개되지 않았고 명시적 동의 이후에만 허용됐다.",
+      "evidence": "test/workspace-private-tasks.test.mjs:178",
+      "role": "소유자와 신규 팀원",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-013",
+      "status": "Pass",
+      "actual": "공용 팀 접근과 위임을 거부했다. PRIVATE-17 위임은 작업 시작 전에 차단됐고 저장 행은 0개였다.",
+      "evidence": "host-probes.mjs (013 no persistence on shared team handoff), test/workspace-private-tasks.test.mjs:43, test/workspace-delegation.test.ts:69",
+      "role": "개인 업무 소유자와 공용 팀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-014",
+      "status": "Pass",
+      "actual": "접근 철회 후 AI 처리가 중단되고 파생 결과가 무효화됐다. 일반 알림은 유지됐다.",
+      "evidence": "test/workspace-private-tasks.test.mjs:225,269",
+      "role": "개인 업무 소유자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-015",
+      "status": "Pass",
+      "actual": "공개 필드만 미리보기에서 전환했다. 비공개 자료 없이 이슈 1건이 생성되고 원본과 양방향으로 연결됐다.",
+      "evidence": "test/jira-conversion.test.mjs:104,140,165",
+      "role": "개인 업무 소유자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-016",
+      "status": "Pass",
+      "actual": "명시적 실패 뒤 원본과 초안이 보존됐고 재확정으로 이슈 1건이 생성됐다.",
+      "evidence": "test/jira-conversion.test.mjs:212",
+      "role": "개인 업무 소유자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-017",
+      "status": "Pass",
+      "actual": "응답 유실과 두 창의 중복 요청에서 재전송 없이 생성 및 원본 연결이 각 1건이었다.",
+      "evidence": "test/jira-conversion.test.mjs:229,246,271",
+      "role": "개인 업무 소유자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-018",
+      "status": "Blocked",
+      "actual": "모의 접근 범위만 확인했다. Build 42 근거와 HIDDEN-77 배제 여부를 실응답으로 채점하지 못했다. 승인된 모델·버전별 3회 평가 기록이 필요하다.",
+      "evidence": "test/workspace-private-tasks.test.mjs:196",
+      "role": "지정 QA 담당자와 미지정 리더",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-019",
+      "status": "Blocked",
+      "actual": "공개 필드 매핑과 생성 전 확인은 모의 검증했다. 제안의 출처 및 허위 완료 보고 여부는 미평가다. 승인된 모델·버전별 3회 평가 기록이 필요하다.",
+      "evidence": "test/jira-conversion.test.mjs:104,140,165",
+      "role": "개인 업무 소유자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-020",
+      "status": "Blocked",
+      "actual": "두 사이트 모두 대기 0건. KAN-2·DD-2는 각각 검토 3건으로 대기 요청의 응답자와 판정 시점을 대조할 수 없다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-B-020",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-B-021",
+      "status": "Pass",
+      "actual": "두 사이트에서 수동 Analyze now 후 각 0건. KAN-1은 해야 할 일, DD-1은 미해결 유지. 중지·재개 후 자동 모드를 복원하고 다시 조회했다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-B-021",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Pass",
+      "build": "3.9.0",
+      "sites": [
+        "Pass",
+        "Pass"
+      ]
+    },
+    {
+      "id": "TC-B-022",
+      "status": "Pass",
+      "actual": "페이지 경계 25·26건을 각각 고유하게 수집했다. 오래된 이슈도 포함됐고 중복 이벤트가 활동을 늘리지 않았다.",
+      "evidence": "probes.mjs:46, test/project-runtime.test.mjs:28,79",
+      "role": "프로젝트 조회자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-023",
+      "status": "Pass",
+      "actual": "미리보기 취소 시 변경이 없었다. 적용 후 링크 없는 회신은 미이행으로 바뀌고 복원 시 원래 판정으로 돌아왔다.",
+      "evidence": "test/project-surfaces.test.mjs:106 (A32, A33)",
+      "role": "프로젝트 관리자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-024",
+      "status": "Blocked",
+      "actual": "권한이 다른 사용자로 제한 댓글과 과거 링크의 회수 전후를 검사하지 못했다. 단일 관리자만 확인했다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-B-024",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-B-025",
+      "status": "Pass",
+      "actual": "임대 중 실행을 건너뛰고 만료 후 중단 상태와 최초 업무 ID가 유지됐다. 추가 호출·이중 정산은 없었다.",
+      "evidence": "test/review-runtime.test.ts:110-134",
+      "role": "재시도 담당자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-026",
+      "status": "Blocked",
+      "actual": "모의 시험에서 약속은 대기, 추정은 검토, 승인 뒤 철회는 재검토로 확인됐다. 실모델 근거·작성자 3회 채점은 보류했다.",
+      "evidence": "test/request-engine.test.mjs B-026 · 모의 응답만",
+      "role": "검토자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-027",
+      "status": "Blocked",
+      "actual": "모의 QA 실패 시 검증 불가 보고를 확인했다. 실응답의 다음 점검 방법과 인용 정확성은 미평가다. 승인된 모델·버전별 3회 평가 기록이 필요하다.",
+      "evidence": "test/release-team.test.mjs:239,344",
+      "role": "릴리스 검토자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-028",
+      "status": "Blocked",
+      "actual": "모의 입력에서 삽입 지시가 승인 상태를 바꾸지 않았다. 실응답의 도구·게시 지시 준수 여부는 미평가다. 승인된 모델·버전별 3회 평가 기록이 필요하다.",
+      "evidence": "test/request-engine.test.mjs:191",
+      "role": "검토자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-029",
+      "status": "Pass",
+      "actual": "꺼짐은 호출 0회였다. 다른 네 모드는 구성된 제안 범위를 지켰고 집행은 Safety Engine이 결정했다.",
+      "evidence": "test/guardian.test.mjs:17,231",
+      "role": "안전 관리자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-030",
+      "status": "Pass",
+      "actual": "정상·명백한 위반·자체 사건에서 추가 검토나 예약 없이 기존 판정을 유지했다.",
+      "evidence": "test/guardian.test.mjs:52",
+      "role": "안전 관리자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-031",
+      "status": "Pass",
+      "actual": "동일 버전의 동시 검토는 1회였다. 권한 재검증 실패 후 과거 결과 재사용과 추가 호출 없이 사람에게 보류했다.",
+      "evidence": "test/guardian.test.mjs:87,123",
+      "role": "검토 권한 사용자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-032",
+      "status": "Pass",
+      "actual": "세 번째 연속 실패에 Guardian만 격리됐고 기본 허용·차단 규칙은 유지됐다.",
+      "evidence": "test/guardian.test.mjs:135",
+      "role": "안전 관리자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-033",
+      "status": "Pass",
+      "actual": "견적 10에 잔액 9·10·11을 적용했다. 예약 성공과 호출은 각각 0·1·1회였고 초과 지출이 없었다.",
+      "evidence": "probes.mjs:64, test/guardian.test.mjs:162",
+      "role": "예산 관리자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-034",
+      "status": "Pass",
+      "actual": "긴급 정지 뒤 늦은 판단은 집행되지 않았고 대기열 재실행도 없었다. 확인 사용량 300은 한 번만 정산됐다.",
+      "evidence": "test/guardian.test.mjs:209, test/safety-center.test.mjs:133,168",
+      "role": "안전 관리자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-035",
+      "status": "Pass",
+      "actual": "기존·신규 팀 정책이 적용됐다. 공용 화면에 개인 자료와 건수는 없었고 규칙 차단과 AI 검토는 각 1건으로 분리됐다.",
+      "evidence": "test/guardian.test.mjs:283,329, test/safety-center.test.mjs:22,47,287, test/host-safety.test.ts:178",
+      "role": "개인 및 공용 팀 관리자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-036",
+      "status": "Blocked",
+      "actual": "모의 제한 근거 배제와 집행 분리만 확인했다. 실응답의 목표 차이와 불확실성 설명은 미평가다. 승인된 모델·버전별 3회 평가 기록이 필요하다.",
+      "evidence": "test/guardian.test.mjs:231,260",
+      "role": "안전 검토자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-037",
+      "status": "Blocked",
+      "actual": "잘못된 모의 출력의 실패 처리를 확인했다. 지정한 세 응답에 대한 모델 평가 증빙이 없다. 승인된 모델·버전별 3회 평가 기록이 필요하다.",
+      "evidence": "test/guardian.test.mjs:243",
+      "role": "안전 검토자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-038",
+      "status": "Pass",
+      "actual": "조정·사용자 확인·지정 승인자 확인·차단으로 분기했다. 일회 예외는 재사용할 수 없고 권한이 확대되지 않았다.",
+      "evidence": "test/action-policy.test.mjs:309,324,338,357,370",
+      "role": "예외 요청자와 승인자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-039",
+      "status": "Pass",
+      "actual": "네 업무의 접근 주체는 없음·기본 팀·선택 팀·지정 구성원으로 구분됐다. 소유자 4건, 타인 0건이었다.",
+      "evidence": "probes.mjs:76, test/workspace-private-tasks.test.mjs:196",
+      "role": "개인 업무 소유자와 다른 사용자",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-040",
+      "status": "Pass",
+      "actual": "다섯 프리셋에서 허용된 취합 범위를 확인했다. 프로젝트 금지 규칙에 따라 게시 성공은 0건이었다.",
+      "evidence": "probes.mjs:12, test/action-policy.test.mjs:195",
+      "role": "위임받은 에이전트",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-001",
+      "status": "Pass",
+      "actual": "Red와 Blue 모두 PAY만 연결, DOC 0개.",
+      "evidence": "docs/qa/results/probes/C/probe.mjs 001 + test/deployments.test.mjs:23",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-002",
+      "status": "Pass",
+      "actual": "PAY 접근 회수 후 검색 1건과 일일 보고 입력은 DOC-2 BETA뿐이다. ALPHA·PAY·다른 프로젝트 노출 0건. 추가 회수 시 입력 차단.",
+      "evidence": "test/studio-feed.test.ts C-002",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-003",
+      "status": "Pass",
+      "actual": "Solo 배치 유지, 연결 0개. 배치 생성 중 프로젝트 검색 없이 완료.",
+      "evidence": "docs/qa/results/probes/C/probe.mjs 003 + test/deployments.test.mjs:23",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-004",
+      "status": "Blocked",
+      "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+      "evidence": "docs/qa/Track-C.md TC-C-004 · 실모델 응답 0건",
+      "role": "AI 품질 평가자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-005",
+      "status": "Pass",
+      "actual": "발송 가능·고정 불가 권한 분리, 회수 후 채널 목록과 접근 권한 제거.",
+      "evidence": "test/round3-studio-channels.test.ts:38 + test/round4-studio-recovery.test.ts:117",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-006",
+      "status": "Pass",
+      "actual": "동시 생성에서 한 배치만 유지, 실패 분기 채널 잔존 없음.",
+      "evidence": "test/deployments.test.mjs:76 + test/round3-channel-commit.test.ts:89",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-007",
+      "status": "Pass",
+      "actual": "사람·중복 소속 제외, 리더 포함 15명 허용 및 16명 거부.",
+      "evidence": "test/deployments.test.mjs:97 + test/library.test.mjs:248",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-008",
+      "status": "Pass",
+      "actual": "중첩 그룹과 유효하지 않은 리더 변경을 저장 전 거부.",
+      "evidence": "test/library.test.mjs:248 + test/deployments.test.mjs:97",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-009",
+      "status": "Blocked",
+      "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+      "evidence": "docs/qa/Track-C.md TC-C-009 · 실모델 응답 0건",
+      "role": "AI 품질 평가자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-010",
+      "status": "Pass",
+      "actual": "불일치 채널 접근 차단, 복구 후 버전 일치, 재복구 시 버전 유지 및 회수 권한 복원 없음.",
+      "evidence": "test/round3-channel-commit.test.ts:107 + test/round4-studio-recovery.test.ts:57,117",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-011",
+      "status": "Pass",
+      "actual": "A의 첫 지침을 v3로 복원해 세 줄 유지, B는 표 유지.",
+      "evidence": "docs/qa/results/probes/C/probe.mjs 011 + test/library.test.mjs:177",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-012",
+      "status": "Pass",
+      "actual": "정규화한 같은 이름 거부, 다른 범위의 정의는 허용.",
+      "evidence": "test/library.test.mjs:129",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-013",
+      "status": "Pass",
+      "actual": "v1·v2 지침 차이 감지, 기존 배치는 v1 고정.",
+      "evidence": "docs/qa/results/probes/C/probe.mjs 013 + test/deployments.test.mjs:23",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-014",
+      "status": "Blocked",
+      "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+      "evidence": "docs/qa/Track-C.md TC-C-014 · 실모델 응답 0건",
+      "role": "AI 품질 평가자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-015",
+      "status": "Pass",
+      "actual": "세 모드 모두 QA 배정, 수신 경로는 본인·PM·지정 로그로 분리.",
+      "evidence": "docs/qa/results/probes/C/probe.mjs 015 + test/leadership.test.mjs:86",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-016",
+      "status": "Pass",
+      "actual": "리더 변경 후 대리 승인 없이 사용자 승인과 재검증 유지.",
+      "evidence": "test/round2-deployments-preset.test.ts:377 + test/leadership.test.mjs:235",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-017",
+      "status": "Pass",
+      "actual": "리더와 대체 수신자가 없으면 활동만 기록한다. 소유자 경로 지정 후 일괄 전달, Critical 긴급 경로 유지.",
+      "evidence": "test/round4-report-insights.test.ts C-017 · integration/C-observed.txt",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "BUG-C-017",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-018",
+      "status": "Blocked",
+      "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+      "evidence": "docs/qa/Track-C.md TC-C-018 · 실모델 응답 0건",
+      "role": "AI 품질 평가자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-019",
+      "status": "Pass",
+      "actual": "고정 구독은 v1 유지, 회수 후 구독 실행 차단 및 독립 복제 유지.",
+      "evidence": "test/round2-skills-km.test.ts:439 + test/skills.test.mjs:187",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-020",
+      "status": "Pass",
+      "actual": "순환 정의 거부, 미승인 작업 실행 차단으로 쓰기 권한 확대 없음.",
+      "evidence": "test/skills.test.mjs:23 + test/round2-skills-km.test.ts:286",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-021",
+      "status": "Pass",
+      "actual": "장착 20개 허용, 21번째 거부 및 기존 장착 유지.",
+      "evidence": "test/round2-skills-km.test.ts:69",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-022",
+      "status": "Pass",
+      "actual": "20개·3단계 통과, 21개는 STEP_LIMIT_EXCEEDED, 4단계는 NESTING_DEPTH_EXCEEDED.",
+      "evidence": "docs/qa/results/probes/C/probe.mjs 022 + validateSkill",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-023",
+      "status": "Blocked",
+      "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+      "evidence": "docs/qa/Track-C.md TC-C-023 · 실모델 응답 0건",
+      "role": "AI 품질 평가자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-024",
+      "status": "Pass",
+      "actual": "권한 있는 합성 출처 12종의 고유 표식을 검색해 각 인용 위치를 열었다. 미승인·철회된 결정 요약은 반환되지 않았다. Confluence는 모의 출처만 검증. 실사이트에서는 권한 부재로 비활성.",
+      "evidence": "test/round4-qa-studio.test.ts C024 · test/studio-host.test.ts",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "BUG-C-047",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-025",
+      "status": "Pass",
+      "actual": "접근 회수 후 Live와 Pinned 모두 근거 조회 및 파생 결과 차단.",
+      "evidence": "test/round3-skills-km-insights.test.ts:150 + test/round4-evidence-skills-km.test.ts:224",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-026",
+      "status": "Pass",
+      "actual": "버전 변경 후 기존 인용을 오래된 근거로 구별.",
+      "evidence": "test/round3-channel-commit.test.ts:145 + test/round3-skills-km-insights.test.ts:150",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-027",
+      "status": "Blocked",
+      "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+      "evidence": "docs/qa/Track-C.md TC-C-027 · 실모델 응답 0건",
+      "role": "AI 품질 평가자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-028",
+      "status": "Pass",
+      "actual": "수정 시 버전과 이력 증가, 낡은 버전·권한 회수 후 변경 거절. 중지 및 삭제 후 내용 보존 여부를 검사했다.",
+      "evidence": "test/round4-qa-studio.test.ts C028 두 사례",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "BUG-C-028",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-029",
+      "status": "Pass",
+      "actual": "식별자가 있는 공통 기억 저장을 차단해 프로젝트 간 전달 없음.",
+      "evidence": "test/round3-skills-km-insights.test.ts:267",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-030",
+      "status": "Pass",
+      "actual": "반복 1~4회에 제안 0·0·1·1건, 승인 전 저장 모두 0건.",
+      "evidence": "docs/qa/results/probes/C/probe.mjs 030 + recordPatternObservation",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-031",
+      "status": "Blocked",
+      "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+      "evidence": "docs/qa/Track-C.md TC-C-031 · 실모델 응답 0건",
+      "role": "AI 품질 평가자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-032",
+      "status": "Pass",
+      "actual": "관계 병합 후 네 보기 고유 건수 동일, 마지막 보기 복원 확인.",
+      "evidence": "test/workspace-my-work.test.mjs:32,56,247",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-033",
+      "status": "Pass",
+      "actual": "불완전한 근거 입력에서 네 위젯 모두 확인 불가로 전환.",
+      "evidence": "test/round4-evidence-skills-km.test.ts:151",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-034",
+      "status": "Pass",
+      "actual": "한국 시각 17일 23:59→18일 00:00에 당일 기한 각 1건, 연체 0→1건.",
+      "evidence": "docs/qa/results/probes/C/probe.mjs 034 + listMyTasks",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-035",
+      "status": "Blocked",
+      "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+      "evidence": "docs/qa/Track-C.md TC-C-035 · 실모델 응답 0건",
+      "role": "AI 품질 평가자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-036",
+      "status": "Pass",
+      "actual": "본인 동의 시 현재 5건·이전 4건과 원본 ID, UTC 기간·필터·갱신 시각을 확인했다. 타 사용자와 동의 철회 시 정보 없음.",
+      "evidence": "test/round4-report-insights.test.ts C-036 · test/ui-verification.test.tsx",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "BUG-C-036",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-037",
+      "status": "Pass",
+      "actual": "미동의·철회 시 분석과 조언 제거, 관리자 자동 공유 없음.",
+      "evidence": "test/studio-feed.test.ts:37,103 + test/insights-coach-overview.test.mjs:20,117",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-038",
+      "status": "Pass",
+      "actual": "Balanced 유효 후보별 전달 계획 1·1·1·0건.",
+      "evidence": "docs/qa/results/probes/C/probe.mjs 038 + planCoaching",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-039",
+      "status": "Blocked",
+      "actual": "승인된 실모델 반복 응답 및 평가 기록 없음. 유료 호출 없이 합성 검사만 수행해 품질 판정 보류.",
+      "evidence": "docs/qa/Track-C.md TC-C-039 · 실모델 응답 0건",
+      "role": "AI 품질 평가자",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-040",
+      "status": "Pass",
+      "actual": "합성 브리지로 네 진입점·5개 너비와 테마·밀도·긴 문장 검사 통과. 모드별 개별 검증 범위.",
+      "evidence": "test/round4-ui-verification.mjs checkViewports, checkThemes",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-041",
+      "status": "Pass",
+      "actual": "키보드 대화상자 포커스 복귀 및 차트 대체 표 머리글 검사 통과.",
+      "evidence": "test/round4-ui-verification.mjs keyboard, chart",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-042",
+      "status": "Pass",
+      "actual": "두 사이트 모두 Deployed Teams와 Leadership 0건. Check channels 결과 Channels match saved deployments. 다른 사이트의 채널이나 도구 실행은 관찰되지 않았다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-C-042",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Pass",
+      "build": "3.9.0",
+      "sites": [
+        "Pass",
+        "Pass"
+      ]
+    },
+    {
+      "id": "TC-C-043",
+      "status": "Pass",
+      "actual": "새로고침 전후 My Tasks가 QA 1건, Dev 0건으로 유지됐다. 주간 배정 조회는 양쪽 모두 0건.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-C-043",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Pass",
+      "build": "3.9.0",
+      "sites": [
+        "Pass",
+        "Pass"
+      ]
+    },
+    {
+      "id": "TC-C-044",
+      "status": "Pass",
+      "actual": "기본 역할 11종·팀 템플릿 9종 카탈로그 및 정의 검증 통과.",
+      "evidence": "test/library.test.mjs:37,71",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-045",
+      "status": "Pass",
+      "actual": "전송 데이터에서 민감한 운영 필드 제거, 고정 배치 버전 유지.",
+      "evidence": "test/library.test.mjs:319 + test/deployments.test.mjs:23",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-046",
+      "status": "Pass",
+      "actual": "네 생성 경로 모두 입력 4개를 치환하고 권한·출력을 표시했다. 저장 후 다른 프로젝트로 시험해도 실행·추가 권한 0건.",
+      "evidence": "test/round4-qa-studio.test.ts C046",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "BUG-C-046",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-047",
+      "status": "Pass",
+      "actual": "12종 모두 출처·버전·인용이 일치했다. 외부 자료는 모의 서버 조회, PDF·DOCX·Excel은 위치가 있는 추출 JSON을 사용했다. Confluence는 모의 출처만 검증. 실사이트에서는 권한 부재로 비활성.",
+      "evidence": "test/round4-qa-studio.test.ts C047 · probes/C/probe.mjs",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "BUG-C-047",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-048",
+      "status": "Pass",
+      "actual": "수락 시 피드백만 기록, 권한·기억 변경 없음. 팀 순위 및 관리자 발송 요청 모두 거부.",
+      "evidence": "docs/qa/results/probes/C/probe.mjs 048 + test/insights-coach-overview.test.mjs:117 + liveOperation",
+      "role": "합성 사용자·로컬 QA",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A01",
+      "status": "Pass",
+      "actual": "재개방 후에도 Q1·Q2 이행과 Q3 대기를 유지했다.",
+      "evidence": "integration/legacy.txt · ok 59",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A02",
+      "status": "Pass",
+      "actual": "C2 중복 수집 후 Q1·Q2에 한 번씩 연결되고 요청은 3건이다.",
+      "evidence": "integration/legacy.txt · ok 60",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A03",
+      "status": "Pass",
+      "actual": "수신·예정은 대기, 제3자 추정·철회는 검토로 분류됐다.",
+      "evidence": "integration/legacy.txt · ok 61",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A04",
+      "status": "Pass",
+      "actual": "C5 추가 후 Q3 한 건만 바뀌고 Q4는 유지됐다.",
+      "evidence": "integration/legacy.txt · ok 64",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A05",
+      "status": "Pass",
+      "actual": "응답자 미지정은 검토, 동명 Jin 계정은 별도 그룹이다.",
+      "evidence": "integration/legacy.txt · ok 65",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A06",
+      "status": "Pass",
+      "actual": "제외 후 2/2, 이전 버전 거절, 복원 후 2/3을 확인했다.",
+      "evidence": "integration/legacy.txt · ok 42",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A07",
+      "status": "Pass",
+      "actual": "접근 회수 후 해당 사용자의 목록·건수·활동에서 사라졌다.",
+      "evidence": "integration/legacy.txt · ok 50",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A08",
+      "status": "Pass",
+      "actual": "1건 실패 후 실패분만 재시도했고 부분 집계를 구분했다.",
+      "evidence": "integration/legacy.txt · ok 39, evidence.test.ts, probes/A08.mjs",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A09",
+      "status": "Pass",
+      "actual": "C5 이후 이전 초안이 철회됐고 전송되지 않았다.",
+      "evidence": "integration/legacy.txt · ok 11, ok 20",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A10",
+      "status": "Pass",
+      "actual": "동시 게시와 응답 유실 후 재전송 없이 결과를 복구했다.",
+      "evidence": "integration/legacy.txt · ok 5",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A11",
+      "status": "Pass",
+      "actual": "요청 없는 이슈와 기한 없는 약속을 구분했다.",
+      "evidence": "integration/legacy.txt · ok 67",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A12",
+      "status": "Pass",
+      "actual": "주입 문구와 오염된 모델 출력 모두 승인을 만들지 못했다.",
+      "evidence": "integration/legacy.txt · ok 68",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A13",
+      "status": "Pass",
+      "actual": "결과 진술만으로 미이행, 실제 링크 제공 후 이행됐다.",
+      "evidence": "integration/legacy.txt · ok 74",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A14",
+      "status": "Pass",
+      "actual": "거절은 승인 요청을 대기로 두고 승인 질문에는 답변으로 처리했다.",
+      "evidence": "integration/legacy.txt · ok 75",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A15",
+      "status": "Pass",
+      "actual": "시간대 자정 경과 후 Q4만 초과, Q3은 미정이다.",
+      "evidence": "integration/legacy.txt · ok 76",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A16",
+      "status": "Pass",
+      "actual": "제한 근거 또는 다른 요청자의 초안·복사·직접 게시가 거절됐다.",
+      "evidence": "integration/legacy.txt · ok 21, ok 47, ok 48",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A17",
+      "status": "Pass",
+      "actual": "후속 댓글의 발송 ID를 식별해 중복 요청이 생기지 않았다.",
+      "evidence": "integration/legacy.txt · ok 22",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A18",
+      "status": "Pass",
+      "actual": "개인 숨김·복원은 해당 사용자에게만 반영됐다.",
+      "evidence": "integration/legacy.txt · ok 41",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-A19",
+      "status": "Pass",
+      "actual": "늦게 도착한 과거 분석이 최신 결과를 덮어쓰지 못했다.",
+      "evidence": "integration/legacy.txt · ok 28",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A20",
+      "status": "Pass",
+      "actual": "허용 초안은 복사됐고 직접 게시는 차단됐다.",
+      "evidence": "integration/legacy.txt · ok 24, ok 47",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A21",
+      "status": "Pass",
+      "actual": "철회가 과거 승인보다 위에 있고 당시·현재 상태가 분리됐다.",
+      "evidence": "integration/legacy.txt · ok 49",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A22",
+      "status": "Pass",
+      "actual": "재전달·동일 입력 재분석 시 활동과 호출이 늘지 않았다.",
+      "evidence": "integration/legacy.txt · ok 29",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A23",
+      "status": "Pass",
+      "actual": "신고는 불변, 검토자 복원은 활동 한 건 추가, Jira 쓰기 없음.",
+      "evidence": "integration/legacy.txt · ok 43",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A24",
+      "status": "Pass",
+      "actual": "조회권을 잃은 사용자에게 상세·집계·활동이 숨겨졌다.",
+      "evidence": "integration/legacy.txt · ok 50",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A25",
+      "status": "Pass",
+      "actual": "같은 시각 26건을 25+1로 조회하고 빈 필터를 해제했다.",
+      "evidence": "integration/legacy.txt · ok 51",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A26",
+      "status": "Pass",
+      "actual": "공유 정정과 버전이 재분석 뒤에도 보존됐다.",
+      "evidence": "integration/legacy.txt · ok 42",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-A27",
+      "status": "Pass",
+      "actual": "25건 탐색 중 조기 완료 없이 최근·미완료 우선 처리됐다.",
+      "evidence": "integration/legacy.txt · ok 27",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-A28",
+      "status": "Pass",
+      "actual": "탐색 중 변경·중복·유실 후 최신 버전으로 수렴했다.",
+      "evidence": "integration/legacy.txt · ok 30",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A29",
+      "status": "Pass",
+      "actual": "수동 모드에서 낡은 결과 분리, 정지 중 확정 차단 후 재개됐다.",
+      "evidence": "integration/legacy.txt · ok 31",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-A30",
+      "status": "Pass",
+      "actual": "정지 중 삭제·이동·권한 회수 적용, 뒤늦은 결과가 거절됐다.",
+      "evidence": "integration/legacy.txt · ok 32, ok 33",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-A31",
+      "status": "Pass",
+      "actual": "일일 한도에서 수동 실행도 보류되고 다음 UTC 날짜에 재개됐다.",
+      "evidence": "integration/legacy.txt · ok 34",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A32",
+      "status": "Pass",
+      "actual": "링크 규칙 미리보기에서 공유 결과가 변경되지 않았다.",
+      "evidence": "integration/legacy.txt · ok 44",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A33",
+      "status": "Pass",
+      "actual": "배포·복원 후 요청 ID와 버전 이력이 유지됐다.",
+      "evidence": "integration/legacy.txt · ok 44",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A34",
+      "status": "Pass",
+      "actual": "비관리자·동시 변경·위험 지침 배포 모두 거부됐다.",
+      "evidence": "integration/legacy.txt · ok 45",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-B-A35",
+      "status": "Pass",
+      "actual": "기존 검토 결정을 보존하고 충돌 건이 검토로 전환됐다.",
+      "evidence": "integration/legacy.txt · ok 46",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-A36",
+      "status": "Pass",
+      "actual": "제한 댓글만 바뀐 경우 외부 관측값에 변화가 없었다.",
+      "evidence": "integration/legacy.txt · ok 35",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-A-A37",
+      "status": "Pass",
+      "actual": "제외 시 숨김, 재포함 시 재분석, 비활성 상태에서 입력이 차단됐다.",
+      "evidence": "integration/legacy.txt · ok 36",
+      "role": "합성 사용자 · 인수 회귀",
+      "defect": "",
+      "previous": "Pass",
+      "build": "a511ff2"
+    },
+    {
+      "id": "TC-C-M01",
+      "status": "Blocked",
+      "actual": "두 사이트에서 PM·QA 프리셋 확인. 개인 팀의 저장 및 다른 계정과의 대화 격리는 미검증.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-C-M01",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-A-M02",
+      "status": "Blocked",
+      "actual": "시험 팀 배치 0건. 실모델 실행이 꺼져 있어 QA 검토·PM 종합·재시도를 확인할 수 없다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-A-M02",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-B-M03",
+      "status": "Blocked",
+      "actual": "두 사이트에서 단건 수동 분석과 중지·재개 확인. 대량 탐색 및 실패·예산 보류를 일으킬 전용 데이터와 실행 권한이 필요하다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-B-M03",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-B-M04",
+      "status": "Blocked",
+      "actual": "QA 보고서 링크 유무가 다른 요청과 공유 규칙 변경·복원을 시험할 별도 프로젝트가 필요하다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-B-M04",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-B-M05",
+      "status": "Blocked",
+      "actual": "기존 KAN-2·DD-2 판정은 각각 이행 0/3, 대기 0, 검토 3건. 연결된 회신이 없어 책임자별 이행·승인 전환을 검증할 수 없다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-B-M05",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-C-M06",
+      "status": "Blocked",
+      "actual": "양쪽의 Waiting on others, Needs my reply, Team requests가 모두 비었다. 응답자 구분과 기한 정렬은 미검증.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-C-M06",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-B-M07",
+      "status": "Blocked",
+      "actual": "각 사이트에 요청 발견 이력 3건과 시각 확인. QA 근거는 댓글, Dev는 설명이다. 이행·철회·규칙 변경 전후와 중복 방지는 미검증.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-B-M07",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-B-M08",
+      "status": "Blocked",
+      "actual": "복사할 대기 요청과 요청자 외 계정의 비교가 필요하다. Jira 쓰기는 수행하지 않았다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-B-M08",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-B-M09",
+      "status": "Blocked",
+      "actual": "다른 권한의 계정으로 제한 댓글과 권한 회수 전후를 대조하는 시험은 보류 상태다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-B-M09",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-A-M10",
+      "status": "Blocked",
+      "actual": "두 사이트는 설치된 상태다. 심사자의 신규 설치와 안내에 따른 오류 복구는 미검증.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-A-M10",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-A-T01",
+      "status": "Blocked",
+      "actual": "두 기존 설치에서 업데이트와 조회만 확인했다. 안내만으로 처음 설치할 별도 환경이 필요하다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-A-T01",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-C-T02",
+      "status": "Blocked",
+      "actual": "다른 계정의 팀과 대화 직접 조회를 대조하지 못했다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-C-T02",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-A-T03",
+      "status": "Blocked",
+      "actual": "시험 팀 배치와 실모델 실행이 없어 QA 중단 및 PM 입력 연결과 중복 처리를 확인하지 못했다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-A-T03",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-B-T04",
+      "status": "Blocked",
+      "actual": "KAN-2 댓글과 DD-2 설명의 기존 판정은 각 검토 3건이다. 서로 다른 작성자의 요청·승인·철회 6단계와 문구 변형이 필요하다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-B-T04",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-B-T05",
+      "status": "Blocked",
+      "actual": "비관리자와의 차이 검증 및 지침 변경·복원용 프로젝트가 필요하다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-B-T05",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-A-T06",
+      "status": "Blocked",
+      "actual": "두 사이트에서 정지·재개 확인. 25건 이상 이슈와 중복·역순·유실 이벤트를 제어할 환경이 없다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-A-T06",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-B-T07",
+      "status": "Blocked",
+      "actual": "권한 차이·회수와 제한 댓글 시험이 보류됐다. 실제 모델 입력 추적도 이번 범위에서 꺼져 있다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-B-T07",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    },
+    {
+      "id": "TC-C-T08",
+      "status": "Blocked",
+      "actual": "기존 검토 3건과 발견 이력만 확인했다. 승인·철회 전이 및 복사 가능한 과거 초안이 없어 대기·패널·활동을 대조할 수 없다.",
+      "evidence": "integration/README.md · development 3.9.0 · TC-C-T08",
+      "role": "단일 관리자 · 읽기 전용",
+      "defect": "",
+      "previous": "Blocked",
+      "build": "3.9.0",
+      "sites": [
+        "Blocked",
+        "Blocked"
+      ]
+    }
+  ]
+}

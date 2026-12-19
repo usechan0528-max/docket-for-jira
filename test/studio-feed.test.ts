@@ -1,3 +1,5 @@
+import { initialReports, routeReport, type ReportPolicy } from "../src/domain/reports.js";
+import { liveOperation } from "../src/forge/studio-live.js";
 import * as taskFeed from "../src/forge/hosts/task-feed.js";
 import { DatabaseSync } from "node:sqlite";
 import { vi, expect, test } from "vitest";
@@ -141,4 +143,60 @@ test("live evidence is namespaced, includes approvals and fails closed on revoca
   expect(JSON.stringify(revoked)).not.toContain("issue:10");
   for(const id of ["waiting_on","approval_inbox","top_risks","work_status"])
     expect(revoked.widgets.find(w=>w.id===id)).toMatchObject({unavailable:true,items:[]});
+});
+
+test("C-002 recheck both projects before daily drafts, cross-project search and model preparation", async () => {
+  const revisions = createSqliteRevisions();
+  const day = 86_400_000;
+  let now = day - 1;
+  let complete = true;
+  const visible = new Set(["PAY-1", "DOC-2", "OTHER-3"]);
+  const rows = [["10","PAY-1","ALPHA"],["20","DOC-2","BETA"],["30","OTHER-3","GAMMA"]]
+    .map(([projectId, issueId, requestId]) => ({
+      projectId, issueId, requestId, bucket:"none" as const, kind:"answer" as const,
+      risks:[], dueDate:null, route:"/project/" + projectId + "/waiting/" + requestId
+    }));
+  const host = new TrackCPersistentHost(revisions, { nowMs:()=>now, ports:{
+    evidenceSnapshot: async () => ({
+      complete, fingerprint:"live", resourceIds:Array.from(visible, id=>"issue:"+id),
+      overview:{waitingOn:[],approvals:[],risks:[]}, waitingOnMe:[], waitingOnOthers:rows
+    })
+  }});
+  const {scope,actor} = (await host.resolveCaller(minaCtx,"personal"))!;
+  const draft = await host.saveDefinition(scope,{kind:"team",roleOrTemplateId:"release-review-preset",name:"Release",goal:"Check readiness"});
+  const team = await host.publishDefinition(scope,draft.definitionId,draft.version);
+  const record = await host.deployments.deploy(actor,scope,team as TeamDefinition,{
+    overrides:{projectIds:["10","20"]},activeSchedules:["daily"]
+  });
+  const {deploymentId} = record.deployment;
+  const context = {teamId:record.assignmentId,rootTaskId:"report",deadline:day*2};
+  const policy: ReportPolicy = {...context,actor:actor.accountId,owner:actor.accountId,now,
+    enabled:true,allowDraft:true,budgetAvailable:true,permitted:()=>true,offsetMinutes:0};
+  const search = (query:string) => host.searchTeamRequests(actor,deploymentId,query);
+  const first = await search("");
+  expect(first.count).toBe(2);
+  let state = initialReports();
+  for (const item of first.items) {
+    state = routeReport(state,{...context,taskId:"report",incidentId:item.requestId,version:1,
+      path:[],severity:"Low",sourceRefs:[item.requestId]},policy).state;
+  }
+  expect(state.pending).toHaveLength(2);
+  now = day;
+  visible.delete("PAY-1");
+  const result = await host.flushTeamReport(actor,deploymentId,"daily",state,policy);
+  expect(result.plans).toHaveLength(1);
+  expect(result.plans[0].sourceRefs).toEqual(["BETA"]);
+  const input = () => host.teamReportInput(actor,deploymentId,"daily",result.plans[0],policy);
+  expect(await input()).toEqual([{requestId:"BETA",issueId:"DOC-2",kind:"answer",bucket:"none"}]);
+  expect(await search("alpha")).toEqual({items:[],count:0});
+  const all = await liveOperation(host,scope,actor,"studio.requests.search",{deploymentId,query:""},async()=>true);
+  expect(all).toMatchObject({items:[{requestId:"BETA"}],count:1});
+  expect(JSON.stringify([all,result.plans])).not.toMatch(/ALPHA|PAY-1|GAMMA/);
+  await expect(host.flushTeamReport(actor,deploymentId,"unknown",state,policy)).rejects.toThrow();
+  await expect(host.flushTeamReport(actor,deploymentId,"daily",state,{...policy,enabled:false})).rejects.toThrow();
+  expect((await host.flushTeamReport(actor,deploymentId,"daily",state,{...policy,budgetAvailable:false})).plans).toHaveLength(0);
+  visible.clear();
+  await expect(input()).rejects.toThrow();
+  complete=false;
+  await expect(search("")).rejects.toThrow();
 });

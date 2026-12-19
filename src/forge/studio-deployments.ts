@@ -156,6 +156,9 @@ export interface ChannelRecoveryStatus {
   readonly revocationEpoch: number;
   readonly authoritativeAssignments: readonly TeamAssignment[];
   readonly recoveryAction: "none" | "republish_authoritative_channels";
+  readonly recommendedAction: "none" | "retry_interrupted_revocation" | "republish_authoritative_channels";
+  readonly pendingRevocationDetected: boolean;
+  readonly missingAssignmentIds: readonly string[];
   readonly recoveryExpectation: string;
 }
 
@@ -778,6 +781,12 @@ export class StudioDeploymentStore {
     if (!existing) {
       throw new DeploymentDomainError("NOT_AVAILABLE", "Deployment not found in this scope.");
     }
+    if (existing.deployment.status !== "Active") {
+      throw new DeploymentDomainError(
+        "NOT_AVAILABLE",
+        "Cannot modify an inactive or revoked deployment."
+      );
+    }
     if (existing.deployment.deploymentVersion !== expectedVersion) {
       throw new DeploymentDomainError(
         "VERSION_CONFLICT",
@@ -883,6 +892,12 @@ export class StudioDeploymentStore {
     if (!existing) {
       throw new DeploymentDomainError("NOT_AVAILABLE", "Deployment not found in this scope.");
     }
+    if (existing.deployment.status !== "Active") {
+      throw new DeploymentDomainError(
+        "NOT_AVAILABLE",
+        "Cannot modify an inactive or revoked deployment."
+      );
+    }
     if (existing.deployment.deploymentVersion !== expectedVersion) {
       throw new DeploymentDomainError(
         "VERSION_CONFLICT",
@@ -958,6 +973,12 @@ export class StudioDeploymentStore {
     const existing = index >= 0 ? prevState.deployments[index] : undefined;
     if (!existing) {
       throw new DeploymentDomainError("NOT_AVAILABLE", "Deployment not found in this scope.");
+    }
+    if (existing.deployment.status !== "Active") {
+      throw new DeploymentDomainError(
+        "NOT_AVAILABLE",
+        "Cannot modify an inactive or revoked deployment."
+      );
     }
     if (existing.deployment.deploymentVersion !== expectedVersion) {
       throw new DeploymentDomainError(
@@ -1141,6 +1162,12 @@ export class StudioDeploymentStore {
     if (!existing) {
       throw new DeploymentDomainError("NOT_AVAILABLE", "Deployment not found in this scope.");
     }
+    if (existing.deployment.status !== "Active") {
+      throw new DeploymentDomainError(
+        "NOT_AVAILABLE",
+        "Cannot modify an inactive or revoked deployment."
+      );
+    }
     if (existing.deployment.deploymentVersion !== expectedVersion) {
       throw new DeploymentDomainError(
         "VERSION_CONFLICT",
@@ -1203,10 +1230,27 @@ export class StudioDeploymentStore {
   ): Promise<ChannelRecoveryStatus> {
     const channelScope = assertScopeAccess(actor, scope, false);
     const state = await this.readState(channelScope);
-    const directory = await this.revisions.read<unknown>(channelScope, "messenger:deployments");
+    const directory = await this.revisions.read<{ rooms?: readonly { deploymentId?: string }[] }>(
+      channelScope,
+      "messenger:deployments"
+    );
     const actualChannelDirectoryVersion = directory?.version ?? 0;
     const authoritativeAssignments = buildActiveAssignments(state.deployments);
     const inSync = state.channelDirectoryVersion === actualChannelDirectoryVersion;
+    const observedAssignmentIds = new Set(
+      (directory?.value?.rooms ?? [])
+        .map((room) => room.deploymentId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0)
+    );
+    const missingAssignmentIds = authoritativeAssignments
+      .map((item) => item.assignmentId)
+      .filter((id) => !observedAssignmentIds.has(id));
+    const pendingRevocationDetected = !inSync && missingAssignmentIds.length > 0;
+    const recommendedAction = inSync
+      ? "none"
+      : pendingRevocationDetected
+        ? "retry_interrupted_revocation"
+        : "republish_authoritative_channels";
 
     return {
       scope,
@@ -1217,9 +1261,14 @@ export class StudioDeploymentStore {
       revocationEpoch: state.revocationEpoch,
       authoritativeAssignments,
       recoveryAction: inSync ? "none" : "republish_authoritative_channels",
+      recommendedAction,
+      pendingRevocationDetected,
+      missingAssignmentIds,
       recoveryExpectation: inSync
         ? "Deployment state and Messenger channel directory versions match."
-        : "Re-read both versions and call reconcileChannelDirectory to republish active assignments without reusing revoked assignment IDs."
+        : pendingRevocationDetected
+          ? "Active deployment channels are absent from Messenger (interrupted revocation suspected). Retry any failed revocation before restoring committed channels."
+          : "Re-read both versions and call reconcileChannelDirectory to republish active assignments without reusing revoked assignment IDs."
     };
   }
 
@@ -1248,6 +1297,9 @@ export class StudioDeploymentStore {
         revocationEpoch: prevState.revocationEpoch,
         authoritativeAssignments,
         recoveryAction: "none",
+        recommendedAction: "none",
+        pendingRevocationDetected: false,
+        missingAssignmentIds: [],
         recoveryExpectation: "Deployment state and Messenger channel directory versions match."
       };
     }
@@ -1279,6 +1331,9 @@ export class StudioDeploymentStore {
       revocationEpoch: nextState.revocationEpoch,
       authoritativeAssignments,
       recoveryAction: "none",
+      recommendedAction: "none",
+      pendingRevocationDetected: false,
+      missingAssignmentIds: [],
       recoveryExpectation: "Reconciled Messenger channel directory with Studio authoritative active deployments."
     };
   }

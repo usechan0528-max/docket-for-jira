@@ -27,6 +27,7 @@ export async function routeChat(store:RevisionStore,provider:RoomProvider,actor:
     const target={scopeKey,roomId,messageId:action.messageId};
     const bound=await runtime?.(actor,target);
     const service=bound ? new MessengerWorkflow(store,provider,Date.now,bound) : workflow;
+    if (action.event==="details") return {ok:true,workflow:await service.details(actor,target)};
     if (action.event==="status") return {ok:true,workflow:await service.status(actor,target)};
     const result=await service.advance(actor,target,action.event,change.data.requestId);
     if (bound) for (const intent of result.pending) await service.dispatch(actor,target,"enqueue",intent);

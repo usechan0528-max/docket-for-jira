@@ -134,3 +134,10 @@ test('late revocation, changed sources and emergency stop suppress publication w
     expect(await read()).toMatchObject({jobs:[{phase:'failed'}],budget:{calls:[{actualCost:4}]}});
   }
 });
+
+test('A020: shared request analysis binds the authenticated actor to the SQL reservation',async()=>{
+  const {grant,read,service}=scenario();
+  grant.safetyLimits={perUser:1};
+  await service.analyze(task);
+  expect((await read())?.safety.calls).toMatchObject([{userId:grant.actorId,perUser:1,status:'done'}]);
+});

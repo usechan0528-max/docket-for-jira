@@ -29,6 +29,33 @@ export interface CoachViewProps {
   readonly onExport: (format: CoachExportFormat) => void;
 }
 
+function utcTime(ms: number) {
+  const date = new Date(ms);
+  return Number.isFinite(date.valueOf()) ? date.toISOString().replace("T", " ").slice(0, 19) : "Unavailable";
+}
+
+function SampleDetails({ insights }: { insights: InsightsResult }) {
+  const { provenance, metrics } = insights;
+  if (!provenance || !metrics) return null;
+  return (
+    <details className="coach-muted" style={{ overflowWrap: "anywhere" }}>
+      <summary>Source and filters · {provenance.source}</summary>
+      <p>{provenance.filter} ({provenance.timeZone}) · Updated {utcTime(provenance.updatedAtMs)}</p>
+      {(["current", "previous"] as const).map(period => {
+        const { startMs, endMs } = provenance[period];
+        const ids = metrics[period === "current" ? "currentPeriod" : "previousPeriod"].sampleTaskIds;
+        return (
+          <p key={period}>
+            <strong>{period === "current" ? "Recent" : "Previous"} ({ids.length})</strong>
+            <br />{utcTime(startMs)} – {utcTime(endMs)}
+            {ids.length > 0 && <><br />{ids.join(", ")}</>}
+          </p>
+        );
+      })}
+    </details>
+  );
+}
+
 export function CoachView({
   scopeLabel,
   density,
@@ -121,6 +148,7 @@ export function CoachView({
                   </tr>
                 </tbody>
               </table>
+              <SampleDetails insights={insights} />
 
               <p className="coach-muted">
                 AI assistance:{" "}

@@ -18,6 +18,7 @@ export interface MemoryProposal {
 
 export interface LongTermMemoryEntry {
   readonly memoryId: string;
+  readonly history?: readonly {action:"edit";version:number;atMs:number}[];
   readonly scope: LibraryScope;
   readonly agentId: string;
   readonly memoryScope: LongTermMemoryScope;

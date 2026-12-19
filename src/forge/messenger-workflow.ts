@@ -34,6 +34,31 @@ function options(text:string) {
   return values;
 }
 
+// Only an explicit command authored in the current room can create a weekly plan.
+// The plan does not grant authority to spend or post on future occurrences.
+const days=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+function weeklyAssignment(text:string,threadId:string) {
+  const prefix=/^(?:@\S+\s+)+([A-Z][A-Z0-9_]*-\d+)\s+every\s+/i.exec(text);
+  if (!prefix) return;
+  const time=/^([a-z]+)\s+(\d{1,2})(?::(\d{2}))?\s+(KST|UTC)\s+([\s\S]+)$/i.exec(text.slice(prefix[0].length));
+  if (!time) deny();
+  const weekday=days.findIndex(day=>day.toLowerCase()===time[1]!.toLowerCase());
+  const hour=Number(time[2]), minute=Number(time[3]??0), zone=time[4]!.toUpperCase();
+  if (weekday<0 || hour>23 || minute>59 || !time[5]!.trim()) deny();
+  const schedule=days[weekday]+" "+String(hour).padStart(2,"0")+":"+String(minute).padStart(2,"0")+" "+zone;
+  return {
+    weekly:{target:prefix[1]!.toUpperCase(),schedule,threadId},
+    completion:time[5]!.trim(),
+    next(now:number) {
+      const offset=zone==="KST"?9*3600000:0;
+      const local=new Date(now+offset);
+      const day=local.getUTCDate()+(weekday-local.getUTCDay()+7)%7;
+      const due=Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),day,hour,minute)-offset;
+      return due>now?due:due+7*86400000;
+    }
+  };
+}
+
 type Actor = Parameters<RoomProvider>[0];
 type Location = z.infer<typeof location>;
 type Receipt = Awaited<ReturnType<CollaborationService["transition"]>>;
@@ -75,6 +100,7 @@ export class MessengerWorkflow {
         (message.command==="/meeting" && room.kind==="dm")) deny();
     const text=message.text.slice(message.command.length).trim();
     if (!text) deny();
+    const recurring=message.command==="/assign" ? weeklyAssignment(text,message.threadId??messageId) : undefined;
     const agents=room.members.filter(m=>m.kind==="agent").map(m=>m.id);
     if (!agents.length || message.targets.some(target=>!agents.includes(target))) deny();
     const readable=(target:string)=>channel.current() && channel.canSend &&
@@ -99,7 +125,8 @@ export class MessengerWorkflow {
     // Bind the deadline and generation once, even across simultaneous starts.
     const origin=existing?.value ?? await this.store.transition<Binding|null,Binding>(scope,key,null,old=>{
       if (!readable(accountId)) deny();
-      const state=old ?? {binding,deadline:this.clock()+86400000};
+      const now=this.clock();
+      const state=old ?? {binding,deadline:recurring?.next(now)??now+86400000};
       return {state,result:state};
     },guard);
     if (origin.binding!==binding) deny();
@@ -109,7 +136,7 @@ export class MessengerWorkflow {
     const context={taskId,rootTaskId:taskId,teamId:room.teamId,deadline:origin.deadline};
     const refresh=():CollaborationGrant=>({
       ...this.runtime?.reports,...context,scope,guard,owner:accountId,actor:accountId,
-      stopEpoch,approvalVersion:1,accessVersion:guard?.version ?? 1,now:this.clock(),
+      confirmed:!!recurring,stopEpoch,approvalVersion:1,accessVersion:guard?.version ?? 1,now:this.clock(),
       approvalValid:readable(accountId),enabled:channel.current() && (this.runtime?.current() ?? true),
       permitted:(target,refs)=>readable(target) && refs.length>0 && refs.every(validRef),
       shareable:ref=>room.kind!=="dm" && validRef(ref),
@@ -119,19 +146,19 @@ export class MessengerWorkflow {
       channel:accountId,fallback:accountId
     });
     const service=new CollaborationService(this.store,refresh);
-    const finish=async ({version,status,pending}:Receipt)=>{
+    const finish=async ({version,status,pending,assignment}:Receipt)=>{
       const latest=await this.provider(actor,roomId);
       const current=(await this.store.read<Ledger>({installationId,area:"execution"},"ledger"))?.value;
       if (!latest?.current() || latest.scopeKey!==scopeKey || !latest.canSend ||
           !message.dependencies.every(r=>latest.canRead(accountId,r)) ||
           channelGeneration(current,latest,taskId)!==generation || !readable(accountId)) deny();
-      return {taskId,version,status,pending};
+      return {taskId,version,status,pending,...(assignment?{assignment}:{})};
     };
-    return {service,refresh,finish,room,agents,message,text,ledger,context:{...context,path:[],sourceRefs:[source]}};
+    return {service,refresh,finish,recurring,room,agents,message,text,ledger,context:{...context,path:[],sourceRefs:[source]}};
   }
 
   async apply(actor:Actor,input:Location) {
-    const {service,finish,room,agents,message,text,context}=await this.open(actor,input,true);
+    const {service,finish,recurring,room,agents,message,text,context}=await this.open(actor,input,true);
     const base={expectedVersion:0,idempotencyKey:"start:"+context.taskId};
     const reportTo=actor.accountId;
     const first=text.split(/\s/,1)[0];
@@ -154,8 +181,13 @@ export class MessengerWorkflow {
     return finish(await service.transition({...base,type:"delegate",members,task:{...context,
       mode:settings.data.mode ?? (message.command==="/assign"?"full":"assist"),
       strategy:settings.data.strategy ?? (message.command==="/review" && members.length===2?"review":"auto"),
-      requester:reportTo,reportTo,goal:text,completion:"Return findings for owner review.",
-      origin:"messenger",recurrence:"once"}}));
+      requester:reportTo,reportTo,goal:text,completion:recurring?.completion??"Return findings for owner review.",
+      origin:"messenger",...(recurring?{weekly:recurring.weekly,recurrence:"weekly"}:{recurrence:"once"})}}));
+  }
+
+  async details(actor:Actor,input:Location) {
+    const {service,finish}=await this.open(actor,input);
+    return finish(await service.snapshot() ?? deny());
   }
 
   async status(actor:Actor,input:Location) {
@@ -234,7 +266,15 @@ export class MessengerWorkflow {
         if (!prior?.result || !fresh.ledger?.budget.calls.some(c=>c.id===prior.callId && c.status==="settled")) deny();
         return {sourceId,text:JSON.stringify(prior.result)};
       });
-      return runtime.authority(job,facts);
+      const authority=await runtime.authority(job,facts);
+      if(!authority) return null;
+      // Model discovery may outlive a recipient grant. Reopen after the network round trip.
+      const latest=await this.open(actor,input);
+      const check=latest.refresh();
+      if(!check.enabled || !check.approvalValid || check.stopEpoch!==job.stopEpoch ||
+         check.accessVersion!==grant.accessVersion || !check.permitted(job.target,job.sourceRefs) ||
+         latest.message.text!==fresh.message.text) return null;
+      return authority;
     });
     if (operation==="enqueue") return worker.enqueue(intentId);
     if (operation==="consume") return worker.consume(intentId);

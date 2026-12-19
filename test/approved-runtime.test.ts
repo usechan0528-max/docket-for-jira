@@ -3,7 +3,7 @@ import {createHash} from "node:crypto";
 import {workflowRuntime} from "../src/forge/workflow-runtime";
 import type {Job} from "../src/domain/runs";
 const sdk=vi.hoisted(()=>({list:vi.fn(),chat:vi.fn()}));
-vi.mock("@forge/llm",()=>sdk);
+vi.mock("../src/forge/anthropic",()=>sdk);
 const actor={installationId:"site",accountId:"owner"};
 const scope={area:"personal" as const,installationId:"site",ownerId:"owner"};
 const location={scopeKey:"key",roomId:"room",messageId:"msg"};
@@ -13,13 +13,13 @@ const job:Job={callId:"c",kind:"model",rootTaskId:root,taskId:root,teamId:"team"
   runId:"r",skillRunId:"s",agentRunId:"a",path:["qa"],action:"review",sourceRefs:[sourceId],
   inputVersion:"1",deadline:Date.now()+100000,stopEpoch:0};
 const facts=[{sourceId,text:"Check build"}];
-const policy={...actor,teamId:"team",area:"personal",roomId:"room",targets:["qa"],expiresAt:Date.now()+60000,
-  model:"approved",inputRate:1,outputRate:2,maxInputTokens:1024,maxOutputTokens:64,
+const policy={externalTransfer:"anthropic",...actor,teamId:"team",area:"personal",roomId:"room",targets:["qa"],expiresAt:Date.now()+60000,
+  model:"claude-approved",inputRate:1,outputRate:2,maxInputTokens:1024,maxOutputTokens:64,
   dailyCost:5000,dailyCalls:10,rootCost:2500,rootCalls:2,allowDraft:false};
 const enable=(patch={})=>vi.stubEnv("DOCKET_MODEL_GRANT",JSON.stringify({...policy,...patch}));
 afterEach(()=>{vi.unstubAllEnvs();vi.clearAllMocks();});
 test("no paid capability without an exact unexpired policy, owner, room and quote",async()=>{
-  for(const patch of [{expiresAt:0},{inputRate:null},{installationId:"foreign"},{roomId:"other"},{accountId:"other"},
+  for(const patch of [{externalTransfer:undefined},{inputRate:0},{expiresAt:0},{inputRate:null},{installationId:"foreign"},{roomId:"other"},{accountId:"other"},
     {inputRate:0,outputRate:0},{rootCost:1},{unknown:true}]){
     enable(patch);
     expect(await workflowRuntime(actor,location,scope)).toBeNull();
@@ -30,7 +30,7 @@ test("no paid capability without an exact unexpired policy, owner, room and quot
 });
 test("read-only authority binds the original source and ledger scopes and fences revocation",async()=>{
   enable();
-  sdk.list.mockResolvedValue({models:[{model:"approved",status:"active"}]});
+  sdk.list.mockResolvedValue({models:[{model:"claude-approved",status:"active"}]});
   const runtime=(await workflowRuntime(actor,location,scope))!;
   expect(await runtime.authority({...job,target:"pm"},facts)).toBeNull();
   expect(await runtime.authority({...job,rootTaskId:"other"},facts)).toBeNull();
@@ -46,7 +46,7 @@ test("read-only authority binds the original source and ledger scopes and fences
     message:{role:"assistant",content:JSON.stringify({sourceIds:[sourceId],conclusion:"Pending",uncertainty:"Unverified",nextAction:"Review"})}}]});
   const meter=vi.fn();
   expect(await permission.execute(undefined,meter)).toMatchObject({cost:90,result:{sourceIds:[sourceId]}});
-  expect(meter).toHaveBeenCalledWith({model:"approved",inputTokens:60,outputTokens:15});
+  expect(meter).toHaveBeenCalledWith({model:"claude-approved",inputTokens:60,outputTokens:15});
   enable({dailyCalls:1});
   expect(permission.current()).toBe(false);
   expect((await permission.execute()).result).toBeNull();
@@ -55,13 +55,13 @@ test("read-only authority binds the original source and ledger scopes and fences
 
 test("release prompts reject tool outputs and retain usage on invalid JSON",async()=>{
   const {reviewCompletion}=await import("../src/forge/model");
-  const selected={model:"approved",mode:"Standard" as const,inputRate:1,outputRate:2,
+  const selected={model:"claude-approved",mode:"Standard" as const,inputRate:1,outputRate:2,
     maxInputTokens:5000,maxOutputTokens:64,maxCost:5128};
   const record=vi.fn();
   sdk.chat.mockResolvedValue({usage:{input_tokens:125,output_tokens:5},choices:[{finish_reason:"stop",
     message:{role:"assistant",content:"not JSON",tool_calls:[{}]}}]});
   await expect(reviewCompletion(selected,"qa",{sources:[]},record)).rejects.toThrow();
-  expect(record).toHaveBeenCalledWith({model:"approved",inputTokens:125,outputTokens:5});
+  expect(record).toHaveBeenCalledWith({model:"claude-approved",inputTokens:125,outputTokens:5});
   sdk.chat.mockResolvedValue({choices:[{finish_reason:"stop",message:{role:"assistant",content:"{}"}}]});
   await expect(reviewCompletion(selected,"pm",{},record)).rejects.toThrow();
   expect(record).toHaveBeenCalledTimes(1);

@@ -32,6 +32,8 @@ export function ConnectedKnowledgeMemory({
   const [runWithoutMemory, setRunWithoutMemory] = useState(false);
   const [title, setTitle] = useState("Release Gate Notes");
   const [sourceType, setSourceType] = useState("markdown");
+  const [reference,setReference]=useState("");
+  const remote=/^(jira_|approved_decision)/.test(sourceType);
   const [referenceMode, setReferenceMode] = useState<"Live" | "Pinned">("Live");
   const [content, setContent] = useState("# QA Gate\nRequire QA report link before release.");
   const [queryText, setQueryText] = useState("");
@@ -49,7 +51,7 @@ export function ConnectedKnowledgeMemory({
       ]);
       setSources(srcList);
       setProposals(memState.proposals);
-      setMemories(memState.memories);
+      setMemories([...memState.memories,...("disabled" in memState?memState.disabled ?? []:[])]);
       setStatus("ready");
     } catch {
       setStatus("error");
@@ -74,20 +76,27 @@ export function ConnectedKnowledgeMemory({
           onSubmit={async (e) => {
             e.preventDefault();
             const connected = await client.connectKnowledge(scope, {
-              title,
-              sourceType,
-              referenceMode,
-              content
-            });
+              sourceType,referenceMode,...(remote?{reference}:{title,content})
+            }).catch(()=>null);
+            if(!connected || connected.syncStatus==="parse_failed")
+              return setNotice("Could not connect "+sourceType+". Check access, reference and source format.");
             setSources((prev) => [connected, ...prev.filter((s) => s.sourceId !== connected.sourceId)]);
             setNotice(`Connected "${connected.title}" (${connected.referenceMode}).`);
           }}
         >
           <div className="km-actions">
-            <label htmlFor="km-title">Title</label>
-            <input id="km-title" type="text" required value={title} onChange={(e) => setTitle(e.currentTarget.value)} />
+            {!remote && <><label htmlFor="km-title">Title</label>
+            <input id="km-title" type="text" required value={title} onChange={(e) => setTitle(e.currentTarget.value)} /></>}
             <label htmlFor="km-type">Type</label>
             <select id="km-type" value={sourceType} onChange={(e) => setSourceType(e.currentTarget.value)}>
+              <option value="jira_issue">Jira issue</option>
+              <option value="jira_comment">Jira comment</option>
+              <option value="jira_changelog">Jira history</option>
+              <option value="confluence" disabled>Confluence page (requires page read access)</option>
+              <option value="approved_decision">Approved decision</option>
+              <option value="pdf">PDF sections</option>
+              <option value="docx">DOCX sections</option>
+              <option value="excel">Excel rows</option>
               <option value="markdown">Markdown</option>
               <option value="txt">TXT</option>
               <option value="csv">CSV</option>
@@ -103,8 +112,16 @@ export function ConnectedKnowledgeMemory({
               <option value="Pinned">Pinned</option>
             </select>
           </div>
-          <label htmlFor="km-content">Source content</label>
-          <textarea id="km-content" rows={3} value={content} onChange={(e) => setContent(e.currentTarget.value)} />
+          {remote ? <label>Source reference
+            <input value={reference} required onChange={e=>setReference(e.currentTarget.value)}
+              placeholder={sourceType==="jira_issue"?"PAY-1":sourceType.startsWith("jira_")?"PAY-1:12345":"Decision ID"}/>
+          </label>:<>
+            <label htmlFor="km-content">Source content</label>
+            {["pdf","docx","excel"].includes(sourceType) && <small>Paste extracted JSON sections, for example {JSON.stringify([{
+              text:"Finding",locator:sourceType==="excel"?{sheet:"Q",row:2}:sourceType==="docx"?{section:"QA"}:{page:1}
+            }])}</small>}
+            <textarea id="km-content" rows={3} value={content} onChange={(e) => setContent(e.currentTarget.value)} />
+          </>}
           <button className="docket-primary" type="submit">
             Connect source
           </button>
@@ -169,6 +186,20 @@ export function ConnectedKnowledgeMemory({
                 </strong>
                 {stale.includes(chunk.chunkId) ?
                   <span className="docket-scope">Stale citation. Search again.</span> : <p>{chunk.quote}</p>}
+                {client.openKnowledge && !stale.includes(chunk.chunkId) && <button type="button" onClick={async()=>{
+                  const token=++retrieval.current;
+                  setSearchResults([]);
+                  setConflicts([]);
+                  const current=await client.openKnowledge!(chunk.sourceId,chunk.chunkId,chunk.revision).catch(()=>null);
+                  if(token!==retrieval.current) return;
+                  if(current){
+                    setSearchResults([current]);
+                    setNotice("Source verified · "+current.sourceType+" · "+JSON.stringify(current.locator));
+                  } else {
+                    setSources(prev=>prev.filter(s=>s.sourceId!==chunk.sourceId));
+                    setNotice("Citation unavailable. Search again.");
+                  }
+                }}>Open citation</button>}
                 {chunk.containsDirectivePattern && (
                   <span className="docket-scope">Untrusted directive quarantined as quote</span>
                 )}
@@ -232,9 +263,19 @@ export function ConnectedKnowledgeMemory({
           setProposals((prev) => prev.filter((p) => p.proposalId !== proposalId));
           setNotice("Proposal rejected (30-day cooldown active).");
         }}
+        onEditMemory={client.editMemory?async(mem,text)=>{
+          if(!text || text===mem.text) return;
+          const saved=await client.editMemory!(mem.memoryId,text,mem.version).catch(()=>null);
+          if(!saved) {
+            setMemories([]);
+            return setNotice("Edit unavailable. Reload memories and check access.");
+          }
+          setMemories(prev=>prev.map(m=>m.memoryId===saved.memoryId?saved:m));
+          setNotice("Memory updated.");
+        }:undefined}
         onDisableMemory={async (memoryId) => {
           await client.disableMemory(memoryId);
-          setMemories((prev) => prev.map((m) => (m.memoryId === memoryId ? { ...m, status: "Disabled" } : m)));
+          setMemories((prev) => prev.map((m) => (m.memoryId === memoryId ? { ...m, status: "Disabled", text:null } : m)));
         }}
         onDeleteMemory={async (memoryId) => {
           await client.deleteMemory(memoryId);

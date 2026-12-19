@@ -292,6 +292,7 @@ export class StudioSkillStore {
 
         const skill: StoredSkillDefinition = {
           ...input,
+          executionGrantsApplied:false,
           skillId,
           scope,
           version: 1,

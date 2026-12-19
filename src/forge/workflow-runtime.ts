@@ -7,9 +7,10 @@ import type {BudgetLimit} from "../domain/budget";
 const id=z.string().trim().min(1).max(255);
 const positive=z.number().int().positive();
 const policy=z.strictObject({
+  externalTransfer:z.literal("anthropic"),
   installationId:id,accountId:id,teamId:id,area:z.enum(["personal","project"]),
   projectId:id.optional(),roomId:id,targets:z.array(id).min(1).max(32),expiresAt:positive,
-  model:id,inputRate:z.number().int().nonnegative(),outputRate:z.number().int().nonnegative(),
+  model:z.string().regex(/^claude-[a-z0-9-]+$/),inputRate:positive,outputRate:positive,
   maxInputTokens:positive,maxOutputTokens:positive,dailyCost:positive,dailyCalls:positive,
   rootCost:positive,rootCalls:positive,allowDraft:z.boolean()
 });
@@ -47,7 +48,7 @@ export const workflowRuntime:RuntimeProvider=async(actor,location,scope)=>{
         scope.area==="project"?"project:"+scope.projectId:"user:"+actor.accountId]
         .map(scope=>({scope,period:"day",cost:p.dailyCost,calls:p.dailyCalls}));
       limits.push({scope:"root:"+root,period:"lifetime",cost:p.rootCost,calls:p.rootCalls});
-      const available=await activeModels();
+      const available=await activeModels([p.model]);
       return modelAuthority(async()=>({area,authorized:true,approvalValid:true,inputVersion:job.inputVersion,
         facts,mode,policies,available,costLimit,limits,current}))(job);
     }

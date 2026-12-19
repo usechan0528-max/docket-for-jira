@@ -2,7 +2,9 @@
 
 [PRD v0.3](../PRD.md) · [인수 시나리오](../ACCEPTANCE.md) · [첫 통합](../MVP_PRD.md) · [기존 자동화 대응표](../handoff/round-3-coverage.md) · [Excel 실행 원본](Docket-QA.xlsx)
 
-[4차 재시험 보고서](results/retest/README.md) · [최신 결과 Excel](results/retest/Docket-QA-R4-Retest.xlsx) · [초회 결과](results/README.md)
+[4차 통합 보고서](results/integration/README.md) · [통합 결과 Excel](results/integration/Docket-QA-R4-Integrated.xlsx) · [통합 원자료](results/integration/results.json) · [이전 재시험](results/retest/README.md) · [초회 결과](results/README.md)
+
+2026-12-19 · `codex/round-4-integration` · `a511ff2` · Forge development `3.9.0` · 로컬 133건과 두 사이트 공통 4건 통과. P0 차단 39건으로 출시 판단 보류.
 
 180건 중 137건 통과, 실패 0건, 차단 43건. 수행률 76.1%, 수행 기준 통과율 100%. 실모델 23건과 실사이트 20건은 차단 상태다.
 

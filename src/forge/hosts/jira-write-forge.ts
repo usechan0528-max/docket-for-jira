@@ -210,13 +210,23 @@ export function forgeTargetResolver(caller: Pick<Caller, "installationId">): Act
 
 /** Current Jira version of an approval target: the issue's `updated`, matching readTarget. */
 export async function forgeTargetVersion(target: { projectId: string; issueKey?: string }): Promise<string | null> {
-  if (!target.issueKey) {
-    const project = await getJson(route`/rest/api/3/project/${target.projectId}`);
-    return project ? "project" : null;
-  }
-  const issue = await getJson(route`/rest/api/3/issue/${target.issueKey}?fields=updated,project`);
-  const fields = obj(issue?.fields);
-  return str(obj(fields?.project)?.id) === target.projectId ? str(fields?.updated) : null;
+  // Only confirmed denial or removal is an empty answer. Propagate outages as incomplete evidence.
+  const path = target.issueKey
+    ? route`/rest/api/3/issue/${target.issueKey}?fields=updated,project`
+    : route`/rest/api/3/project/${target.projectId}`;
+  try {
+    const response = await api.asUser().requestJira(path, { headers: { Accept: "application/json" } });
+    if (response.status === 403 || response.status === 404) return null;
+    if (response.ok) {
+      const data = obj(await response.json());
+      const fields = obj(data?.fields);
+      const projectId = str(target.issueKey ? obj(fields?.project)?.id : data?.id);
+      if (projectId && projectId !== target.projectId) return null;
+      const version = target.issueKey ? str(fields?.updated) : "project";
+      if (projectId && version) return version;
+    }
+  } catch { /* Do not propagate Jira response details. */ }
+  throw Error("NOT_AVAILABLE");
 }
 
 const FIELD_TYPES: Readonly<Record<string, CreateField["type"]>> = { date: "date", priority: "priority" };

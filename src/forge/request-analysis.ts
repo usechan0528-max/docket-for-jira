@@ -44,7 +44,8 @@ function snapshot(grant:RequestGrant, interpreter:Interpreter, task:AnalysisTask
     facts.projectId,facts.issueId,facts.issueKey,facts.complete,policy.instructionsVersion ?? policy.version,policy.instructionsText,role,modelVersion,sources]);
   const revision=digest([inputVersion,policy,facts.status,grant.maxCost,grant.limits,grant.safetyLimits]);
   const scope={installationId:facts.installationId,area:'execution' as const};
-  const gate:Gate={...grant,inputVersion};
+  if (grant.userId!==undefined && grant.userId!==actorId) throw unavailable();
+  const gate:Gate={...grant,userId:actorId,inputVersion};
   return {facts,policy,scope,gate,inputVersion,revision,role,modelVersion,teamId,sources};
 }
 

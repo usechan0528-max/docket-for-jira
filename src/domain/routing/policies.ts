@@ -197,7 +197,7 @@ export function resolveReportRoute(input: ReportRouteInput): ResolvedReportRoute
       };
     }
     // Leader absent or paused -> use pre-configured safe fallback only
-    if (input.fallbackTarget === "activity_log_only") {
+    if (input.fallbackTarget !== "owner_dm") {
       return {
         recipientType: "activity_log",
         recipientId: input.ownerAccountId,

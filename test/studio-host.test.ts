@@ -3,12 +3,26 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { RevisionStore } from "../src/forge/storage";
 import { studioCall } from "../src/forge/studio-host";
 
+const confluence = vi.hoisted(() => vi.fn());
 const request = vi.hoisted(() => vi.fn());
 vi.mock("@forge/api", () => ({
-  default:{ asUser:()=>({requestJira:request}) },
+  default:{ asUser:()=>({requestJira:request,requestConfluence:confluence}) },
   route:(parts:TemplateStringsArray,...args:string[])=>String.raw(parts,...args)
 }));
 beforeEach(()=>{ request.mockReset(); });
+
+test("knowledge references read current Jira evidence as the caller on each request",async()=>{
+  const {revisions}=setup();
+  const call=(name:string,fields={})=>studioCall(revisions,ctx,"personal",{name,payload:{requestId:"q",...fields}});
+  request.mockResolvedValue({ok:true,json:async()=>({id:"12",body:{content:[{text:"Published requirements"}]}})});
+  expect(await call("knowledge.connect",{sourceType:"jira_comment",reference:"PAY-1:12",referenceMode:"Live"}))
+    .toMatchObject({ok:true,data:{sourceType:"jira_comment"}});
+  expect(request).toHaveBeenCalledWith("/rest/api/3/issue/PAY-1/comment/12");
+  expect(await call("knowledge.search",{keywords:["Published"]})).toMatchObject({data:{totalAccessibleCount:1}});
+  request.mockResolvedValue({ok:false});
+  expect(await call("knowledge.search",{keywords:["Published"]})).toMatchObject({data:{totalAccessibleCount:0}});
+  expect(await call("knowledge.list")).toMatchObject({data:[]});
+});
 
 const ctx = {
   accountId:"owner", cloudId:"site", installContext:"ari:cloud:jira::site/site",
@@ -176,4 +190,36 @@ test("personal overview derives project candidates from the user and rejects inc
     expect.objectContaining({id:"waiting_on",count:0})])}});
   expect(JSON.stringify(result)).not.toContain("unavailable");
   expect(request.mock.calls.some(([p])=>p.includes("projectId=20"))).toBe(true);
+});
+
+test("inconsistent final project pages never turn missing evidence into empty totals",async()=>{
+  const {revisions}=setup();
+  for(const page of [{total:2,values:[]},{startAt:1,values:[]},{values:[{id:"20"},{id:"20"}]},
+    {values:Array.from({length:51},(_,i)=>({id:String(i+1)}))}]){
+    request.mockImplementation(async(path:string)=>({ok:true,json:async()=>path.includes("project/search")
+      ? {isLast:true,...page} : {permissions:{BROWSE_PROJECTS:{havePermission:true}}}}));
+    const result=await studioCall(revisions,ctx,"personal",{name:"overview.get",payload:{requestId:"get"}});
+    expect(result).toMatchObject({ok:true,data:{widgets:expect.arrayContaining([
+      expect.objectContaining({id:"waiting_on",items:[],unavailable:true})])}});
+  }
+});
+
+test("channel recovery exposes only server advice without assignments or directory contents",async()=>{
+  const {liveOperation}=await import("../src/forge/studio-live");
+  const safe={inSync:false,stateVersion:2,expectedChannelDirectoryVersion:2,actualChannelDirectoryVersion:3,
+    revocationEpoch:1,recoveryAction:"republish_authoritative_channels",recommendedAction:"retry_interrupted_revocation",
+    pendingRevocationDetected:true};
+  const host={deployments:{getChannelRecoveryStatus:async()=>({...safe,missingAssignmentIds:["private"],
+    authoritativeAssignments:[{id:"private"}]})}};
+  expect(await liveOperation(host as never,{} as never,{} as never,"studio.channels.status",{},async()=>true))
+    .toEqual(safe);
+});
+
+test("the Jira-only installation rejects Confluence before any remote read",async()=>{
+  const {revisions}=setup();
+  const result=await studioCall(revisions,ctx,"personal",{name:"knowledge.connect",
+    payload:{requestId:"page",sourceType:"confluence",reference:"123",referenceMode:"Live"}});
+  expect(result.ok).toBe(false);
+  expect(confluence).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
 });

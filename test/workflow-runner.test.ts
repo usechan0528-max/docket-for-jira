@@ -198,3 +198,20 @@ test.each(["/task Status","/meeting decision mode=moderated @Quinn @Pat Ready","
     ports.account=async()=>false;
     expect(JSON.stringify(await status())).not.toContain("conclusion");
   });
+
+test("recipient revocation during the final model lookup prevents dispatch",async()=>{
+  const {ports,calls,consume}=await fixture("/task Readiness",{shared:true});
+  const provider=ports.runtime;
+  let checks=0;
+  ports.runtime=async(...args)=>{
+    const runtime=(await provider(...args))!;
+    return {...runtime,authority:async(job,facts)=>{
+      const grant=await runtime.authority(job,facts);
+      if(++checks===2) ports.access=async who=>who.accountId!=="peer";
+      return grant;
+    }};
+  };
+  await consume();
+  expect(checks).toBeGreaterThanOrEqual(2);
+  expect(calls).toEqual([]);
+});

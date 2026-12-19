@@ -20,7 +20,7 @@
       "step": 1,
       "name": "deployments",
       "status": "pending",
-      "offline_summary": "Round 3 complete in StudioDeploymentStore: added updateParticipants (shared admin-only human grant updates + immediate channel revocation), getChannelRecoveryStatus & reconcileChannelDirectory (partial-failure drift detection & idempotent authoritative channel recovery without reusing revoked assignmentIds), and assertNoCrossScopeExchange private/shared isolation guard (test/round3-studio-channels.test.ts). Awaiting Track A resolver wiring for studio.participants/studio.channels.reconcile and live Forge SQL check.",
+      "offline_summary": "Round 4 hardened in StudioDeploymentStore: inactive/revoked deployments reject further participant/leadership/consent/revoke mutations, getChannelRecoveryStatus flags pendingRevocationDetected & recommendedAction='retry_interrupted_revocation' so failed revocations are retried before restoring committed channels, and test/round4-studio-recovery.test.ts verifies interrupted revocation, directory version conflicts, stale IDs, lost project browse grants, repeated reconciliation, personal/shared isolation, and PM/QA preset budget holds. Live two-site multi-account verification remains deferred/pending.",
       "requirements": [
         "P01",
         "P02",

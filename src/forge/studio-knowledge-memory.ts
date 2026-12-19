@@ -1221,6 +1221,34 @@ export class StudioKnowledgeMemoryStore {
     );
   }
 
+  async disabledMemoryMetadata(scope: LibraryScope, agentId: string, projectId?: string) {
+    const state=await this.readMemoryState(scope);
+    return Object.values(state.longTerm)
+      .filter(entry=>libraryScopeKey(entry.scope)===libraryScopeKey(scope) && entry.agentId===agentId &&
+        entry.status==="Disabled" && (entry.memoryScope==="agent_common" || entry.projectId===projectId))
+      .map(entry=>({...entry,text:null}));
+  }
+
+  async editMemory(scope: LibraryScope, memoryId: string, expectedVersion: number, text: string) {
+    const now = this.nowMs();
+    return this.updateResource<PersistedMemoryState, LongTermMemoryEntry>(
+      toStorageScope(scope), MEMORY_STATE_RESOURCE, emptyMemoryState(), state => {
+        const entry = state.longTerm[memoryId];
+        if (!entry || libraryScopeKey(entry.scope) !== libraryScopeKey(scope) ||
+            entry.status !== "Active" || entry.version !== expectedVersion ||
+            (entry.expiresAtMs !== null && now >= entry.expiresAtMs) || !text.trim()) {
+          throw new MemoryDomainError("NOT_AVAILABLE", "Memory edit unavailable.");
+        }
+        const version = entry.version + 1;
+        const result: LongTermMemoryEntry = {
+          ...entry, text:text.trim(), version, updatedAtMs:now,
+          history:[...(entry.history ?? []), {action:"edit", version, atMs:now}]
+        };
+        return {state:{...state,longTerm:{...state.longTerm,[memoryId]:result}},result};
+      }
+    );
+  }
+
   async disableMemory(
     scope: LibraryScope,
     memoryId: string

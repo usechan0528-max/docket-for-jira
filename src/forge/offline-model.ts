@@ -11,6 +11,8 @@ type Evidence = (identity:Identity)=>Promise<{ok:false}|{
   sources:readonly {sourceId:string;text:string}[]
 }>;
 export interface ProjectModelGrant extends Omit<Identity,"installationId"> {
+  externalTransfer:"anthropic";
+  expiresAt:number;
   job:Job;
   revision:string;
   policies:ModelPolicy[];
@@ -46,18 +48,19 @@ export function offlineModelAuthority(store:RevisionStore,installationId:string,
     const resource=key(job.callId);
     const record=await store.read<ProjectModelGrant|null>(scope,resource);
     const grant=record?.value;
-    if (!grant || record.version!==1 || !isDeepStrictEqual(grant.job,job)) return null;
+    if (!grant || grant.externalTransfer!=="anthropic" || !Number.isSafeInteger(grant.expiresAt) ||
+        Date.now()>=grant.expiresAt || record.version!==1 || !isDeepStrictEqual(grant.job,job)) return null;
     const {accountId,projectId,issueId,policies,mode,costLimit,limits,lowPriority}=grant;
+    const available=await activeModels(policies.map(p=>p.model));
     const evidence=await read({installationId,accountId,projectId,issueId});
     if (!evidence.ok || evidence.issueId!==issueId || evidence.projectId!==projectId ||
         evidence.revision!==grant.revision) return null;
     const facts=evidence.sources.filter(s=>job.sourceRefs.includes(s.sourceId))
       .map(({sourceId,text})=>({sourceId,text}));
     if (facts.length!==job.sourceRefs.length) return null;
-    const available=await activeModels();
     if ((await store.read(scope,resource))?.version!==record.version) return null;
     return {area:{kind:"project" as const,installationId,projectId},facts,available,mode,policies,costLimit,limits,lowPriority,authorized:true,approvalValid:true,
-      inputVersion:job.inputVersion,current:()=>Date.now()<job.deadline,guard:{resource,version:record.version}};
+      inputVersion:job.inputVersion,current:()=>Date.now()<Math.min(job.deadline,grant.expiresAt),guard:{resource,version:record.version}};
   });
   return job=>authorize(job).catch(()=>null);
 }
