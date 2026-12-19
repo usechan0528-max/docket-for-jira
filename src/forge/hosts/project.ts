@@ -291,7 +291,7 @@ const mode = z.enum(["automatic", "manual", "Automatic", "Manual"]).transform(m 
 
 const payload = z.discriminatedUnion("action", [
   z.strictObject({action:z.literal("overview")}),
-  z.strictObject({action:z.literal("needsReview")}),
+  z.strictObject({action:z.literal("needsReview"), timeZone: z.string().min(1).max(64).optional()}),
   z.object({ action: z.literal("settings.view") }),
   z.object({
     action: z.literal("settings.update"), expectedVersion: ids.version,
@@ -489,7 +489,8 @@ async function act(deps: ProjectHostDeps, caller: Caller, input: Parsed, runtime
       return ok(await data.buildLiveProjectOverview({scopeType:"shared",installationId:caller.installationId,
         projectId:caller.projectId!},viewer,prefs,service));
     }
-    case "needsReview": return ok(await service.needsReview(viewer));
+    case "needsReview":
+      return ok(await service.needsReview(viewer, input.timeZone ? { timeZone: input.timeZone } : {}));
     case "settings.view": {
       const view = await service.settingsView(viewer);
       const { state, reasons } = view.status;

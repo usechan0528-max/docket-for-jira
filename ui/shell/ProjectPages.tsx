@@ -14,7 +14,7 @@ const check=z.object({trial:z.boolean().optional(),label:z.string().optional(),p
 const settings=z.object({roles:z.array(z.string()).optional(),enabled:z.boolean(),paused:z.boolean(),version:z.number(),mode:z.string(),canEdit:z.boolean(),
   policyVersion:z.number().int().positive().optional()});
 const activity=z.object({items:z.array(z.object({change:z.string(),requestId:z.string(),at:z.string(),
-  from:z.string(),to:z.string(),policyVersion:z.string()}))});
+  from:z.string(),to:z.string(),policyVersion:z.string(),resultVersion:z.number().int().positive().optional()}))});
 const waiting=z.array(z.object({accountId:z.string().optional(),requests:z.array(request)}));
 const messages:Record<string,string>={STOPPED:"Execution is stopped.",BUDGET_HELD:"Waiting for a model budget or authorization.",
   DISABLED:"Project analysis is off.",VERSION_CONFLICT:"Settings changed. Refresh before trying again."};
@@ -40,7 +40,7 @@ function useProject<T>(schema:z.ZodType<T>,action:string,key?:string,tab?:string
     try {
       if(mutation) await hostCall("project.call",mutation);
       const result=schema.parse(await hostCall("project.call",{action,...(key?{issueKey:key}:{}),
-        ...(tab?{tab,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}:{})}));
+        ...(tab?{tab}:{}),...(tab||action==="needsReview"?{timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone}:{})}));
       if(ticket.current===current) {
         setData(result);
         if(mutation?.action==="background.set") setNotice(mutation.enabled?"Background access granted.":"Background access withdrawn.");
@@ -66,6 +66,9 @@ export function Requests({rows,mine=false}:{rows:z.infer<typeof request>[];mine?
     </div>
     {r.kind==="approval" && r.state==="needs_review" && r.reasons?.includes("approval_withdrawn") &&
       <p>Approval withdrawn. Request a new review before proceeding.</p>}
+    {!!r.reasons?.filter(reason=>!(r.kind==="approval" && r.state==="needs_review" && reason==="approval_withdrawn")).length &&
+      <p>Reason · {r.reasons.filter(reason=>!(r.kind==="approval" && r.state==="needs_review" && reason==="approval_withdrawn"))
+        .map(reason=>reason.replaceAll("_"," ")).join(", ")}</p>}
     <p>Responders · {r.responderIds.join(", ") || "Unconfirmed"}</p>
     {!!r.evidence?.length && <details><summary>Evidence ({r.evidence.length})</summary>
       {r.evidence.map((e,i)=><blockquote key={i}>{e.quote}
@@ -206,7 +209,7 @@ export function Activity() {
     <ul className="docket-list">{data?.items.map((event,i)=><li key={i}>
       <strong>{event.change.replaceAll("_"," ")}</strong> · {event.requestId}
       <p>{event.from.replaceAll("_"," ")} → {event.to.replaceAll("_"," ")}</p>
-      <p><time dateTime={event.at}>{event.at}</time> · Rule {event.policyVersion}</p>
+      <p><time dateTime={event.at}>{event.at}</time> · Rule {event.policyVersion}{event.resultVersion!==undefined && ` · Result v${event.resultVersion}`}</p>
     </li>)}</ul>
     <button disabled={busy} onClick={()=>void run()}>Refresh activity</button></>;
 }

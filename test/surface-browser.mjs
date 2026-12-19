@@ -105,10 +105,10 @@ try {
             return {ok:true,data:{version:2}};
           }
           if(action==="activity")return {ok:true,data:{items:[{change:"approval_withdrawn",requestId:"31/C1#2",from:"fulfilled",
-            to:"needs_review",policyVersion:"policy-2",at:"2026-12-19T05:00:00Z"}]}};
+            to:"needs_review",policyVersion:"policy-2",resultVersion:2,at:"2026-12-19T05:00:00Z"}]}};
           if(action==="followUp.preview")return {ok:true,data:{text:"Please review PAY-42.",resultVersion:2}};
           if(action==="followUp.copy")return {ok:false,code:"STALE_DRAFT"};
-          if(action==="waitingOn") return {ok:true,data:[{requests:[{id:"Q1",kind:"approval",deliverable:"Review package",due:{kind:"explicit",date:"2026-12-17"},bucket:"overdue",assumedUtc:true,responderIds:["QA"],state:"waiting",replyLinked:true}]}]};
+          if(action==="waitingOn") return {ok:true,data:[{requests:[{id:"Q1",kind:"approval",deliverable:"Review package",due:{kind:"explicit",date:"2026-12-17"},bucket:"overdue",assumedUtc:true,responderIds:["QA"],state:"waiting",reasons:["promised"],replyLinked:true}]}]};
           if(action==="analysis.analyzeNow") return {ok:false,code:"DISABLED"};
           if(action==="completionCheck") return {ok:true,data:{label:"0/1 fulfilled",jiraStatus:{name:"Done"},sections:{waiting:[]}}};
           return {ok:false};
@@ -161,6 +161,7 @@ try {
   await button("Waiting On").click();
   await page.getByText("Review package",{exact:true}).waitFor();
   assert.equal(await page.getByText("Overdue · 2026-12-17 (UTC)",{exact:true}).count(),1);
+  assert.equal(await page.getByText("Reason · promised",{exact:true}).count(),1);
   await button("Preview follow-up").click();
   await page.getByText("Please review PAY-42.").waitFor();
   await button("Copy draft").click();
@@ -169,12 +170,14 @@ try {
   await button("Needs my reply").click();
   await page.getByText("Review package",{exact:true}).waitFor();
   assert.equal(await page.getByText("Overdue · 2026-12-17 (UTC)",{exact:true}).count(),1);
+  assert.equal(await page.getByText("Reason · promised",{exact:true}).count(),1);
   assert.equal(await button("Preview follow-up").count(),0);
   await responsive("waiting");
   await button("Back to project").click();
   await button("Agent Activity").click();
   await page.getByText(/fulfilled → needs review/).waitFor();
   await page.getByText(/policy-2/).waitFor();
+  await page.getByText(/Result v2/).waitFor();
   await button("Back to project").click();
   await button("Private release team").click();
   await button("Create team").click();
