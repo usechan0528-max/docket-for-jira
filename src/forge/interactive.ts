@@ -252,8 +252,8 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       const change=z.strictObject({action:z.literal("background.set"),enabled:z.boolean()}).parse(input);
       if(!await authorizeBackground(store,context,change.enabled))return fail();
       if(change.enabled && (integrationEnabled(installationId) || process.env.DOCKET_SOL_PROJECT_GRANT)){
-        await projectEventHandler({...rulesOnly,installationId,revisions:store,
-          backgroundGrant:id=>automaticGrant(store,installationId,id)},{type:"reconcile",projectId});
+        // The first full check can take minutes: the queue consumer runs it, not this request.
+        await pushProject({type:"reconcile",projectId,hop:0});
       }
       return ok({enabled:change.enabled});
     }
