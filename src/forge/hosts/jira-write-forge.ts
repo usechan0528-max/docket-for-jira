@@ -150,8 +150,9 @@ function client(accountId: string): JiraUserClient {
             body: JSON.stringify({ jql, fields: ["key"], maxResults: 2 })
           });
           if (!response.ok) return null;
-          const issues = obj(await response.json())?.issues;
-          if (!Array.isArray(issues)) return null;
+          const page = obj(await response.json());
+          const issues = page?.issues;
+          if (!Array.isArray(issues) || issues.length > 1 || page?.nextPageToken || page?.isLast === false) return null;
           const hit = obj(issues[0]);
           const id = str(hit?.id);
           const key = str(hit?.key);
