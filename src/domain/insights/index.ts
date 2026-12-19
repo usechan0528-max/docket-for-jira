@@ -32,8 +32,56 @@ export interface WorkSampleItem {
   readonly firstResponseAtMs?: number | null;
   readonly fulfilledAtMs?: number | null;
   readonly aiAssisted: boolean;
+  /**
+   * Where aiAssisted comes from. "recorded": an AI run on this task is in the execution record.
+   * "none": the record was read and has none. "unknown": it could not be read, so the task is left out
+   * of the AI comparison. Absent on older samples, which are read from aiAssisted.
+   */
+  readonly aiEvidence?: "recorded" | "none" | "unknown";
+  /** False when the due date was changed but its first value was not recorded: initialDueMs is then null. */
+  readonly initialDueKnown?: boolean;
+  /** False when linked request facts could not be read. Request times are then unknown, not absent. */
+  readonly requestFactsKnown?: boolean;
   readonly dependencyKey?: string | null;
   readonly loggedIntervals: readonly LoggedTimeInterval[];
+}
+
+/** How much of the period rests on known facts. Shown next to every figure; never turned into a score. */
+export interface InsightsDataQuality {
+  readonly sampleSize: number;
+  readonly initialDueKnown: number;
+  readonly initialDueUnknown: number;
+  readonly requestFactsUnknown: number;
+  readonly requestsWithTimes: number;
+  readonly aiEvidenceKnown: number;
+  readonly aiEvidenceUnknown: number;
+  readonly dependencyKnown: number;
+  /** Whether any evidence beyond task dates exists in the period (requests, time logs or AI runs). */
+  readonly evidenceAvailable: boolean;
+  /** Share of samples whose due, request and AI facts are all known; null with no samples. */
+  readonly completeness: number | null;
+}
+
+const aiEvidenceOf = (s: WorkSampleItem) => s.aiEvidence ?? (s.aiAssisted ? "recorded" : "none");
+
+export function insightsDataQuality(samples: readonly WorkSampleItem[]): InsightsDataQuality {
+  const initialUnknown = samples.filter(s => s.initialDueKnown === false).length;
+  const requestUnknown = samples.filter(s => s.requestFactsKnown === false).length;
+  const aiUnknown = samples.filter(s => aiEvidenceOf(s) === "unknown").length;
+  const complete = samples.filter(s => s.initialDueKnown !== false && s.requestFactsKnown !== false && aiEvidenceOf(s) !== "unknown").length;
+  const requestsWithTimes = samples.filter(s => s.requestedAtMs !== undefined && s.requestedAtMs !== null).length;
+  return {
+    sampleSize: samples.length,
+    initialDueKnown: samples.filter(s => s.initialDueKnown !== false && s.initialDueMs !== null).length,
+    initialDueUnknown: initialUnknown,
+    requestFactsUnknown: requestUnknown,
+    requestsWithTimes,
+    aiEvidenceKnown: samples.length - aiUnknown,
+    aiEvidenceUnknown: aiUnknown,
+    dependencyKnown: samples.filter(s => !!s.dependencyKey).length,
+    evidenceAvailable: requestsWithTimes > 0 || samples.some(s => s.loggedIntervals.length > 0 || aiEvidenceOf(s) === "recorded"),
+    completeness: samples.length ? complete / samples.length : null
+  };
 }
 
 export interface PeriodSummaryMetrics {
@@ -82,6 +130,8 @@ export interface InsightsResult {
   };
   readonly status: "ok" | "consent_required" | "not_available";
   readonly consentVersion: number;
+  /** Data quality of the current period. Absent when no metrics are returned. */
+  readonly dataQuality?: InsightsDataQuality;
   readonly metrics: {
     readonly currentPeriod: PeriodSummaryMetrics;
     readonly previousPeriod: PeriodSummaryMetrics;
@@ -280,8 +330,9 @@ export function computeInsights(
   const currentSamples = ownerSamples.filter(
     (s) => s.createdAtMs >= period.startMs && s.createdAtMs <= period.endMs
   );
-  const assisted = currentSamples.filter((s) => s.aiAssisted);
-  const unassisted = currentSamples.filter((s) => !s.aiAssisted);
+  // Only recorded AI runs count as assisted, and a task whose record could not be read is left out.
+  const assisted = currentSamples.filter((s) => aiEvidenceOf(s) === "recorded");
+  const unassisted = currentSamples.filter((s) => aiEvidenceOf(s) === "none");
   const minSamples = options?.minAiComparisonSamples ?? 3;
 
   const insufficientSample = assisted.length < minSamples || unassisted.length < minSamples;
@@ -307,6 +358,7 @@ export function computeInsights(
       updatedAtMs: options?.updatedAtMs ?? Date.now()
     },
     consentVersion: consent.consentVersion,
+    dataQuality: insightsDataQuality(currentSamples),
     metrics: {
       currentPeriod,
       previousPeriod,
