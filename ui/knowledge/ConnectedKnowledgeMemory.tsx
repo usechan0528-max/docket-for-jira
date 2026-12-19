@@ -3,6 +3,7 @@ import type { KnowledgeConflict, RetrievedChunk, StoredKnowledgeSource } from ".
 import type { LongTermMemoryEntry, MemoryProposal } from "../../src/domain/memory/types";
 import { AccessError, ItemList, StatusNote, type Density } from "../components/Workspace";
 import { KnowledgeMemoryView } from "./KnowledgeMemoryView";
+import { INTAKE_ACCEPT, readKnowledgeFile, type IntakeSourceType } from "./fileIntake";
 import type { TrackCBridgeClient } from "../studio/trackCClient";
 
 export interface ConnectedKnowledgeMemoryProps {
@@ -27,6 +28,7 @@ export function ConnectedKnowledgeMemory({
   const [memories, setMemories] = useState<readonly LongTermMemoryEntry[]>(initialMemories ?? []);
   const [conflicts, setConflicts] = useState<readonly KnowledgeConflict[]>([]);
   const retrieval = React.useRef(0);
+  const intake = React.useRef(0);
   const [stale, setStale] = useState<readonly string[]>([]);
   const [searchResults, setSearchResults] = useState<readonly RetrievedChunk[]>([]);
   const [runWithoutMemory, setRunWithoutMemory] = useState(false);
@@ -88,7 +90,7 @@ export function ConnectedKnowledgeMemory({
             {!remote && <><label htmlFor="km-title">Title</label>
             <input id="km-title" type="text" required value={title} onChange={(e) => setTitle(e.currentTarget.value)} /></>}
             <label htmlFor="km-type">Type</label>
-            <select id="km-type" value={sourceType} onChange={(e) => setSourceType(e.currentTarget.value)}>
+            <select id="km-type" value={sourceType} onChange={(e) => { ++intake.current; setSourceType(e.currentTarget.value); }}>
               <option value="jira_issue">Jira issue</option>
               <option value="jira_comment">Jira comment</option>
               <option value="jira_changelog">Jira history</option>
@@ -116,11 +118,35 @@ export function ConnectedKnowledgeMemory({
             <input value={reference} required onChange={e=>setReference(e.currentTarget.value)}
               placeholder={sourceType==="jira_issue"?"PAY-1":sourceType.startsWith("jira_")?"PAY-1:12345":"Decision ID"}/>
           </label>:<>
+            <label htmlFor="km-file">Load from a local file</label>
+            <input id="km-file" key={sourceType} type="file" accept={INTAKE_ACCEPT[sourceType as IntakeSourceType]}
+              aria-describedby="km-file-help" onChange={async (e) => {
+                const input = e.currentTarget;
+                const file = input.files?.[0];
+                if (!file) return;
+                const token = ++intake.current;
+                const result = await readKnowledgeFile(file, sourceType as IntakeSourceType);
+                if (token !== intake.current) return;
+                if (!result.ok) {
+                  input.value = "";
+                  return setNotice(`Could not load "${file.name}". ${result.reason}`);
+                }
+                setTitle(result.title);
+                setContent(result.content);
+                setNotice(`Loaded "${file.name}"${result.sections === null ? "" : ` as ${result.sections} cited section(s)`}. Review the content, then connect.`);
+              }} />
+            <small id="km-file-help" className="km-muted">
+              {sourceType==="pdf" ? "Accepts extracted sections as .json with page numbers. PDF files cannot be read here yet."
+                : sourceType==="docx" ? "Accepts .docx (split by heading) or extracted sections as .json."
+                : sourceType==="excel" ? "Accepts .xlsx (one citation per sheet row) or extracted sections as .json."
+                : `Accepts ${INTAKE_ACCEPT[sourceType as IntakeSourceType].replaceAll(",", ", ")}.`}
+              {" "}Files are read in your browser. Nothing is sent until you connect.
+            </small>
             <label htmlFor="km-content">Source content</label>
-            {["pdf","docx","excel"].includes(sourceType) && <small>Paste extracted JSON sections, for example {JSON.stringify([{
+            {["pdf","docx","excel"].includes(sourceType) && <small className="km-muted">Extracted sections, for example {JSON.stringify([{
               text:"Finding",locator:sourceType==="excel"?{sheet:"Q",row:2}:sourceType==="docx"?{section:"QA"}:{page:1}
             }])}</small>}
-            <textarea id="km-content" rows={3} value={content} onChange={(e) => setContent(e.currentTarget.value)} />
+            <textarea id="km-content" rows={3} value={content} onChange={(e) => { ++intake.current; setContent(e.currentTarget.value); }} />
           </>}
           <button className="docket-primary" type="submit">
             Connect source
