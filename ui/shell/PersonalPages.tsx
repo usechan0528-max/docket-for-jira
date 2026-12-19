@@ -86,8 +86,8 @@ export async function loadApprovals(filter:ApprovalFilter="all") {
   const payload=filter==="all"?{action:"list"}:{action:"list",filter};
   return z.object({items:z.array(approval)}).parse(await request("approval.call",payload)).items;
 }
-async function loadApproval(requestId:string) {
-  const item=approval.extend({targetChanged:z.boolean()}).parse(await request("approval.call",{action:"get",requestId}));
+async function loadApproval(requestId:string,project:string) {
+  const item=approval.extend({targetChanged:z.boolean()}).parse(await request("approval.call",{action:"get",requestId,...(project?{detailProjectId:project}:{})}));
   if(item.id!==requestId) throw Error("NOT_AVAILABLE");
   return [item];
 }
@@ -448,6 +448,23 @@ function Suggestion({candidate,tasks,team,settingsVersion,onDecide}:{
   </article>;
 }
 
+export function TaskDetail({taskId}:{taskId:string}){
+  const load=useCallback(async()=>{
+    const item=task.parse(await request("workspace.call",{action:"get",taskId}));
+    if(item.id!==taskId) throw Error("NOT_AVAILABLE");
+    return item;
+  },[taskId]);
+  const {data,notice,refresh}=usePage(load,"tasks");
+  const heading=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>heading.current?.focus(),[]);
+  return <section>
+    <header><h2 tabIndex={-1} ref={heading}>Task details</h2>
+      <button type="button" onClick={()=>void refresh()}>Refresh task</button></header>
+    {notice}
+    {data && <TaskList tasks={[data]} teams={[]} onSave={refresh}/>}
+  </section>;
+}
+
 export function MyTasks() {
   const [smart,setSmart]=useState("");
   const load=useCallback(()=>loadPersonal(smart),[smart]);
@@ -574,10 +591,10 @@ export function ApprovalList({items,onReview}:{items:Approval[];onReview?:(id:st
     </li>;
   })}</ul>;
 }
-export function ApprovalInbox() {
+export function ApprovalInbox({initialRequestId="",project=""}:{initialRequestId?:string;project?:string}) {
   const [filter,setFilter]=useState<ApprovalFilter>("all");
-  const [selected,select]=useState("");
-  return <ApprovalResults key={selected+"-"+filter} filter={filter} setFilter={setFilter} selected={selected} select={select}/>;
+  const [selected,select]=useState(initialRequestId);
+  return <ApprovalResults project={project} key={selected+"-"+filter} filter={filter} setFilter={setFilter} selected={selected} select={select}/>;
 }
 
 const reviewLabels={
@@ -586,7 +603,7 @@ const reviewLabels={
 } as const;
 type ReviewAction=keyof typeof reviewLabels;
 
-function ReviewControls({item,submit}:{item:Approval;submit:(save:()=>Promise<void>)=>void}) {
+function ReviewControls({item,submit,project}:{project:string;item:Approval;submit:(save:()=>Promise<void>)=>void}) {
   const [choice,choose]=useState<ReviewAction>();
   const [note,setNote]=useState("");
   if(!item.version || item.claimed || item.expiresAt<=Date.now()) return null;
@@ -601,7 +618,7 @@ function ReviewControls({item,submit}:{item:Approval;submit:(save:()=>Promise<vo
     <button key={action} type="button" onClick={()=>choose(action)}>{reviewLabels[action][0]}</button>)}</div>;
   return <form onSubmit={event=>{
     event.preventDefault();
-    const payload={requestId:item.id,expectedVersion:item.version,confirmed:true,idempotencyKey:crypto.randomUUID(),
+    const payload={...(project?{detailProjectId:project}:{}),requestId:item.id,expectedVersion:item.version,confirmed:true,idempotencyKey:crypto.randomUUID(),
       ...(choice==="cancel"?{action:"cancel"}:{action:"decide",decision:choice,...(note.trim()?{comment:note.trim()}:{})})};
     submit(async()=>{await request("approval.call",payload);});
   }}>
@@ -615,10 +632,10 @@ function ReviewControls({item,submit}:{item:Approval;submit:(save:()=>Promise<vo
   </form>;
 }
 
-function ApprovalResults({selected,select,filter,setFilter}:{
+function ApprovalResults({selected,select,filter,setFilter,project}:{project:string;
   selected:string;select:(id:string)=>void;filter:ApprovalFilter;setFilter:(filter:ApprovalFilter)=>void
 }) {
-  const load=useCallback(()=>selected ? loadApproval(selected) : loadApprovals(filter),[selected,filter]);
+  const load=useCallback(()=>selected ? loadApproval(selected,project) : loadApprovals(filter),[selected,filter,project]);
   const {data,refresh,notice}=usePage(load, "approvals");
   useEffect(()=>{
     if(!data) return;
@@ -635,7 +652,7 @@ function ApprovalResults({selected,select,filter,setFilter}:{
   return <>
     <header><h2>Approval Inbox</h2><button type="button" onClick={()=>void refresh()}>Refresh approvals</button></header>
     <p>Jira changes are disabled. Review decisions are recorded in Docket.</p>
-    {selected ? <button type="button" onClick={()=>select("")}>Back to requests</button> :
+    {selected ? !project && <button type="button" onClick={()=>select("")}>Back to requests</button> :
       <label>Show requests<select value={filter} onChange={e=>setFilter(e.target.value as ApprovalFilter)}>
         <option value="all">All accessible requests</option>
         <option value="awaiting_me">Awaiting me</option>
@@ -645,7 +662,7 @@ function ApprovalResults({selected,select,filter,setFilter}:{
     {data && <div className="docket-reveal" style={{overflowWrap:"anywhere"}}>
       {!selected && <p role="status">{data.length} {data.length===1?"request":"requests"}</p>}
       <ApprovalList items={data} onReview={selected?undefined:select}/>
-      {selected && data[0] && <ReviewControls item={data[0]} submit={save=>void refresh(save)}/>}
+      {selected && data[0] && <ReviewControls project={project} item={data[0]} submit={save=>void refresh(save)}/>}
     </div>}
   </>;
 }

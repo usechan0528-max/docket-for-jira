@@ -140,7 +140,8 @@ try {
             : { scopeType: "personal", installationId: "install", ownerAccountId: "viewer" },
           { density: "Comfortable", widgetOrder: DEFAULT_PERSONAL_WIDGET_ORDER, hiddenWidgetIds: [] },
           {
-            myDayTasks: [{ id: "t1", title: LONG_BILINGUAL_QUOTE }],
+            myDayTasks: [{ id: "t1", title: LONG_BILINGUAL_QUOTE,route:"/tasks/t1" }],
+            approvals:[{approvalId:"apr-1",issueKey:"PAY-142",route:"/approvals/apr-1"}],
             aiTeams: [{ name: "Release Review Team", status: "Active" }],
             waitingOn: [{ issueKey: "PAY-42" }, { issueKey: "HIDDEN-99" }],
             risks: [{ issueKey: "PAY-42", severity: "High" }]
@@ -579,6 +580,15 @@ try {
   const overviewText = await page.locator("body").innerText();
   assert.ok(overviewText.includes("결제 배포(PAY-42)"), "Long Korean quote missing in Overview");
   assert.doesNotMatch(overviewText, /HIDDEN-99/, "Inaccessible issue leaked in Overview");
+  await button("Open approval").click();
+  await page.getByRole("alert").waitFor();
+  assert.deepEqual(approvalCalls.at(-1),{action:"get",requestId:"apr-1"});
+  assert.doesNotMatch(await page.locator("body").innerText(),/Review release|PAY-142/);
+  await button("Back to workspace").click();
+  await button("Overview").click();
+  await button("Open task").click();
+  await page.getByRole("alert").waitFor();
+  assert.doesNotMatch(await page.locator("body").innerText(),/PAY-42/);
   await button("Back to workspace").click();
 
   // Knowledge: search long bilingual quote verbatim across all viewports

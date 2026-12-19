@@ -202,10 +202,10 @@ import {approvalHandlers} from "../src/domain/approvals";
 import {collectEvidence} from "../src/forge/evidence";
 import {jiraEvidence} from "../src/forge/jira-evidence";
 
-async function reviewFixture(action="post_comment",links={},attachTask=false){
+async function reviewFixture(action="post_comment",links={},attachTask=false,shared=false){
   const {store,call}=fixture();
   const actor={installationId:"site",accountId:"me"};
-  const inbox=new ApprovalStore(store,{area:"personal",installationId:"site",ownerId:"me"},
+  const inbox=new ApprovalStore(store,shared?{area:"project",installationId:"site",projectId:"22"}:{area:"personal",installationId:"site",ownerId:"me"},
     {accountId:"me",current:()=>true});
   const date="2026-12-19T00:00:00Z",author={accountId:"me"};
   const issue={id:"45",key:"PAY-42",fields:{project:{id:"22"},created:date,updated:date,creator:author,description:null}};
@@ -230,7 +230,7 @@ async function reviewFixture(action="post_comment",links={},attachTask=false){
     taskRefs.push({sourceId:"task:"+id,revision:String(version)});
   }
   expect(await api.create(actor,{action,links,target:{projectId:"22",issueKey:"PAY-42"},
-    before:{comment:null},after:{comment:"Private review"},reason:"Check",visibility:"private",
+    before:{comment:null},after:{comment:"Private review"},reason:"Check",visibility:shared?"project":"private",
     risk:"medium",idempotencyKey:"seed",evidence:[{sourceId,revision},...taskRefs]})).toMatchObject({ok:true});
   return {store,comments,comment,review:(input:unknown)=>call("global","approval.call",input)};
 }
@@ -344,4 +344,16 @@ test("usage totals require a matching admission area and never expose raw job id
   expect(result).toMatchObject({ok:true,data:{periods:{day:{calls:{total:1,guardian:1},
     cost:{reserved:55,unmeasuredCalls:1}},week:{calls:{total:1}},month:{calls:{total:1}}}}});
   expect(JSON.stringify(result)).not.toMatch(/internal-|secret|other/);
+});
+
+test("a project inbox link cannot resolve through a different project or a personal inbox",async()=>{
+  try{
+    const {review}=await reviewFixture("post_comment",{},false,true);
+    const get={action:"get",requestId:"review1"};
+    expect(await review(get)).toMatchObject({ok:false});
+    expect(await review({...get,detailProjectId:"23"})).toMatchObject({ok:false});
+    expect(await review({...get,detailProjectId:"22"})).toMatchObject({ok:true,data:{id:"review1"}});
+    fake.read=false;
+    expect(await review({...reject,detailProjectId:"22"})).toMatchObject({ok:false});
+  }finally{vi.restoreAllMocks();}
 });
