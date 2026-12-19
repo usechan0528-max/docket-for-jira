@@ -1,21 +1,21 @@
 # Docket for Jira — English Narration Script & Caption Timing Guide
 
 > **Status**: **DRAFT NARRATION — NO AUDIO OR VIDEO RECORDED YET**.
-> **Target Speaking Pace**: 125–145 words per minute (WPM), leaving natural pauses for screen transitions and UI interactions.
-> **Matching SRT Files**:
+> **Word-Count Method**: Whitespace-delimited spoken words across all narration paragraphs (excluding headings, scene labels, and horizontal rules). Validated programmatically by [validation/validate-narration.mjs](./validation/validate-narration.mjs).
+> **Matching SRT Files** (100% verbatim match to scripts below):
 > - [captions/demo-60s.srt](./captions/demo-60s.srt)
 > - [captions/demo-180s.srt](./captions/demo-180s.srt)
 > - [captions/demo-300s.srt](./captions/demo-300s.srt)
 
 ---
 
-## Pace & Timing Summary
+## Pace & Timing Summary (Measured Programmatically)
 
-| Variant | Planned Duration | Spoken Words | Effective WPM | Notes |
+| Variant | Planned Duration | Exact Spoken Words | Effective WPM | Notes |
 |---|---|---|---|---|
-| **60-Second Teaser** | `01:00` (60s) | ~131 words | ~131 WPM | Crisp hook + core value +Forge close |
-| **180-Second Primary Demo** | `03:00` (180s) | ~396 words | ~132 WPM | Full hero scenario (`REL-101`) + governance + personal workspace |
-| **300-Second Extended Demo** | `05:00` (300s) | ~671 words | ~134 WPM | Deep walk through `P01`–`P19`, skills, knowledge, privacy, safety |
+| **60-Second Teaser** | `01:00` (60s) | 104 words | 104.0 WPM | Leaves comfortable pause for UI transitions |
+| **180-Second Primary Demo** | `03:00` (180s) | 302 words | 100.7 WPM | Full hero scenario (`REL-101`) + governance + personal workspace |
+| **300-Second Extended Demo** | `05:00` (300s) | 544 words | 108.8 WPM | Deep walkthrough aligned with `docs/FINAL_INTEGRATION_REVIEW.md` |
 
 ---
 
@@ -59,7 +59,7 @@ Project administrators govern one shared Project AI Team in Agent Settings. Mina
 Switching to My Workspace opens each user's private environment. Personal AI Teams are strictly isolated from shared project teams—no automatic delegation or private note leakage. Users can mark personal tasks AI-blocked, build custom teams from templates, and test behavior in Playground with zero live writes.
 
 **[02:32–02:52 | Approval Inbox & Execution Control]**
-Every external Jira action requires human confirmation in Approval Inbox; AI models never hold direct posting authority. Underneath, a deterministic Safety Engine enforces root-task budgets, atomic cost reservations, and an Emergency Stop that halts queued runs immediately.
+Every external Jira action requires human confirmation in Approval Inbox; AI models never hold direct posting authority, and live Jira writes remain release-gated. Underneath, a deterministic Safety Engine enforces root-task budgets, atomic cost reservations, and an Emergency Stop that halts queued runs immediately.
 
 **[02:52–03:00 | Closing]**
 Docket for Jira—verifiable completion checks and permission-safe AI teams, built natively on Atlassian Forge.
@@ -87,13 +87,13 @@ Project administrators control shared analysis in Agent Settings. Mina can confi
 Beyond shared project tracking, Docket lets every user build configurable Personal AI Teams in AI Studio. Choose from eleven specialized roles and nine templates, test routing and permissions in the zero-write Playground, and collaborate in Messenger or a private PM-to-QA release review room. Personal teams and the Project Shared AI Team remain strictly isolated—neither can auto-delegate to the other or read private conversations.
 
 **[02:55–03:35 | Skills, Knowledge & Memory]**
-Teams can standardize repeatable procedures using fifty-seven built-in skills or the visual Skill Builder, which enforces step and nesting limits and blocks arbitrary code. In Knowledge, connected sources are treated as untrusted data—never executable instructions—with stale-citation checks and instant purge when access is revoked. Long-term memory requires explicit user approval per item and supports running without memory at any time.
+Teams can standardize repeatable procedures using built-in skills or the visual Skill Builder, which enforces step and nesting limits and blocks arbitrary code. In Knowledge, connected sources are treated as untrusted data—never executable instructions—with stale-citation checks and instant purge when access is revoked. Long-term memory requires explicit user approval per item and supports running without memory at any time.
 
 **[03:35–04:10 | My Tasks, Opt-In Work Insights & Availability]**
 In My Tasks, users combine Jira obligations with private personal tasks. Marking a task AI-blocked excludes it from search, summaries, memory, and reports. Work Insights and Work Coach are strictly opt-in, displaying accessible thirty-day trend tables with zero team rankings and zero automatic changes. Whenever a Jira feed is partial or exceeds fifty projects, Docket shows an explicit Unavailable state rather than misleading zeros.
 
 **[04:10–04:45 | Approval Inbox, Safety Engine & Budgets]**
-Safety is enforced by deterministic server code, not prompts. AI models hold zero direct Jira posting authority; every proposed write goes through Approval Inbox with version and duplicate checks, and live write scope remains release-gated until read-only verification completes. A root-task budget ledger reserves costs atomically before model calls, optional Guardian oversight stays event-driven, and Emergency Stop halts queued and scheduled runs immediately.
+Safety is enforced by deterministic server code, not prompts. AI models hold zero direct Jira posting authority; every proposed write goes through Approval Inbox with version and duplicate checks, and live write scope remains release-gated until read-only verification completes. A root-task budget ledger reserves costs atomically before model calls, Guardian preferences are stored with monitoring currently disabled by release gate, and Emergency Stop halts queued and scheduled runs immediately.
 
 **[04:45–05:00 | Architecture Recap & Close]**
 Built natively on Atlassian Forge with Forge SQL, Async Events, and per-user permission checks, Docket for Jira turns buried Jira comments into verifiable, human-governed execution. Thank you for reviewing Docket for Jira.

@@ -1,0 +1,168 @@
+{
+  "generatedAt": "2026-12-19T12:19:37.398Z",
+  "environment": "local_node_deterministic_rule_only_simulation",
+  "realForgeMeasured": false,
+  "nodeVersion": "v26.13.0",
+  "scenarios": [
+    {
+      "issueCount": 100,
+      "scopeCount": 1,
+      "roles": 5,
+      "iterations": 5,
+      "medianInitialMs": 1.49,
+      "minInitialMs": 0.74,
+      "maxInitialMs": 4.22,
+      "medianUnchangedMs": 0.57,
+      "medianOneChangeMs": 0.52,
+      "medianManyChangeMs": 1.13,
+      "medianHeapDeltaMB": 0.79,
+      "counts": {
+        "initialMs": 4.22,
+        "unchangedMs": 0.81,
+        "oneChangeMs": 0.9,
+        "manyChangeMs": 2.06,
+        "heapDeltaMB": 0.92,
+        "afterInitial": {
+          "preprocessCount": 100,
+          "decideCount": 500,
+          "inferCount": 0
+        },
+        "afterUnchanged": {
+          "preprocessDelta": 0,
+          "decideDelta": 0,
+          "inferDelta": 0
+        },
+        "afterOne": {
+          "preprocessDelta": 1,
+          "decideDelta": 5,
+          "inferDelta": 0
+        },
+        "afterMany": {
+          "preprocessDelta": 100,
+          "decideDelta": 500,
+          "inferDelta": 0
+        }
+      }
+    },
+    {
+      "issueCount": 1000,
+      "scopeCount": 1,
+      "roles": 5,
+      "iterations": 5,
+      "medianInitialMs": 9.94,
+      "minInitialMs": 8.86,
+      "maxInitialMs": 17.53,
+      "medianUnchangedMs": 3.38,
+      "medianOneChangeMs": 4.25,
+      "medianManyChangeMs": 4.17,
+      "medianHeapDeltaMB": 1.29,
+      "counts": {
+        "initialMs": 17.53,
+        "unchangedMs": 5.68,
+        "oneChangeMs": 3.29,
+        "manyChangeMs": 4.17,
+        "heapDeltaMB": 8.41,
+        "afterInitial": {
+          "preprocessCount": 1000,
+          "decideCount": 5000,
+          "inferCount": 0
+        },
+        "afterUnchanged": {
+          "preprocessDelta": 0,
+          "decideDelta": 0,
+          "inferDelta": 0
+        },
+        "afterOne": {
+          "preprocessDelta": 1,
+          "decideDelta": 5,
+          "inferDelta": 0
+        },
+        "afterMany": {
+          "preprocessDelta": 100,
+          "decideDelta": 500,
+          "inferDelta": 0
+        }
+      }
+    },
+    {
+      "issueCount": 1000,
+      "scopeCount": 5,
+      "roles": 5,
+      "iterations": 3,
+      "medianInitialMs": 10.09,
+      "minInitialMs": 9.22,
+      "maxInitialMs": 13.99,
+      "medianUnchangedMs": 2.39,
+      "medianOneChangeMs": 2.36,
+      "medianManyChangeMs": 3.24,
+      "medianHeapDeltaMB": 5.04,
+      "counts": {
+        "initialMs": 13.99,
+        "unchangedMs": 2.05,
+        "oneChangeMs": 2.07,
+        "manyChangeMs": 2.89,
+        "heapDeltaMB": 13.89,
+        "afterInitial": {
+          "preprocessCount": 1000,
+          "decideCount": 5000,
+          "inferCount": 0
+        },
+        "afterUnchanged": {
+          "preprocessDelta": 0,
+          "decideDelta": 0,
+          "inferDelta": 0
+        },
+        "afterOne": {
+          "preprocessDelta": 1,
+          "decideDelta": 5,
+          "inferDelta": 0
+        },
+        "afterMany": {
+          "preprocessDelta": 100,
+          "decideDelta": 500,
+          "inferDelta": 0
+        }
+      }
+    },
+    {
+      "issueCount": 5000,
+      "scopeCount": 1,
+      "roles": 5,
+      "iterations": 3,
+      "medianInitialMs": 27.93,
+      "minInitialMs": 26.16,
+      "maxInitialMs": 35.16,
+      "medianUnchangedMs": 31.02,
+      "medianOneChangeMs": 29.73,
+      "medianManyChangeMs": 33.11,
+      "medianHeapDeltaMB": 10.53,
+      "counts": {
+        "initialMs": 35.16,
+        "unchangedMs": 32.18,
+        "oneChangeMs": 35.17,
+        "manyChangeMs": 33.11,
+        "heapDeltaMB": 15.2,
+        "afterInitial": {
+          "preprocessCount": 5000,
+          "decideCount": 10240,
+          "inferCount": 0
+        },
+        "afterUnchanged": {
+          "preprocessDelta": 5000,
+          "decideDelta": 10240,
+          "inferDelta": 0
+        },
+        "afterOne": {
+          "preprocessDelta": 5000,
+          "decideDelta": 10240,
+          "inferDelta": 0
+        },
+        "afterMany": {
+          "preprocessDelta": 5000,
+          "decideDelta": 10240,
+          "inferDelta": 0
+        }
+      }
+    }
+  ]
+}
