@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { rollup } from '../scripts/round5-rollup.mjs';
 
 const row = {
@@ -80,8 +80,7 @@ test('only fresh install cases may include a clean site and a blocked clean inst
   assert.equal(check.candidates.length, 0);
 });
 
-test('the integrated B report preserves site evidence and requires a separate review', async () => {
-  const {readFileSync}=await import('node:fs');
+test('the integrated B report preserves site evidence and requires a separate review', () => {
   const B=JSON.parse(readFileSync(new URL('../docs/qa/results/round-5-live-b/results.json',import.meta.url),'utf8'));
   const r=rollup({B});
   assert.deepEqual(r.candidates.sort(),['TC-B-M05','TC-B-M07','TC-B-T04']);
@@ -93,4 +92,17 @@ test('the integrated B report preserves site evidence and requires a separate re
   assert.throws(()=>rollup({B},{[candidate.id]:digest}));
   delete candidate.observations.Dev.evidence;
   assert.ok(!rollup({B}).candidates.includes(candidate.id));
+});
+
+test('both final reports cover all assignments without merging two different deployed revisions', () => {
+  const load = owner => JSON.parse(readFileSync(new URL(
+    '../docs/qa/results/round-5-live-' + owner + '/results.json', import.meta.url), 'utf8'));
+  const r = rollup({ A: load('a'), B: load('b') });
+  assert.deepEqual(r.missing, []);
+  const mixed = r.results.find(x => x.id === 'TC-A-M02');
+  assert.equal(mixed.status, 'Blocked');
+  assert.ok(mixed.missing.includes('revision'));
+  assert.ok(!mixed.missing.includes('evidence'));
+  assert.equal(r.results.find(x => x.id === 'TC-C-M06').status, 'Blocked');
+  assert.equal(r.results.find(x => x.id === 'TC-B-T07').status, 'Blocked');
 });

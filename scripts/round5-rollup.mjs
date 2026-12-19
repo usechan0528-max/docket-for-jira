@@ -56,10 +56,10 @@ function normalize(entry) {
       [Object.hasOwn(labels, key) ? labels[key] : key, value]));
     assert.equal(Object.keys(named).length, Object.keys(sites).length, 'Duplicate site');
   }
+  const evidence = entry.evidence ?? entry.evidenceReferences;
   return { ...entry, sites: named, revision: entry.revision ?? entry.sourceSha,
     expected: entry.expected ?? entry.expectedResult, actual: entry.actual ?? entry.actualResult,
-    evidence: entry.evidence ?? (Array.isArray(entry.evidenceReferences)
-      ? entry.evidenceReferences.filter(present).join(', ') : undefined) };
+    evidence: Array.isArray(evidence) ? evidence.filter(present).join(', ') : evidence };
 }
 
 // Agent reports are untrusted observations. Only a separately reviewed snapshot can promote a pass.
