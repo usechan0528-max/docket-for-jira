@@ -1,3 +1,4 @@
+import {StudioReportRuntime} from "../src/forge/studio-report-runtime";
 import {DatabaseSync} from "node:sqlite";
 import {channelSnapshot,publishRooms} from "../src/forge/channels";
 import {workflowProvider,consumeWorkflow,type WorkflowPorts} from "../src/forge/workflow-runner";
@@ -214,4 +215,58 @@ test("recipient revocation during the final model lookup prevents dispatch",asyn
   await consume();
   expect(checks).toBeGreaterThanOrEqual(2);
   expect(calls).toEqual([]);
+});
+
+test("settled delegation reports before anyone opens status, without repeated spending or delivery",async()=>{
+  const {ports,consume,store,scope,calls}=await fixture();
+  const runtime=ports.runtime;
+  const reports=new StudioReportRuntime(store,{
+    room:async(owner,route)=>{
+      const view=await channelSnapshot(store,scope,owner,async()=>true,{access:ports.access,workflowOnly:true});
+      return (await view?.live(owner,route.roomId))??null;
+    }
+  });
+  ports.runtime=async(...args)=>({...((await runtime(...args))!),reportEvents:reports});
+  await consume();
+  await consume();
+  expect(calls).toHaveLength(1);
+  const entries=await reports.inbox(actor);
+  expect(entries).toHaveLength(1);
+  expect(entries[0]).toMatchObject({eventType:"completion_check",acknowledged:false});
+  expect(entries[0]?.taskId).toEqual(entries[0]?.rootTaskId);
+  await publishRooms(store,scope,"me",1,[]);
+  expect(await reports.inbox(actor)).toEqual([]);
+});
+
+test("two distinct queue tickets competing for one installation reservation settle exactly once",async()=>{
+  const {view,send,tickets,ports,store,calls}=await fixture("/task First");
+  await view.apply({...send,requestId:"another",action:{type:"send",message:{text:"/task Second"}}});
+  expect(new Set(tickets).size).toBe(2);
+  const runtime=ports.runtime;
+  ports.runtime=async(...args)=>{
+    const bound=(await runtime(...args))!;
+    return {...bound,authority:async(job,facts)=>{
+      const grant=(await bound.authority(job,facts))!;
+      return {...grant,limits:grant.limits.map(limit=>limit.scope==="installation"?{...limit,calls:1}:limit)};
+    }};
+  };
+  const run=()=>Promise.all(tickets.map(ticket=>consumeWorkflow(store,"i",ticket,ports)));
+  await run();
+  await run();
+  expect(calls).toHaveLength(1);
+  const ledger=await store.read<import("../src/domain/runs").Ledger>({area:"execution",installationId:"i"},"ledger");
+  expect(ledger?.value.budget.calls).toMatchObject([{status:"settled"}]);
+  expect(ledger?.value.jobs.map(job=>job.phase).sort()).toEqual(["completed","waiting-input"]);
+});
+
+test("losing account access while publishing prevents an automatic second publication",async()=>{
+  const {view,send,ports}=await fixture();
+  let pushes=0;
+  ports.publish=async()=>{
+    pushes++;
+    ports.account=async()=>false;
+    throw Error("TIMEOUT");
+  };
+  await view.apply({...send,requestId:"second",action:{type:"send",message:{text:"/task Next"}}});
+  expect(pushes).toBe(1);
 });

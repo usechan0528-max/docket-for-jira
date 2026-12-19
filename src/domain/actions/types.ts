@@ -177,6 +177,7 @@ export interface CommentPilot {
 }
 
 export interface ActionDeps {
+  draftCurrent?(): Promise<boolean>;
   commentPilot?:Readonly<CommentPilot>;
   jira: JiraUserGateway;
   store: DispatchStore;

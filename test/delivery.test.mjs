@@ -36,13 +36,15 @@ test('active briefs, ordered phase indexes and delivery acceptance rows agree', 
 
 test('shared contracts, first integration and release gates run in dependency order', () => {
   const names = phases.flatMap(({index}) => index.steps.map(s => s.name));
+  assert.ok(!names.includes('rovo'));
+  assert.doesNotMatch(read('docs/submission/DEVPOST_SUBMISSION.md'), /rovo|best agents/i);
   assert.equal(new Set(names).size, names.length);
   for (const sequence of [
     ['storage-contracts', 'usage-budget', 'shared-analysis', 'run-engine', 'release-team', 'first-integration', 'guardian'],
     ['agent-team-library', 'deployments', 'playground', 'private-tasks', 'my-work', 'delegation', 'meetings'],
     ['action-policy', 'approval-inbox', 'jira-actions', 'jira-conversion'],
     ['skills', 'skill-runtime', 'knowledge', 'memory', 'work-insights', 'work-coach', 'workspace-overview'],
-    ['workspace-overview', 'ui-verification', 'full-regression', 'rovo', 'submission']
+    ['workspace-overview', 'ui-verification', 'full-regression', 'submission']
   ]) {
     let last = -1;
     for (const name of sequence) {
@@ -58,7 +60,7 @@ test('parallel tracks assign every step once and keep release handoffs serial', 
   const counts = {A: 0, B: 0, C: 0};
   for (const {dir, index} of phases) {
     const owners = index.steps.map(step => step.track);
-    if (dir === '07-release') assert.deepEqual(owners, ['C', 'A', 'B', 'C']);
+    if (dir === '07-release') assert.deepEqual(owners, ['C', 'A', 'C']);
     else assert.equal(new Set(owners).size, 1, dir);
     for (const {track, step, name} of index.steps) {
       assert.ok(Object.hasOwn(counts, track), name);
@@ -68,5 +70,18 @@ test('parallel tracks assign every step once and keep release handoffs serial', 
       assert.ok(tracks.split('## Track ' + track + ' ')[1].split('\n## ')[0].includes(link), name);
     }
   }
-  assert.deepEqual(counts, {A: 14, B: 14, C: 13});
+  assert.deepEqual(counts, {A: 14, B: 13, C: 13});
+});
+
+test('candidate acceptance precedes production of reviewer assets', () => {
+  const checklist = read('docs/submission/RELEASE_CHECKLIST.md');
+  const [candidate, assets] = checklist.split('## 4. Reviewer assets and external submission');
+  assert.ok(assets);
+  for (const item of ['M01–M10', 'T01–T08', 'P01–P19', 'A01–A37', 'candidate SHA']) {
+    assert.ok(candidate.includes(item), item);
+  }
+  assert.doesNotMatch(candidate, /^- \[ \].*(?:YouTube|reviewer installation link)/im);
+  for (const item of ['YouTube', 'reviewer installation link', 'Explicit User Approval Gate']) {
+    assert.ok(assets.includes(item), item);
+  }
 });

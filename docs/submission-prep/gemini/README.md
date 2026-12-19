@@ -55,7 +55,7 @@ This package provides the complete, factually audited English submission suite f
 - [13-judge-questions.md](./13-judge-questions.md)
 
 ### Draft-Only / Pending Real Captures & Live Confirmation
-- [02-devpost-submission.md](./02-devpost-submission.md) — requires frozen build version, install URL, video URL, repo URL, Rovo decision, and official form check.
+- [02-devpost-submission.md](./02-devpost-submission.md) — requires frozen build version, install URL, video URL, repo URL, and official form check.
 - [03-README-draft.md](./03-README-draft.md) — requires live screenshots, install URL, and `LICENSE` confirmation before replacing root `README.md`.
 - [05-demo-storyboard.md](./05-demo-storyboard.md), [06-demo-narration.md](./06-demo-narration.md), and `captions/*.srt` — ready for live Jira Cloud recording; not yet recorded.
 - [07-screenshot-plan.md](./07-screenshot-plan.md) — requires real Jira Cloud screenshots (`SS-01`–`SS-14`, min 6 primary) on the frozen build.
@@ -67,5 +67,5 @@ This package provides the complete, factually audited English submission suite f
 | Owner | Immediate Responsibilities |
 |---|---|
 | **Integration Owner** | Complete remaining runtime wiring (`P05` Jira/batch approvals, `P08` `ReportDelivery` scheduler wiring, `P15` `requestFacts`/`dueHistory`, `P16`–`P17` unified limit enforcement), re-run `npm run check` & `npm run test:integration` on frozen commit, resolve `GAP-02`/`GAP-03`/`GAP-05`, verify fresh install on 2nd Jira Cloud site, and provide `[CONFIRM FINAL BUILD VERSION]` and `[CONFIRM FINAL INSTALLATION URL]`. |
-| **Safety & Permissions Reviewer** | Complete live read-only permission/analysis gate (`M01`–`M10`, `T01`–`T08`), verify multi-account restricted-comment exclusion and access revocation on live Jira Cloud, finalize Rovo adopt/skip decision, and review `09-security-and-privacy.md` and `11-claims-register.md` against the frozen release commit. |
+| **Safety & Permissions Reviewer** | Complete live read-only permission/analysis gate (`M01`–`M10`, `T01`–`T08`), verify multi-account restricted-comment exclusion and access revocation on live Jira Cloud, and review `09-security-and-privacy.md` and `11-claims-register.md` against the frozen release commit. |
 | **User (Project Owner & Submitter)** | Confirm `[CONFIRM MODEL PROVIDER]`, `[CONFIRM LICENSE]`, and `[CONFIRM SUBMISSION REQUIREMENTS]` in logged-in Devpost portal; seed synthetic `REL` sandbox; capture live Jira Cloud screenshots (`SS-01`–`SS-14`) and `< 5 min` YouTube demo video; give explicit final approval before any deployment, push, or Devpost submission. |

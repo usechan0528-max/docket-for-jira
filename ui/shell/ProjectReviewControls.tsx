@@ -1,3 +1,4 @@
+import {Confirmation} from "../components/Workspace";
 import { LoadingSkeleton } from "../components/Skeleton";
 import React, {useEffect, useRef, useState} from "react";
 import {z} from "zod";
@@ -92,14 +93,44 @@ export function ProjectRules({version,call,refresh}:{version:number;call:Call;re
   </>;
 }
 
-const followUp=z.object({text:z.string().min(1),resultVersion:z.number().int()});
+const followUp=z.object({text:z.string().min(1),resultVersion:z.number().int(),
+  posting:z.object({actionId:z.string(),payloadHash:z.string()}).optional()});
 
 export function FollowUp({requestId,call}:{requestId:string;call:Call}) {
   const [value,setValue]=useState<z.infer<typeof followUp>>();
+  const [manual,setManual]=useState("");
+  useEffect(()=>{
+    if(!manual) return;
+    const clear=()=>{setManual("");setNotice("");};
+    const timer=window.setTimeout(clear,30000);
+    document.addEventListener("visibilitychange",clear);
+    return ()=>{window.clearTimeout(timer);document.removeEventListener("visibilitychange",clear);};
+  },[manual]);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
   const turn=useRef(0);
-  useEffect(()=>()=>{turn.current++;},[requestId]);
+  useEffect(()=>{setManual("");setValue(undefined);setBusy(false);setNotice("");return ()=>{turn.current++;};},[requestId]);
+  async function post(){
+    if(!value?.posting || busy) return;
+    const ticket=++turn.current;
+    setBusy(true);
+    setNotice("Checking the request and posting…");
+    try{
+      z.object({status:z.literal("succeeded")}).parse(await call("project.call",{action:"followUp.post",
+        requestId,expectedVersion:value.resultVersion,...value.posting,confirmed:true}));
+      if(ticket===turn.current) setNotice("Follow-up posted to Jira.");
+    }catch{
+      if(ticket!==turn.current) return;
+      setNotice("Checking the posting result…");
+      try{
+        z.object({status:z.literal("succeeded")}).parse(await call("project.call",{action:"followUp.status",
+          requestId,expectedVersion:value.resultVersion,...value.posting}));
+        if(ticket===turn.current) setNotice("Follow-up posted to Jira.");
+      }catch{
+        if(ticket===turn.current) setNotice("Posting could not be confirmed. Check Jira and Pending changes before retrying.");
+      }
+    }finally{if(ticket===turn.current){setBusy(false);setValue(undefined);}}
+  }
   async function run() {
     if(busy) return;
     const ticket=++turn.current;
@@ -113,15 +144,28 @@ export function FollowUp({requestId,call}:{requestId:string;call:Call}) {
       if(turn.current!==ticket) return;
       if(!value) return setValue(result);
       if(value.text!==result.text || value.resultVersion!==result.resultVersion) throw Error("STALE_DRAFT");
-      await navigator.clipboard.writeText(result.text);
-      setNotice("Draft copied. Nothing was posted.");
+      try{
+        await navigator.clipboard.writeText(result.text);
+        if(turn.current===ticket) setNotice("Draft copied. Nothing was posted.");
+      }catch{
+        if(turn.current!==ticket) return;
+        setManual(result.text);
+        setNotice("Automatic copy is unavailable. Select the verified draft and copy it within 30 seconds. Nothing was posted.");
+      }
     } catch {
-      setNotice("Draft unavailable. Refresh requests and check access or clipboard permissions.");
+      setNotice("Draft unavailable. Refresh requests and check access.");
     } finally {if(turn.current===ticket) setBusy(false);}
   }
   return <>
     {value && <blockquote>{value.text}</blockquote>}
-    <button disabled={busy} onClick={()=>void run()}>{value?"Copy draft":"Preview follow-up"}</button>
+    {!busy && value?.posting && <Confirmation title="Post this follow-up to Jira?" trigger="Review posting"
+      confirm="Post comment" onConfirm={()=>void post()}>
+      <p>Everyone with access to this issue will see the following comment.</p><blockquote>{value.text}</blockquote>
+    </Confirmation>}
+    {manual ? <>
+      <textarea readOnly aria-label="Verified draft" rows={3} value={manual} onFocus={e=>e.currentTarget.select()}/>
+      <button onClick={()=>{setManual("");setNotice("");}}>Dismiss draft</button>
+    </> : <button disabled={busy} onClick={()=>void run()}>{value?"Copy draft":"Preview follow-up"}</button>}
     {notice && <p role="status">{notice}</p>}
   </>;
 }

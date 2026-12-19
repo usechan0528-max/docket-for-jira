@@ -1,4 +1,5 @@
 import {parseIdentity} from "../domain/access.js";
+import {effectiveLeader} from "../domain/deployments/types.js";
 import type {WorkSampleItem} from "../domain/insights/index.js";
 import {combineTimelines,requestTimeline} from "../domain/requests/timeline.js";
 import type {AssessedRequest} from "../domain/requests/types.js";
@@ -17,14 +18,17 @@ export function studioTeamDirectory(revisions:RevisionStore,actor:StudioDeployme
     const state=await deployments.getState(actor,{scopeType:"personal",installationId,ownerAccountId:ownerId});
     const directory=await revisions.read({area:"personal",installationId,ownerId},"messenger:deployments");
     if(state.channelDirectoryVersion!==(directory?.version ?? 0)) return [];
-    return state.deployments.filter(r=>r.deployment.status==="Active").map(r=>({
-      installationId,ownerId,name:r.deployment.name,teamId:r.assignmentId,scope:"personal",active:true,
-      members:r.deployment.members.filter(m=>!m.isHuman && r.agentConsents[m.agentId]===true).map(m=>({
-        agentId:m.agentId,role:m.agentId===r.deployment.leaderAgentId?"leader":"member",
-        // Consent-gated members must not inherit tasks shared before their grant.
-        joinedAt:m.requiresConsent ? r.deployment.updatedAt : r.deployment.deployedAt
-      }))
-    }));
+    return state.deployments.filter(r=>r.deployment.status==="Active").map(r=>{
+      const leader=effectiveLeader(r.deployment);
+      return {
+        installationId,ownerId,name:r.deployment.name,teamId:r.assignmentId,scope:"personal",active:true,
+        members:r.deployment.members.filter(m=>!m.isHuman && r.agentConsents[m.agentId]===true).map(m=>({
+          agentId:m.agentId,role:leader==="ai" && m.agentId===r.deployment.leaderAgentId?"leader":"member",
+          // Consent-gated members must not inherit tasks shared before their grant.
+          joinedAt:m.requiresConsent ? r.deployment.updatedAt : r.deployment.deployedAt
+        }))
+      };
+    });
   };
   return {personalTeams,team:async(installationId,id)=>
     (await personalTeams(installationId,actor.accountId)).find(t=>t.teamId===id) ?? null};

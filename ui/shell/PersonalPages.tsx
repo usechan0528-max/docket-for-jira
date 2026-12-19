@@ -1,3 +1,4 @@
+import { boundedRead, RevokeAccess, useVisibleRead } from "./access";
 import { LoadingSkeleton } from "../components/Skeleton";
 import { hostResult } from "./hostResult";
 import { WorkView,workSnapshot,type TaskLayout,type OrderChange } from "./WorkView";
@@ -107,12 +108,42 @@ export async function loadPersonal(smartListId="") {
   return {teams,tasks:list.items,work,defaults};
 }
 
+/**
+ * What a failed read shows. A confirmed denial of the approval inbox clears the screen as a
+ * revocation. RESULT_UNKNOWN (an expired session or Jira outage) hides the data too, but it
+ * must not claim that access was lost.
+ */
+export function readFailure(label:"tasks"|"approvals",code:string):"revoke"|string {
+  if(label==="approvals" && code==="RESULT_UNKNOWN")
+    return "Docket could not confirm your access to these requests right now. Refresh to try again.";
+  if(label==="approvals") return "revoke";
+  return "Access could not be verified. Refresh to try again.";
+}
+
+/**
+ * How a failed confirmation or reconciliation is handled. Only an unconfirmed result locks the
+ * draft to reconciliation; an explicit Jira refusal applied nothing and keeps the draft.
+ */
+export function approvalRequestFailure(code:string){
+  if(code==="RESULT_UNKNOWN") return "Request status unconfirmed. Check the inbox before trying again.";
+  if(code==="STALE_DRAFT" || code==="VERSION_CONFLICT") return "The draft changed. Refresh the preview before requesting approval.";
+  return "Could not request approval. Check access and refresh the preview.";
+}
+
+export function confirmFailure(action:"confirm"|"reconcile",code:string):"approval"|"blocked"|"refused"|"unknown" {
+  if(code==="APPROVAL_REQUIRED") return "approval";
+  if(code==="WRITE_FAILED") return "refused";
+  if(action==="confirm" && ["STALE_DRAFT","STOPPED","DISABLED","BUDGET_HELD"].includes(code)) return "blocked";
+  return "unknown";
+}
+
 // Clear old items before every request and ignore responses after navigation.
 function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
   const [data,setData]=useState<T>();
   const [error,setError]=useState("");
   const serial=useRef(0);
   const writing=useRef(false);
+  const revoke=React.useContext(RevokeAccess);
   const refresh=useCallback(async (mutation?:Mutation|(()=>Promise<void>),afterSave?:()=>void)=>{
     if(writing.current) return;
     const id=++serial.current;
@@ -128,19 +159,38 @@ function usePage<T>(load:()=>Promise<T>, label:"tasks" | "approvals") {
           return;
         }
       }
-      const value=await load();
+      const value=await (label==="approvals"?boundedRead(load()):load());
       if(id===serial.current) setData(value);
     } catch(e) {
       if(id!==serial.current) return;
       const code=e instanceof Error?e.message:"";
-      setError(!mutation ? "Access could not be verified. Refresh to try again."
+      const failure=readFailure(label,code);
+      if(!mutation && failure==="revoke") return revoke();
+      setError(!mutation ? failure
         : label==="approvals" ? "Decision unavailable. Refresh to verify the latest request before trying again."
         : code==="VERSION_CONFLICT" ? "Your tasks or plan changed. Refresh to review the latest version."
         : code==="INVALID_INPUT" ? "Check the task details and try again after refreshing."
         : "The change could not be confirmed. Refresh before trying again.");
     } finally { writing.current=false; }
-  },[load]);
+  },[load,label,revoke]);
   useEffect(()=>{ void refresh(); return ()=>{ serial.current++; }; },[refresh]);
+  const verify=useCallback(async ()=>{
+    if(!data || writing.current) return;
+    const id=++serial.current;
+    try {
+      const value=await boundedRead(load());
+      if(id!==serial.current) return;
+      if(JSON.stringify(value)!==JSON.stringify(data)) revoke();
+    } catch(e) {
+      if(id!==serial.current) return;
+      const failure=readFailure(label,e instanceof Error?e.message:"");
+      if(failure==="revoke") return revoke();
+      // Stale content is never kept on screen while access is unconfirmed.
+      setData(undefined);
+      setError(failure);
+    }
+  },[load,data,revoke]);
+  useVisibleRead(verify,label==="approvals" && !!data);
   return {data,refresh,notice:error ? <p role="alert">{error}</p> :
     !data ? <LoadingSkeleton layout={label}>Loading {label}…</LoadingSkeleton> : null};
 }
@@ -209,6 +259,24 @@ function Conversion({item}:{item:Task}){
   const [preview,setPreview]=useState<z.infer<typeof conversionPreview> & {mapping:object;key:string}>();
   const [pending,setPending]=useState<number>();
   const busy=useRef(false);
+  const [approval,setApproval]=useState(false);
+  async function ask(review:NonNullable<typeof preview>){
+    if(busy.current || review.taskVersion!==item.version || review.taskId!==item.id) return;
+    busy.current=true;
+    const id=++serial.current;
+    try{
+      const result=z.object({required:z.boolean()}).parse(await request("jira.actions",{
+        action:"convertRequestApproval",confirmed:true,taskId:item.id,expectedVersion:review.taskVersion,
+        projectId:review.projectId,issueTypeId:review.issueTypeId,mapping:review.mapping,
+        previewHash:review.previewHash,idempotencyKey:"approval-"+review.key,reason:"Create the reviewed Jira issue."
+      }));
+      if(id!==serial.current) return;
+      setApproval(false);
+      setNotice(result.required?"Approval requested. Review creation again after approval.":"No additional approval required.");
+    }catch{
+      if(id===serial.current) setNotice("Approval request unavailable. Check the inbox and refresh the preview.");
+    }finally{busy.current=false;}
+  }
   async function submit(version:number,review?:typeof preview){
     if(busy.current || (review && (review.taskId!==item.id || item.version!==version))) return;
     busy.current=true;
@@ -225,8 +293,16 @@ function Conversion({item}:{item:Task}){
       if(id!==serial.current) return;
       setPending(result.linked?undefined:version);
       setNotice(result.linked?"Linked "+result.issueKey+". Refresh tasks to see the issue.":"Issue created. Check again to finish linking.");
-    }catch{
+    }catch(error){
       if(id===serial.current){
+        const outcome=confirmFailure(review?"confirm":"reconcile",error instanceof Error?error.message:"");
+        if(review && outcome!=="unknown"){
+          setPreview(review);
+          setApproval(outcome==="approval");
+          setNotice(outcome==="approval"?"Project approval is required.":outcome==="refused"?
+            "Jira refused creation. Check the public fields.":"Creation blocked. Refresh the preview and check access.");
+          return;
+        }
         setPending(version);
         setNotice("Unable to verify the result. Check Jira before starting another conversion.");
       }
@@ -234,7 +310,7 @@ function Conversion({item}:{item:Task}){
   }
   const [notice,setNotice]=useState("");
   const serial=useRef(0);
-  const reset=()=>{serial.current++;setPreview(undefined);setNotice("");};
+  const reset=()=>{serial.current++;setPreview(undefined);setApproval(false);setNotice("");};
   if(item.jiraIssueId) return <p>Linked Jira issue · {item.jiraIssueKey ?? item.jiraIssueId}</p>;
   return <details onToggle={e=>{if(!e.currentTarget.open) reset();}}>
     <summary>Convert to Jira</summary>
@@ -284,6 +360,10 @@ function Conversion({item}:{item:Task}){
       </React.Fragment>)}</dl>
       <p>Excluded · {preview.notIncluded.notes} notes · {preview.notIncluded.attachments} attachments</p>
       {!!preview.missingRequired.length && <p>Required fields: {preview.missingRequired.join(", ")}</p>}
+      {approval && preview.writesEnabled && preview.ready && <Confirmation title="Share these fields for approval?"
+        trigger="Review approval request" confirm="Request project approval" onConfirm={()=>void ask(preview)}>
+        <p>Share only the displayed public fields with project reviewers. Creating the issue requires a separate confirmation.</p>
+      </Confirmation>}
       {preview.writesEnabled && preview.ready && preview.previewHash ?
         <Confirmation title="Create and link this issue?" trigger="Review creation" confirm="Create Jira issue"
           onConfirm={()=>void submit(preview.taskVersion,preview)}>
@@ -323,7 +403,7 @@ export function TaskList({tasks,teams,onSave,date}:{
         {item.access.mode!=="none" && <button type="button" onClick={()=>
           onSave({action:"setAccess",expectedVersion,input:{taskId,mode:"none"}})}>Revoke AI access</button>}
       </div>
-      <Conversion key={item.version} item={item}/>
+      <Conversion key={item.id} item={item}/>
       <TaskActivity item={item} command={command} date={date}/>
       <details>
         <summary>Edit task and access</summary>
@@ -596,10 +676,10 @@ function ApprovalDetails({item}:{item:Approval}) {
   </section>;
 }
 
-export function ApprovalList({items,onReview}:{items:Approval[];onReview?:(id:string)=>void}) {
+export function ApprovalList({items,onReview}:{items:Approval[];onReview?:(id:string,item:Approval)=>void}) {
   if(!items.length) return <StatusNote title="No approvals to show">Only requests you can access appear here.</StatusNote>;
   return <ul style={listStyle}>{items.map(item=>{
-    return <li key={item.id} style={rowStyle}>
+    return <li key={JSON.stringify([item.visibility,item.target.projectId,item.id])} style={rowStyle}>
       <div className="docket-fields">
         <strong>{item.target.issueKey ?? item.target.projectId} · {item.action.replaceAll("_"," ")}</strong>
         <span className="docket-scope">{item.status.replaceAll("_"," ")}</span>
@@ -616,7 +696,7 @@ export function ApprovalList({items,onReview}:{items:Approval[];onReview?:(id:st
         </li>)}
       </ul>}
       <p>Expires {new Date(item.expiresAt).toLocaleString("en")}</p>
-      {onReview ? <button type="button" onClick={()=>onReview(item.id)}>Review changes</button>
+      {onReview ? <button type="button" onClick={()=>onReview(item.id,item)}>Review changes</button>
         : <ApprovalDetails item={item}/>}
     </li>;
   })}</ul>;
@@ -674,11 +754,21 @@ function JiraChange(){
         setNotice("Jira change verified.");
       }
     }catch(error){
-      if(action==="requestApproval" || (error instanceof Error && error.message==="APPROVAL_REQUIRED")){
+      const code=error instanceof Error?error.message:"";
+      if(action==="requestApproval"){
+        setNotice(approvalRequestFailure(code));
+        return;
+      }
+      const outcome=confirmFailure(action,code);
+      if(outcome==="approval"){
         setNotice("Approval is required. Check the inbox before confirming.");
-      }else if(action==="confirm" && error instanceof Error && ["STALE_DRAFT","STOPPED","DISABLED","BUDGET_HELD"].includes(error.message)){
+      }else if(outcome==="blocked"){
         setReview(undefined);
         setNotice("Change blocked. Check access and preview the latest issue.");
+      }else if(outcome==="refused"){
+        // Nothing reached Jira: keep the reviewed draft so the user can confirm it again.
+        setUnknown(false);
+        setNotice("Jira refused the change and nothing was applied. Review the draft before confirming again.");
       }else{
         setUnknown(true);
         setNotice("Result unverified. Check the original request before posting again.");
@@ -738,8 +828,13 @@ function JiraChange(){
 
 export function ApprovalInbox({initialRequestId="",project="",personal=false}:{initialRequestId?:string;project?:string;personal?:boolean}) {
   const [filter,setFilter]=useState<ApprovalFilter>("all");
-  const [selected,select]=useState(initialRequestId);
-  return <>{personal && !selected && <JiraChange/>}<ApprovalResults project={project} key={selected+"-"+filter} filter={filter} setFilter={setFilter} selected={selected} select={select}/></>;
+  const [selected,setSelected]=useState(initialRequestId);
+  const [linked,setLinked]=useState(project);
+  const select=(id:string,item?:Approval)=>{
+    setLinked(personal && item && (item.visibility==="project" || item.visibility==="team") ? item.target.projectId : project);
+    setSelected(id);
+  };
+  return <>{personal && !selected && <JiraChange/>}<ApprovalResults project={linked} key={selected+"-"+filter} filter={filter} setFilter={setFilter} selected={selected} select={select}/></>;
 }
 
 const reviewLabels={
@@ -778,8 +873,9 @@ function ReviewControls({item,submit,project}:{project:string;item:Approval;subm
 }
 
 function ApprovalResults({selected,select,filter,setFilter,project}:{project:string;
-  selected:string;select:(id:string)=>void;filter:ApprovalFilter;setFilter:(filter:ApprovalFilter)=>void
+  selected:string;select:(id:string,item?:Approval)=>void;filter:ApprovalFilter;setFilter:(filter:ApprovalFilter)=>void
 }) {
+  const [page,setPage]=useState(0);
   const load=useCallback(()=>selected ? loadApproval(selected,project) : loadApprovals(filter),[selected,filter,project]);
   const {data,refresh,notice}=usePage(load, "approvals");
   useEffect(()=>{
@@ -796,8 +892,8 @@ function ApprovalResults({selected,select,filter,setFilter,project}:{project:str
   },[data,refresh]);
   return <>
     <header><h2>Approval Inbox</h2><button type="button" onClick={()=>void refresh()}>Refresh approvals</button></header>
-    <p>Jira changes are disabled. Review decisions are recorded in Docket.</p>
-    {selected ? !project && <button type="button" onClick={()=>select("")}>Back to requests</button> :
+    <p>Review decisions are recorded in Docket. Posting to Jira requires separate confirmation.</p>
+    {selected ? <button type="button" onClick={()=>select("")}>Back to requests</button> :
       <label>Show requests<select value={filter} onChange={e=>setFilter(e.target.value as ApprovalFilter)}>
         <option value="all">All accessible requests</option>
         <option value="awaiting_me">Awaiting me</option>
@@ -806,7 +902,11 @@ function ApprovalResults({selected,select,filter,setFilter,project}:{project:str
     {notice}
     {data && <div className="docket-reveal" style={{overflowWrap:"anywhere"}}>
       {!selected && <p role="status">{data.length} {data.length===1?"request":"requests"}</p>}
-      <ApprovalList items={data} onReview={selected?undefined:select}/>
+      <ApprovalList items={selected?data:data.slice(page*20,page*20+20)} onReview={selected?undefined:select}/>
+      {!selected && (page>0 || data.length>20) && <nav aria-label="Approval pages">
+        <button type="button" disabled={page===0} onClick={()=>setPage(page-1)}>Previous</button>
+        <button type="button" disabled={(page+1)*20>=data.length} onClick={()=>setPage(page+1)}>Next</button>
+      </nav>}
       {selected && data[0] && <ReviewControls project={project} item={data[0]} submit={save=>void refresh(save)}/>}
     </div>}
   </>;

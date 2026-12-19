@@ -29,10 +29,12 @@ export function readReleaseData(raw: unknown): Data | null {
   return parsed.success ? parsed.data.data : null;
 }
 
-export function ReleasePanel({ data, busy, onSubmit }: {
+export function ReleasePanel({ data, busy, onSubmit, onDenied }: {
+  onDenied?: () => void;
   data: Data; busy: boolean; onSubmit: (action: Mutation) => void;
 }) {
   const { team, messages } = data;
+  const [checking,setChecking]=useState(false);
   const [name, setName] = useState(team.name);
   const [format, setFormat] = useState(team.reportFormat);
   const [text, setText] = useState("");
@@ -67,7 +69,8 @@ export function ReleasePanel({ data, busy, onSubmit }: {
       </form>
       {saved && (
         <>
-          <ReviewRequest/>
+          <ReviewRequest onDenied={onDenied} onChecking={setChecking}/>
+          {!checking && <>
           <ItemList label="Private team chat">
             {messages.map(message => (
               <li key={message.id}>
@@ -87,7 +90,7 @@ export function ReleasePanel({ data, busy, onSubmit }: {
             <input aria-label="Private team message" placeholder="Message your team" maxLength={2000} autoComplete="off"
               value={text} disabled={busy} required onChange={e => setText(e.target.value)} />
             <button type="submit" disabled={busy || !text.trim()}>Send message</button>
-          </form>
+          </form></>}
         </>
       )}
     </div>
@@ -126,7 +129,9 @@ export function ReleaseRoom() {
   }, [request]);
 
   if (data) return <ReleasePanel key={JSON.stringify([data.team.teamId, data.team.version])}
-    data={data} busy={busy} onSubmit={request} />;
+    data={data} busy={busy} onSubmit={request} onDenied={()=>{
+      generation.current++;pending.current=false;setBusy(false);setData(null);
+    }} />;
   if (busy) return <LoadingSkeleton layout="release">Loading private release team…</LoadingSkeleton>;
   return (
     <div>
@@ -138,7 +143,7 @@ export function ReleaseRoom() {
 
 const stage=z.object({status:z.string(),attempts:z.number(),failure:z.string().optional(),retryable:z.boolean().optional()});
 const review=z.object({phase:z.string().optional(),
-  authorization:z.object({teamId:z.string(),projectId:z.string(),issueId:z.string()}).optional(),
+  authorization:z.object({canAuthorize:z.boolean().optional(),teamId:z.string(),projectId:z.string(),issueId:z.string()}).optional(),
   task:z.object({
     taskId:z.string(),state:z.string(),issueKey:z.string().nullable(),version:z.number().optional(),
     reportId:z.string().nullable().optional(),modelCalls:z.number().optional(),
@@ -193,7 +198,7 @@ function Items({label,rows}:{label:string;rows:Report["unresolved"]}) {
 }
 
 export function ReviewStatus({data,report,busy,onAction}:{data:Review;report?:Report;busy:boolean;
-  onAction:(action:"refresh"|"retry"|"resume"|"report")=>void}) {
+  onAction:(action:"refresh"|"retry"|"resume"|"report"|"authorize")=>void}) {
   const {task,phase}=data;
   const label=PHASE[phase ?? task.state] ?? plain(phase ?? task.state);
   const retry=task.actions?.find(a=>a==="retry_qa" || a==="retry_pm");
@@ -207,9 +212,11 @@ export function ReviewStatus({data,report,busy,onAction}:{data:Review;report?:Re
         {s.failure && <p>{FAILURES[s.failure] ?? plain(s.failure)}.{s.retryable===false && " This step cannot be retried."}</p>}
       </li>;
     })}</ul>}
-    {task.modelCalls!==undefined && <p>Model calls in this review · {task.modelCalls}</p>}
+    {task.modelCalls!==undefined && <p>Model attempts in this review · {task.modelCalls}</p>}
     <div className="docket-tools">
       <button type="button" disabled={busy} onClick={()=>onAction("refresh")}>Refresh review</button>
+      {phase==="waiting" && data.authorization?.canAuthorize && <button type="button" disabled={busy}
+        onClick={()=>onAction("authorize")}>Allow Anthropic to review this public test issue for QA and PM</button>}
       {phase==="waiting" && <button type="button" disabled={busy} onClick={()=>onAction("resume")}>Check model access again</button>}
     {phase==="working" && <button type="button" disabled={busy} onClick={()=>onAction("resume")}>Recover a stalled review</button>}
       {retry && <button type="button" disabled={busy} onClick={()=>onAction("retry")}>
@@ -234,7 +241,7 @@ export function ReviewStatus({data,report,busy,onAction}:{data:Review;report?:Re
   </section>;
 }
 
-function ReviewRequest() {
+function ReviewRequest({onDenied,onChecking}:{onDenied?:()=>void;onChecking:(busy:boolean)=>void}) {
   const [key,setKey]=useState("");
   const [data,setData]=useState<Review>();
   const [shown,setShown]=useState<Report>();
@@ -242,17 +249,17 @@ function ReviewRequest() {
   const [failed,setFailed]=useState("");
   const request=useRef<{issue:string;id:string}>();
   const retry=useRef<{version:number;id:string}>();
-  async function load(action:"start"|"refresh"|"retry"|"resume"|"report") {
+  async function load(action:"start"|"refresh"|"retry"|"resume"|"report"|"authorize") {
     if(busy) return;
     const issue=key.trim().toUpperCase();
     if(!request.current || request.current.issue!==issue) request.current={issue,id:crypto.randomUUID()};
-    setBusy(true);setFailed("");
+    setBusy(true);onChecking(true);setShown(undefined);setFailed("");
     try {
       const task=data?.task;
       if(action==="report") {
         if(!task?.reportId) return;
         const opened=report.parse(await hostCall("release.review",{action:"report.open",reportId:task.reportId}));
-        if(opened.issueKey!==issue) throw Error("NOT_AVAILABLE");
+        if(opened.issueKey!==issue || opened.reportId!==task.reportId) throw Error("NOT_AVAILABLE");
         setShown(opened);
         return;
       }
@@ -263,17 +270,20 @@ function ReviewRequest() {
         if(task.version===undefined) return;
         if(retry.current?.version!==task.version) retry.current={version:task.version,id:crypto.randomUUID()};
         payload={action:"review.retry",taskId:task.taskId,expectedVersion:task.version,idempotencyKey:retry.current.id};
-      } else payload={action:action==="resume"?"review.resume":"review.status",taskId:task.taskId};
+      } else if(action==="authorize") payload={action:"review.resume",taskId:task.taskId,authorize:true};
+      else payload={action:action==="resume"?"review.resume":"review.status",taskId:task.taskId};
       const raw=await hostCall("release.review",payload);
       // A retry answers with the task alone; start and status wrap it.
       const result=review.parse(action==="retry"?{task:raw}:raw);
       if(result.task.issueKey!==issue) throw Error("NOT_AVAILABLE");
       setData(result);setShown(undefined);
     } catch(e) {
+      setData(undefined);
+      if(!(e instanceof Error && ["BUDGET_HELD","STOPPED"].includes(e.message))) onDenied?.();
       setFailed(e instanceof Error && e.message==="BUDGET_HELD"?"This step reached a usage or retry limit.":
         e instanceof Error && e.message==="STOPPED"?"Execution is stopped.":
         "Review not confirmed. Check issue access before retrying.");
-    } finally {setBusy(false);}
+    } finally {setBusy(false);onChecking(false);}
   }
   return <form onSubmit={e=>{e.preventDefault();void load("start");}}>
     <div className="docket-fields">
@@ -281,7 +291,7 @@ function ReviewRequest() {
         onChange={e=>{setKey(e.target.value);setData(undefined);setShown(undefined);setFailed("");}}/></label>
       <button className="docket-primary" type="submit" disabled={busy || !key.trim() || !!data}>Start review</button>
     </div>
-    {data && <ReviewStatus data={data} report={shown} busy={busy} onAction={action=>void load(action)}/>}
+    {data && !busy && <ReviewStatus data={data} report={shown} busy={busy} onAction={action=>void load(action)}/>}
     {failed && <p role="alert">{failed}</p>}
   </form>;
 }

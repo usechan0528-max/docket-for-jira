@@ -1,3 +1,4 @@
+import {activation,judgingLimit} from "./activation";
 import {createHash} from "node:crypto";
 import {z} from "zod";
 import {isDeepStrictEqual} from "node:util";
@@ -79,7 +80,7 @@ function evidence(sources:ModelSource[],fixed:Map<string,RequestCandidate[]>){
     const s=resolve(item.sourceId);
     if(!rows.some(row=>row.id===item.sourceId && row.revision===item.revision)) reject();
     const row=rows.find(r=>r.id===item.sourceId)!;
-    if(!row.text.includes(item.quote)) return reject();
+    if(!row.text.includes(item.quote) || ("dueDate" in item && typeof item.dueDate==="string" && !item.quote.includes(item.dueDate))) return reject();
     const quote=item.quote.replace(/@\[(u\d+)\]/g,(token,alias:string)=>{
       const account=s.mentions.find(a=>user(a)===alias);
       return account ? "@["+account+"]" : token;
@@ -112,8 +113,8 @@ function evidence(sources:ModelSource[],fixed:Map<string,RequestCandidate[]>){
 /** The synchronous budget port admits a local estimate only. The shared SQL ledger
  * reserves the full token quote before the interpreter can transmit any evidence. */
 export function projectInterpreter(store:RevisionStore,accountId:string,facts:IssueFacts,policy:RequestPolicy,
-  recheck:()=>Promise<boolean>,background=false,previous?:IssueAssessment):{interpreter:Interpreter;budget:BudgetPort}|null{
-  const raw=process.env.DOCKET_PROJECT_GRANTS;
+  recheck:()=>Promise<boolean>,background=false,previous?:IssueAssessment,authorized?:string):{interpreter:Interpreter;budget:BudgetPort}|null{
+  const raw=authorized ?? process.env.DOCKET_PROJECT_GRANTS;
   if(!raw || !facts.complete || policy.instructionsText) return null;
   const mode=background?"event":"manual";
   let grants;
@@ -136,14 +137,14 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
   }
   const selected=selectModel("Standard",[{...p,mode:"Standard"}],[p.model],p.cost);
   if(!selected?.maxCost) return null;
-  const current=()=>process.env.DOCKET_PROJECT_GRANTS===raw && Date.now()<p.expiresAt;
+  const current=()=>(authorized ?? process.env.DOCKET_PROJECT_GRANTS)===raw && Date.now()<p.expiresAt;
   const fixed=committedUnits(facts,sources,policy,previous);
   const binding=evidence(sources,fixed);
   const scope={area:"execution" as const,installationId};
   const issueTask="project:"+projectId+":"+issueId;
   const root=p.taskId ? issueTask+":"+p.taskId : issueTask;
   const version=digest(JSON.stringify([installationId,projectId,issueId,policy.version,p.model,sources]));
-  const callId="interpret:"+version;
+  const callId=(authorized?"interpret:v2:":"interpret:")+version;
   let admittedLocally=false;
   const budget:BudgetPort={
     reserve(request){
@@ -167,7 +168,7 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
        !isDeepStrictEqual(input.sources,sources) || !await recheck()) return reject();
     const before=(await store.read<Ledger>(scope,"ledger"))?.value ?? initialLedger();
     if(before.safety.stopped || before.jobs.some(j=>j.callId===callId)) return reject();
-    if(!(await activeModels([p.model])).includes(p.model) || !current()){
+    if(!(await activeModels([p.model],authorized?projectId:undefined)).includes(p.model) || !current()){
       console.warn("Docket project model unavailable",mode);
       return reject();
     }
@@ -176,6 +177,7 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
       authorized:true,approvalValid:true,now:Date.now(),maxCost:selected.maxCost,
       limits:["installation","project:"+projectId,"team:"+teamId,"user:"+accountId,"agent:reviewer","root:"+root]
         .map(scope=>({scope,period:scope==="root:"+root?"lifetime":"day",calls:p.calls,cost:p.cost}))};
+    if(authorized) gate.limits.push(...judgingLimit(activation(installationId,projectId)));
     const job:Job={rootTaskId:root,taskId:root,runId:callId,agentRunId:callId,skillRunId:callId,
       callId,teamId,inputVersion:version,action:"project:interpret",kind:"model",target:"reviewer",path:["reviewer"],
       sourceRefs:[issueId],stopEpoch:before.safety.stopEpoch,deadline:p.expiresAt};
@@ -210,10 +212,15 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
       if(!live || !current() || live.safety.stopped || live.safety.stopEpoch!==job.stopEpoch ||
          !issueAllowed(live) || !admitted(live,job) || !live.jobs.some(j=>j.callId===callId && j.phase==="running")) return reject();
       sent=true;
-      const rawAnswer=await reviewCompletion(selected,"qa",{sources:binding.rows},m=>{meter=m},fixed.size>0);
+      const rawAnswer=await reviewCompletion(selected,"qa",{sources:binding.rows},m=>{meter=m},fixed.size>0,authorized?projectId:undefined)
+        .catch(()=>{console.warn("Docket project completion unavailable",mode,meter?"invalid":"unmetered");return reject();});
       let decoded:Interpretation;
       try { decoded=binding.decode(rawAnswer); }
-      catch { console.warn("Docket project rejected output",mode); return reject(); }
+      catch(error) {
+        const code=error instanceof z.ZodError?error.issues[0]?.code:"evidence";
+        console.warn("Docket project rejected output",mode,code,fixed.size);
+        return reject();
+      }
       console.info("Docket project fixed units",mode,[...fixed.values()].flat().length);
       console.info("Docket project extracted",mode,decoded.candidates.length,decoded.claims.length,
         decoded.claims.filter(c=>c.relation==="withdrawal").length);

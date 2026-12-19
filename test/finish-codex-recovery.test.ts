@@ -39,5 +39,7 @@ test("a refreshed inbox rechecks owner and Jira permission before returning even
   expect(await list()).toEqual({ok:true,data:[{actionId:"a",draftVersion:1,kind:"comment",updatedAt:"2026-01-01"}]});
   expect(await list("other")).toEqual({ok:true,data:[]});
   allowed=null;
+  expect(await list()).toMatchObject({ok:false,code:"RESULT_UNKNOWN"});
+  allowed=false;
   expect(await list()).toEqual({ok:true,data:[]});
 });

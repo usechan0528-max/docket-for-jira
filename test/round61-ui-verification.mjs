@@ -48,6 +48,8 @@ try {
     { project: async () => ({ ...project, canManage: true }), issue: async () => null }
   ));
   await page.exposeFunction("studio", async ({ name, payload }) => {
+    // Exercise the loading state before the agent checkboxes arrive.
+    if (name === "skills.agents") await new Promise(resolve => setTimeout(resolve, 150));
     const { requestId, idempotencyKey, ...fields } = payload;
     calls.push(name);
     try {
@@ -182,8 +184,8 @@ try {
   // --- Skills: equip the published skill on two agents -----------------------------------------
   await open("Skills");
   const equip = page.locator("section", { has: page.getByRole("heading", { name: "Equip on agents" }) });
-  await equip.waitFor();
   const boxes = equip.getByRole("checkbox");
+  await boxes.nth(1).waitFor({ state: "visible" });
   assert.ok(await boxes.count() >= 2, "Both saved agents are offered");
   await boxes.nth(0).check();
   await boxes.nth(1).check();

@@ -268,4 +268,3 @@ flowchart TD
 | Personal Task Conversion Live Writes (`P13`) | `DISABLED_BY_RELEASE_CONTROLS` | `src/forge/interactive.ts` exposes `convertPreview` and `convertReconcile` only; live Jira issue creation writes remain blocked. |
 | Optional Guardian (`P18`) Automated Execution | `DISABLED_BY_RELEASE_CONTROLS` | Preferences are configurable and stored; automated Guardian review execution remains disabled pending multi-instance concurrency, isolation, and cost-reconciliation verification. |
 | Confluence Live Reads & Native Binary Uploads (`P10`) | `PLANNED_OR_INCOMPLETE` | Mocked/extracted-JSON tested locally; requires additional Forge scopes and live binary upload handling. |
-| Rovo Bonus Track (`rovo:agent` / `rovo:skill` / `rovo:action`) | `PLANNED_OR_INCOMPLETE` | Not declared in `manifest.yml`; pending Safety Reviewer / Project Owner adoption decision. |

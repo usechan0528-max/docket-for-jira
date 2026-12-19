@@ -19,7 +19,7 @@ const check=z.strictObject({type:z.literal("reconcile"),projectId:projectId.opti
   hop:z.number().int().min(0).max(64).optional()});
 /**
  * One invocation saves its progress before the platform limit and leaves the rest queued.
- * It then queues itself again, at most this many times and only after it analysed something,
+ * It then queues itself again, at most this many times and only after analysis or a listing checkpoint advanced,
  * so a project converges without waiting for the hourly check and cannot loop.
  */
 export const MAX_HOPS=8;
@@ -59,7 +59,7 @@ export async function consumeProject(deps:ProjectQueueDeps,body:unknown):Promise
   const run=runs.find(item=>item.projectId===target) ?? runs[0];
   if(log) await log.record(event,outcomes.map(o=>o.outcome).join(",") || "untracked",
     run?.attempts ?? null,run?.retryLimit ?? null,run?.pending ?? null);
-  if(run && run.pending>0 && run.attempts>0 && hop<MAX_HOPS)
+  if(run && hop<MAX_HOPS && (run.listingAdvanced || (run.pending>0 && run.attempts>0)))
     await deps.push({type:"reconcile",projectId:run.projectId,hop:hop+1});
   return outcomes;
 }

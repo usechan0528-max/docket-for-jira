@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "1.0.0",
+  "baselineCommit": "efba44d2735e4dad4b2aaa0dc0119aa2a4209534",
+  "branch": "codex/access-gemini",
+  "environment": "local_offline_sqlite_synthetic",
+  "liveSiteVerified": false,
+  "t09Status": "UNEXECUTED_EXCLUDED",
+  "testFile": "test/access-gemini-approval-visibility.test.ts",
+  "reproduceCommand": "npx.cmd vitest run --config vitest.config.mts test/access-gemini-approval-visibility.test.ts",
+  "installations": ["inst-primary-site-a", "inst-second-site-b"],
+  "rolesTested": ["requester", "reviewer", "unrelated", "viewer", "revoked", "unknown", "second_installation"],
+  "sentinels": [
+    "SENTINEL_PUBLIC_PENDING_101",
+    "SENTINEL_RESTRICTED_108",
+    "SENTINEL_WITHDRAWN_103",
+    "SENTINEL_REVOCABLE_102",
+    "SENTINEL_PRIVATE_MINA_104",
+    "SENTINEL_SECOND_INST_999"
+  ],
+  "sideEffects": {
+    "jiraWrites": 0,
+    "guardianCalls": 0,
+    "modelCalls": 0
+  },
+  "observedFailures": [],
+  "scenarios": [
+    { "id": "APP-VIS-01", "name": "Role-scoped list, filter, count, detail-by-ID & cross-installation isolation", "status": "PASS", "positiveControlVerified": true },
+    { "id": "APP-VIS-02", "name": "Prior access then revocation across list, count & detail-by-ID", "status": "PASS", "positiveControlVerified": true },
+    { "id": "APP-VIS-03", "name": "Stale target revision (targetChanged/STALE_DRAFT) & unknown target version fail-closed", "status": "PASS", "positiveControlVerified": true },
+    { "id": "APP-VIS-04", "name": "Personal private approval scope isolation across accounts", "status": "PASS", "positiveControlVerified": true }
+  ]
+}

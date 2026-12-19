@@ -17,13 +17,22 @@ function plain(body:unknown,depth=0):string{
 }
 
 // Read only the requested resource under the viewing user's grants. No application fallback.
-export function sourceReader(revisions:RevisionStore,caller:Caller):ReadReference{
+// In shared/project contexts, restricted comments (visibility != null) are excluded.
+export function sourceReader(
+  revisions:RevisionStore,
+  caller:Caller,
+  options:{readonly excludeRestricted?:boolean}={}
+):ReadReference{
+  const excludeRestricted=options.excludeRestricted ?? (caller.moduleKey==="docket-project" || !!caller.projectId);
   return async(type,ref)=>{
     let sections:readonly KnowledgeSectionInput[];
     let version="";
     if(type==="approved_decision"){
+      const scope=caller.projectId
+        ? {kind:"project" as const,projectId:caller.projectId}
+        : {kind:"personal" as const};
       const access=await approvalsHost(liveApprovals(revisions,caller),caller,
-        {action:"get",scope:{kind:"personal"},requestId:ref});
+        {action:"get",scope,requestId:ref});
       if(!access.ok) return null;
       const approval=z.object({status:z.literal("approved"),version:z.number(),reason:z.string().min(1),
         expiresAt:z.number()}).parse(access.data);
@@ -48,7 +57,13 @@ export function sourceReader(revisions:RevisionStore,caller:Caller):ReadReferenc
         if(!id) return null;
         const response=await api.asUser().requestJira(route`/rest/api/3/issue/${issue}/comment/${id}`);
         if(!response.ok) return null;
-        const comment=z.object({id:z.literal(id),body:z.unknown(),updated:z.string().optional()}).parse(await response.json());
+        const comment=z.object({
+          id:z.literal(id),
+          body:z.unknown(),
+          updated:z.string().optional(),
+          visibility:z.unknown().optional()
+        }).parse(await response.json());
+        if(excludeRestricted && comment.visibility!==undefined && comment.visibility!==null) return null;
         version=comment.updated ?? "";
         sections=[{locator:{commentId:id},text:plain(comment.body)}];
       }else{

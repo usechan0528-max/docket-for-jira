@@ -222,7 +222,8 @@ export class ReportDelivery {
       // An older version never replaces a newer one.
       if (prior && prior.report.version > report.version) return { state: { ...state, events }, result: { duplicate: false } };
       const incidents = { ...state.incidents, [report.incidentId]: prior
-        ? { ...prior, report: structuredClone(report) as OutgoingReport, dueAt: now, acknowledged: prior.acknowledged && prior.report.version === report.version }
+        ? { ...prior, sending: prior.report.version === report.version ? prior.sending : undefined,
+            report: structuredClone(report) as OutgoingReport, dueAt: now, acknowledged: prior.acknowledged && prior.report.version === report.version }
         : { report: structuredClone(report) as OutgoingReport, createdAt: now, deliveries: 0, escalated: false, acknowledged: false, dueAt: now } };
       const ids = Object.keys(incidents);
       // Bounded: the oldest finished incidents are dropped first.
@@ -262,10 +263,11 @@ export class ReportDelivery {
   }
 
   /** The person acknowledged or acted on it: nothing more is sent for this incident. */
-  async acknowledge(scope: LibraryScope, incidentId: string, caller?: { accountId: string }): Promise<void> {
+  async acknowledge(scope: LibraryScope, incidentId: string, caller?: { accountId: string }, expectedVersion?: number): Promise<void> {
     await this.store.transition<DeliveryState, void>(this.area(scope, caller), RESOURCE, empty(), state => {
       const record = state.incidents[incidentId] ?? deny();
-      return { state: { ...state, incidents: { ...state.incidents, [incidentId]: { ...record, acknowledged: true, dueAt: null } } }, result: undefined };
+      if (expectedVersion !== undefined && record.report.version !== expectedVersion) deny();
+      return { state: { ...state, incidents: { ...state.incidents, [incidentId]: { ...record, acknowledged: true, sending: undefined, dueAt: null } } }, result: undefined };
     });
   }
 
@@ -344,7 +346,7 @@ export class ReportDelivery {
       // The reducer is re-run on a compare-and-set retry: start from nothing each time.
       key = ""; prior = null;
       const current = state.incidents[incidentId];
-      if (!current || current.report.version !== report.version || current.deliveries !== record.deliveries ||
+      if (!current || current.acknowledged || current.report.version !== report.version || current.deliveries !== record.deliveries ||
           (current.sending && now - current.sending.since < SEND_CLAIM_MS)) return { state, result: undefined };
       key = current.sending?.key ?? hash([area, incidentId, report.version, record.deliveries + 1, decision.reason]);
       prior = current.sending ? { key, attempted: current.sending.attempted !== false } : null;
@@ -373,10 +375,6 @@ export class ReportDelivery {
     }
 
     // Right before sending: the root is still running, and the same recipient must still be the one decided on with access.
-    const still = await this.active(report);
-    if (still !== true) return still === "paused"
-      ? commit(quiet("held", "root_stopped", now + REPORT_RETRY_MS), r => ({ ...r, sending: undefined, dueAt: now + REPORT_RETRY_MS }), claim)
-      : commit(quiet("suppressed", "root_stopped", null), r => ({ ...r, sending: undefined, dueAt: null }), claim);
     const fresh = await this.recipients(report);
     if (fresh === "unknown") return unknown(claim);
     if (!confirmDelivery(decision, subject, fresh)) {
@@ -386,13 +384,19 @@ export class ReportDelivery {
         return commit(view(kind, decision), r => ({ ...r, sending: undefined, dueAt: kind === "held" ? decision.deliverAt : this.nextCheck(r, settings) }), claim);
       }
     }
+    const still = await this.active(report);
+    if (still !== true) return still === "paused"
+      ? commit(quiet("held", "root_stopped", now + REPORT_RETRY_MS), r => ({ ...r, sending: undefined, dueAt: now + REPORT_RETRY_MS }), claim)
+      : commit(quiet("suppressed", "root_stopped", null), r => ({ ...r, sending: undefined, dueAt: null }), claim);
     // Mark the attempt before it leaves, so a crash in between is reconciled rather than blindly resent.
-    await this.store.transition<DeliveryState, void>(area, RESOURCE, empty(), state => {
+    const owned = await this.store.transition<DeliveryState, boolean>(area, RESOURCE, empty(), state => {
       const current = state.incidents[incidentId];
-      if (!current || current.sending?.claim !== claim) return { state, result: undefined };
+      if (!current || current.acknowledged || current.report.version !== report.version || current.sending?.claim !== claim)
+        return { state, result: false };
       return { state: { ...state, incidents: { ...state.incidents, [incidentId]: { ...current,
-        sending: { ...current.sending, attempted: true } } } }, result: undefined };
+        sending: { ...current.sending, attempted: true } } } }, result: true };
     });
+    if (!owned) return quiet("suppressed", "duplicate", null);
     try {
       await this.ports.send(sentFrom(decision), report);
     } catch {

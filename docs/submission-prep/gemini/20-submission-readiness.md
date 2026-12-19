@@ -11,7 +11,7 @@
 | Deliverable | Path | Readiness Category | Reason / Next Required Action |
 |---|---|---|---|
 | **Product Positioning** | [01-product-positioning.md](./01-product-positioning.md) | `READY_FOR_FINAL_REVIEW` | Editorial corrections applied on `42cab2e`; feature availability accurately classified. |
-| **Devpost Submission Draft** | [02-devpost-submission.md](./02-devpost-submission.md) | `REQUIRES_OWNER_INPUT` | Editorial corrections applied; still contains `[CONFIRM ...]` placeholders for App ID, frozen build version, install URL, repo URL, video URL, model provider, Rovo decision, and Devpost form rules. |
+| **Devpost Submission Draft** | [02-devpost-submission.md](./02-devpost-submission.md) | `REQUIRES_OWNER_INPUT` | Editorial corrections applied; still contains `[CONFIRM ...]` placeholders for App ID, frozen build version, install URL, repo URL, video URL, model provider, and Devpost form rules. |
 | **English README Candidate** | [03-README-draft.md](./03-README-draft.md) | `REQUIRES_LIVE_CAPTURE` | Editorial corrections applied; requires live Jira Cloud screenshots (`SS-01`–`SS-09`), `[CONFIRM FINAL INSTALLATION URL]`, and `[CONFIRM LICENSE]` before replacing root `README.md`. |
 | **Reviewer Experience Guide** | [04-reviewer-guide.md](./04-reviewer-guide.md) | `REQUIRES_BUILD_CONFIRMATION` | Editorial corrections applied; requires `[CONFIRM FINAL INSTALLATION URL]` and `[CONFIRM FINAL BUILD VERSION]`. |
 | **Demo Video Storyboard** | [05-demo-storyboard.md](./05-demo-storyboard.md) | `REQUIRES_LIVE_CAPTURE` | Synchronized verbatim with `06-demo-narration.md` and `.srt` files; live Jira Cloud recording not yet captured. |

@@ -279,8 +279,8 @@
       "implementationStatus": "PLANNED",
       "confidenceLevel": "high",
       "classification": "REMOVE_FROM_SUBMISSION",
-      "safePublicationWording": "Omit Rovo bonus-track claims unless adopted, implemented, and live-verified.",
-      "remainingConfirmation": "Final Rovo adopt vs. skip decision",
+      "safePublicationWording": "Omit Rovo bonus-track claims.",
+      "remainingConfirmation": "Excluded from this submission",
       "owner": "Safety Reviewer / Project Owner"
     },
     {

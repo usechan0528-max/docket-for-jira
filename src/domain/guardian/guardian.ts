@@ -220,27 +220,32 @@ export class Guardian {
     if(beforeReserve) return this.hold(event,beforeReserve);
     if (this.isStoppedSince(area, startEpoch)) return this.hold(event, "emergency_stop");
     if (this.readPermissionVersion(area, event) !== permissionVersion) return this.hold(event, "access_unavailable");
-    const reservation = budget.reserve({
-      callId, rootTaskId: event.rootTaskId, area: structuredClone(area), maxCost: quote, now: clock.now(), guardian: true
-    });
-    if (!reservation.ok) return this.hold(event, "budget_unavailable");
+    let reservation: { ok: boolean };
+    try {
+      reservation = await budget.reserve({
+        callId, rootTaskId: event.rootTaskId, area: structuredClone(area), maxCost: quote, now: clock.now(), guardian: true
+      });
+    } catch {
+      reservation = { ok: false };
+    }
+    if (!reservation?.ok) return this.hold(event, "budget_unavailable");
     try {
       await this.store.addAttempt(area, event.incidentId, event.version, trigger);
     } catch {
-      this.releaseBudget(callId);
+      await this.releaseBudget(callId);
       return this.hold(event, this.isStoppedSince(area, startEpoch) ? "emergency_stop" : "model_error");
     }
     const beforeCall=await guard?.check();
     if(beforeCall){
-      this.releaseBudget(callId);
+      await this.releaseBudget(callId);
       return this.hold(event,beforeCall);
     }
     if (this.isStoppedSince(area, startEpoch)) {
-      this.releaseBudget(callId);
+      await this.releaseBudget(callId);
       return this.hold(event, "emergency_stop");
     }
     if (this.readPermissionVersion(area, event) !== permissionVersion) {
-      this.releaseBudget(callId);
+      await this.releaseBudget(callId);
       return this.hold(event, "access_unavailable");
     }
 
@@ -254,11 +259,11 @@ export class Guardian {
       });
       response = await Promise.race([call, timeout]);
     } catch (error) {
-      budget.settle(callId, null);
+      await this.settleBudget(callId, null);
       if (error instanceof Timeout) {
         holdUntil(call);
         // A late response is never used, but its metered cost is still reconciled.
-        call.then(late => { if (isCost(late?.actualCost)) budget.settle(callId, late.actualCost); }, () => undefined);
+        call.then(late => { if (isCost(late?.actualCost)) return this.settleBudget(callId, late.actualCost); }, () => undefined);
         return this.fail(event, policy, "timeout");
       }
       return this.fail(event, policy, "model_error");
@@ -267,7 +272,7 @@ export class Guardian {
     }
 
     const cost = isCost(response?.actualCost) ? response.actualCost : null;
-    budget.settle(callId, cost);
+    await this.settleBudget(callId, cost);
     const afterCall=await guard?.check();
     if(afterCall) return this.hold(event,afterCall);
     // Responses that arrive after an Emergency Stop or permission/evidence revocation are discarded.
@@ -326,11 +331,20 @@ export class Guardian {
     }
   }
 
-  private releaseBudget(callId: string): void {
+  private async releaseBudget(callId: string): Promise<void> {
     try {
-      this.deps.budget.release(callId);
+      await this.deps.budget.release(callId);
     } catch {
       // Fail closed even if releasing an unsent reservation throws.
+    }
+  }
+
+  /** A failed settlement leaves the reservation in place for reconciliation; never charge twice. */
+  private async settleBudget(callId: string, cost: number | null): Promise<void> {
+    try {
+      await this.deps.budget.settle(callId, cost);
+    } catch {
+      // The reservation stays held or unknown until the ledger is reconciled.
     }
   }
 

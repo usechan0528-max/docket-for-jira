@@ -18,7 +18,7 @@ function collectFiles(root: string, extensions: readonly string[]): { path: stri
   return results;
 }
 
-describe("Phase 07 Step 3 pre-submission audit (docs/CODEGEIST.md)", () => {
+describe("Phase 07 Step 2 pre-submission audit (docs/CODEGEIST.md)", () => {
   test("repository passes local freeze checks (4 Forge modules, 0 leaked secrets, 0 demo buttons) and gates external submission on explicit user approval", () => {
     const manifestContent = readFileSync("manifest.yml", "utf8");
     const sourceFiles = collectFiles("src", [".ts"]);
@@ -28,7 +28,6 @@ describe("Phase 07 Step 3 pre-submission audit (docs/CODEGEIST.md)", () => {
       manifestContent,
       sourceFiles,
       uiFiles,
-      rovoAdopted: false,
       secondEnvironmentVerified: false,
       userApprovedExternalSubmission: false
     });

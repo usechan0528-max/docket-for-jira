@@ -86,3 +86,19 @@ test("a restricted result cannot suppress independently authorized keys or outli
     expect(grant?.canRead("sam",{kind:"issue",id:"13"})).toBe(false);
   } finally {clock.mockRestore(); f.db.close();}
 });
+
+test("personal report reads use only the caller session and never grant access to another member",async()=>{
+  const f=await setup();
+  try {
+    const open=()=>channelSources(f.store,scope,{viewer:actor})(actor,room);
+    const grants=await open();
+    expect(jira.mock.calls.map(([id])=>id)).toEqual([undefined]);
+    expect(grants?.canRead("sam",{kind:"issue",id:"13"})).toBe(true);
+    expect(grants?.canRead("jo",{kind:"issue",id:"13"})).toBe(false);
+    expect(await channelSources(f.store,scope,{viewer:actor})({...actor,accountId:"jo"},room)).toBeNull();
+    jira.mockResolvedValue(response({...issue,fields:{...issue.fields,labels:["restricted"]}}));
+    expect(await open()).toBeNull();
+    jira.mockResolvedValue({ok:false});
+    expect(await open()).toBeNull();
+  } finally {f.db.close();}
+});

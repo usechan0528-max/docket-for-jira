@@ -171,16 +171,20 @@ export interface GuardianReviewer {
   review(input: ReviewerInput): Promise<{ output: unknown; actualCost: number | null }>;
 }
 
-/** P17 port for the Guardian sub-limit. Must reserve every applicable scope at once. */
+/**
+ * P17 port for the Guardian sub-limit. Must reserve every applicable scope at once. A
+ * persistent ledger may answer asynchronously; the reservation is committed before the call.
+ */
 export interface GuardianBudgetPort {
   reserve(request: {
     callId: string; rootTaskId: string; area: Area; maxCost: number; now: number; guardian: true;
-  }): { ok: true } | { ok: false; reason: string };
+  }): GuardianReservation | Promise<GuardianReservation>;
   /** Settle once; null keeps the reservation as unknown until reconciled. */
-  settle(callId: string, actualCost: number | null): void;
+  settle(callId: string, actualCost: number | null): void | Promise<void>;
   /** Return a reservation for a call that was never dispatched. */
-  release(callId: string): void;
+  release(callId: string): void | Promise<void>;
 }
+export type GuardianReservation = { ok: true } | { ok: false; reason: string };
 
 export interface SafetyRecommendation {
   reviewId: string;

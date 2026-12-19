@@ -28,6 +28,11 @@ test("test controls stay off outside a development environment, a valid scope an
   const now=1_000_000;
   const base={installationId:"install",projectId:"12",accountId:"owner",expiresAt:now+hour,events:true};
   const read=(value:unknown,environment="DEVELOPMENT")=>testControls(environment,JSON.stringify(value),now);
+  const pair=JSON.stringify([base,{...base,installationId:"qa",projectId:"44"}]);
+  expect(testControls("DEVELOPMENT",pair,now,"qa")?.projectId).toBe("44");
+  expect(testControls("DEVELOPMENT",pair,now,"third")).toBeNull();
+  expect(testControls("PRODUCTION",pair,now,"qa")).toBeNull();
+  expect(testControls("DEVELOPMENT",JSON.stringify([base,base]),now,"install")).toBeNull();
   expect(read(base)).toMatchObject({projectId:"12",events:true});
   expect(testControls("DEVELOPMENT",undefined,now)).toBeNull();
   expect(read(base,"PRODUCTION")).toBeNull();
@@ -235,6 +240,17 @@ test("T06: an invocation stops at its work deadline, saves what it analysed and 
   expect(capped.queued).toEqual([]);
 });
 
+test("read-only event delivery leaves unrelated backlog to reconciliation",async()=>{
+  const w=project(4);
+  await w.enable();
+  w.deps.guardianFor=()=>undefined;
+  w.deps.limits={maxAnalyses:0};
+  await w.consume({type:"reconcile",projectId:PROJECT});
+  delete w.deps.limits;
+  await w.consume(w.delivery("commented:issue",w.ids[0]!,2));
+  expect((await w.panel.view()).log.at(-1)).toMatchObject({attempts:1,pending:3});
+});
+
 test("M03: nothing is queued again when an invocation analysed nothing",async()=>{
   const w=project(3);
   await w.enable();
@@ -315,3 +331,49 @@ test("M03: one invocation attempts at most 50 analyses including its retry pass 
   expect(await w.results()).toHaveLength(60);
   for(const row of (await w.panel.view()).log) expect((row.attempts ?? 0)+(row.retryLimit ?? 0)).toBeLessThanOrEqual(50);
 });
+
+test("P19 resumes a partial listing even when the current page has no pending analyses",async()=>{
+  const w=project(21);
+  await w.enable();
+  w.deps.limits={maxPages:1};
+  const start={type:"reconcile",projectId:PROJECT};
+  await w.consume(start,null);
+  expect(w.queued).toEqual([{...start,hop:1}]);
+  await w.consume(w.queued.shift(),null);
+  await w.consume(w.queued.shift(),null);
+  expect(w.queued).toHaveLength(0);
+  expect(await w.results()).toHaveLength(21);
+  const spent=w.model.calls.length;
+  w.jira.touch(w.ids[20],{});
+  w.jira.reads.length=0;
+  await w.consume(start,null);
+  expect(w.queued).toHaveLength(1);
+  await w.consume(w.queued.shift(),null);
+  await w.consume(w.queued.shift(),null);
+  expect(w.queued).toHaveLength(0);
+  expect(new Set(w.jira.reads)).toEqual(new Set([w.ids[20]]));
+  expect(w.model.calls).toHaveLength(spent);
+});
+
+test("P19 runs 1,000 rule-only issues across bounded queue passes and reads only one changed issue again",async()=>{
+  const w=project(1000);
+  for(const id of w.ids) w.jira.add(id,{sources:[]});
+  await w.enable();
+  const reconcile=async()=>{
+    await w.consume({type:"reconcile",projectId:PROJECT},null);
+    let hops=0;
+    while(w.queued.length){
+      expect(++hops).toBeLessThanOrEqual(8);
+      await w.consume(w.queued.shift(),null);
+    }
+  };
+  // A scheduled full check restarts at hop zero after the per-chain bound.
+  for(let pass=0;pass<3;pass++) await reconcile();
+  expect(await w.results()).toHaveLength(1000);
+  expect(new Set(w.jira.reads).size).toBe(1000);
+  w.jira.reads.length=0;
+  w.jira.touch(w.ids[843],{});
+  await reconcile();
+  expect(new Set(w.jira.reads)).toEqual(new Set([w.ids[843]]));
+  expect(w.model.calls).toHaveLength(0);
+},60000);

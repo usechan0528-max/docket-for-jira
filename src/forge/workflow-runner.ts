@@ -1,3 +1,4 @@
+import {channelGeneration} from "./channel-controls";
 import {createHash} from "node:crypto";
 import type {Ledger} from "../domain/runs";
 import {channelSnapshot,type ChannelPorts} from "./channels";
@@ -63,7 +64,15 @@ export function workflowProvider(store:RevisionStore,scope:Area,ports:WorkflowPo
       }
       // A transport timeout can happen after acceptance. Retry once under the same claim.
       try { await ports.publish(id); }
-      catch { if(!runtime.current()) throw Error("NOT_AVAILABLE"); await ports.publish(id); }
+      catch {
+        const room=await verifiedRoom(store,scope,actor,location,ports);
+        const state=(await store.read<Ledger>(area,"ledger"))?.value;
+        const job=state?.jobs.find(item=>item.callId===callId);
+        if(!room?.current() || !runtime.current() || !job || job.phase!=="queued" ||
+           job.deadline<=Date.now() || job.stopEpoch!==state?.safety.stopEpoch ||
+           job.teamId!==room.room.teamId || !channelGeneration(state,room,job.taskId)) throw Error("NOT_AVAILABLE");
+        await ports.publish(id);
+      }
       await store.transition<Publication|null,void>(area,resource,null,old=>{
         if(!old || key(old.ticket)!==id) throw Error("NOT_AVAILABLE");
         return {state:{...old,published:true},result:undefined};
@@ -103,7 +112,7 @@ export async function consumeWorkflow(store:RevisionStore,installationId:string,
   } catch(error) {
     // Superseded claims, duplicate deliveries and cancelled runs are never retried as new jobs.
     if(error instanceof Error && ["NOT_READY","NOT_AVAILABLE","STALE_INTENT","STOPPED",
-      "UNSETTLED","REVIEW_REQUIRED","HELD"].includes(error.message)) return;
+      "UNSETTLED","REVIEW_REQUIRED","HELD","BUDGET_EXHAUSTED","LOW_PRIORITY_HELD"].includes(error.message)) return;
     throw error;
   }
 }

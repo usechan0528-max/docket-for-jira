@@ -6,11 +6,12 @@ import { WorkspaceStore } from "./workspace-store";
 import { taskResource } from "../domain/workspace/private-tasks";
 import type { PersonalTask } from "../domain/workspace/types";
 import { collectEvidence } from "./evidence";
-import { jiraEvidence } from "./jira-evidence";
+import api from "@forge/api";
+import { reader } from "./jira-evidence";
 import type { ApprovalRecord } from "../domain/approvals";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { FIRST_INTEGRATION_LAYER } from "../domain/policy";
+import {activation,writeLayer} from "./activation";
 import type { ApprovalsHostDeps } from "./hosts/approvals";
 import type { Caller } from "./hosts/common";
 import { JIRA_WRITE_WINDOW_MS, RevisionWriteVolume } from "./hosts/jira-actions";
@@ -25,6 +26,8 @@ const cap = z.strictObject({
 
 // A configured window is a ceiling, never a grant. The installation layer still denies writes.
 function ceiling(installationId:string, projectId:string) {
+  const grant=activation(installationId,projectId);
+  if(grant) return grant.writes;
   try {
     const limit=cap.parse(JSON.parse(process.env.DOCKET_JIRA_WRITE_LIMIT ?? "null"));
     if(limit.installationId===installationId && limit.projectId===projectId) return limit.maxJiraWritesPerWindow;
@@ -32,7 +35,54 @@ function ceiling(installationId:string, projectId:string) {
   return 0;
 }
 
-async function currentSources(record:Readonly<ApprovalRecord>,revisions:RevisionStore,caller:Caller) {
+/**
+ * Interactive reader that reports a 401 as SOURCE_INCOMPLETE. An expired or failed user
+ * session proves nothing about access, so it must never read as a confirmed denial.
+ */
+export const approvalEvidence=reader(()=>api.asUser(),true);
+const strictEvidence=approvalEvidence;
+
+/**
+ * Current state of an approval's evidence for the caller:
+ * - "current": every source is readable at the cited revision.
+ * - "changed": every source is still readable, but at least one was edited (a version conflict).
+ * - "gone": a source is restricted, deleted or no longer accessible (confirmed).
+ * Throws RESULT_UNKNOWN when Jira could not be read completely.
+ */
+type SourceState="current"|"changed"|"gone";
+async function currentSources(record:Readonly<ApprovalRecord>,revisions:RevisionStore,caller:Caller):Promise<SourceState> {
+  const gone="gone" as const;
+  if(!await localSourcesCurrent(record,revisions,caller)) return gone;
+  const refs=record.evidence.filter(ref=>!ref.sourceId.startsWith("task:") && !ref.sourceId.startsWith("message:"));
+  if(!refs.length) {
+    const version = await forgeTargetVersion(record.target);
+    if (!version || !record.target.sourceVersion) return gone;
+    return version === record.target.sourceVersion ? "current" : "changed";
+  }
+  const {issueKey,projectId}=record.target;
+  if(!issueKey) return gone;
+  let issue:unknown;
+  try { issue=await strictEvidence.issue(issueKey); } catch { throw Error("RESULT_UNKNOWN"); }
+  const parsed=z.object({id:z.string().regex(/^[1-9]\d*$/),key:z.literal(issueKey)}).safeParse(issue);
+  if(!parsed.success) return gone;
+  let initial=true;
+  const snapshot=await collectEvidence({projectId,issueId:parsed.data.id},
+    {issue:async()=>{
+      if(!initial) return strictEvidence.issue(issueKey);
+      initial=false;
+      return issue;
+    },comments:strictEvidence.comments});
+  if(!snapshot.ok) {
+    if(snapshot.code==="SOURCE_INCOMPLETE") throw Error("RESULT_UNKNOWN");
+    return gone;
+  }
+  // Restricted and deleted comments are absent from the snapshot. An edit keeps the id.
+  const byId=new Map(snapshot.sources.map(source=>[source.sourceId,source.revision]));
+  if(refs.some(ref=>!byId.has(ref.sourceId))) return gone;
+  return refs.every(ref=>byId.get(ref.sourceId)===ref.revision) ? "current" : "changed";
+}
+
+async function localSourcesCurrent(record:Readonly<ApprovalRecord>,revisions:RevisionStore,caller:Caller) {
   const {taskId,conversationId}=record.links;
   const messages=record.evidence.filter(ref=>ref.sourceId.startsWith("message:"));
   if(conversationId){
@@ -72,17 +122,7 @@ async function currentSources(record:Readonly<ApprovalRecord>,revisions:Revision
       row.value.installationId!==scope.installationId || row.value.status==="deleted" ||
       String(row.version)!==taskRefs[0].revision) return false;
   } else if(taskRefs.length) return false;
-  const refs=record.evidence.filter(ref=>!ref.sourceId.startsWith("task:") && !ref.sourceId.startsWith("message:"));
-  if(!refs.length) return true;
-  const {issueKey,projectId}=record.target;
-  if(!issueKey) return false;
-  const issue=await jiraEvidence.issue(issueKey);
-  const parsed=z.object({id:z.string().regex(/^[1-9]\d*$/),key:z.literal(issueKey)}).safeParse(issue);
-  if(!parsed.success) return false;
-  const snapshot=await collectEvidence({projectId,issueId:parsed.data.id},
-    {issue:async()=>issue,comments:jiraEvidence.comments});
-  return snapshot.ok && refs.every(ref=>snapshot.sources.some(source=>
-    source.sourceId===ref.sourceId && source.revision===ref.revision));
+  return true;
 }
 
 export function liveApprovals(revisions:RevisionStore, caller:Caller, reportSink?:ApprovalsHostDeps["reportSink"]):ApprovalsHostDeps {
@@ -114,12 +154,22 @@ export function liveApprovals(revisions:RevisionStore, caller:Caller, reportSink
         return row?.version ?? 0;
       },
       async revalidate(record,op){
-        if(!await currentSources(record,revisions,caller)) return false;
-        if(op==="read") return true;
+        // Edited evidence is a version conflict, not a restriction: the requester still sees the
+        // request and can withdraw it, while approvers no longer see or count something they cannot decide.
+        if(op==="read") {
+          const sources=await currentSources(record,revisions,caller);
+          return sources==="current" || (sources==="changed" && record.requesterId===accountId);
+        }
         if(["approved","claimed"].includes(record.history.at(-1)?.kind ?? "") &&
           ((record.visibility!=="private" && record.visibility!=="team") || record.executor.userId!==accountId || record.action!=="save_memory" || record.executor.kind!=="user")) return false;
         const version=await forgeTargetVersion(record.target);
-        return version!==null && (record.status==="cancelled" || version===record.target.sourceVersion);
+        if(version===null) return false;
+        const sources=await currentSources(record,revisions,caller);
+        // Only a withdrawal may proceed on a changed target or edited evidence; a decision may not.
+        if (record.status==="superseded") return version!==record.target.sourceVersion && sources!=="gone";
+        if (record.status==="expired") return sources!=="gone";
+        return record.status==="cancelled" ? sources!=="gone"
+          : version===record.target.sourceVersion && sources==="current";
       }
     }),
     ports:{
@@ -130,8 +180,13 @@ export function liveApprovals(revisions:RevisionStore, caller:Caller, reportSink
         return version;
       }},
       permissions:{
-        jiraPermission:async(id,action,target)=>id===accountId && action==="save_memory" &&
-          await forgeTargetVersion(target) ? "granted" : "denied",
+        async jiraPermission(id,action,target){
+          if(id!==accountId || !await forgeTargetVersion(target)) return "denied";
+          if(action==="save_memory") return "granted";
+          const active=activation(caller.installationId,target.projectId);
+          if(!active || writeLayer(active).modes[action]!=="require_approval") return "denied";
+          return (await forgePermissions(id).project(id,target.projectId))?.admin===true?"granted":"denied";
+        },
         isEligibleApprover:async(id,record)=>id===accountId &&
           record.requirements.some(req=>req.approvers.includes(id)) &&
           (await forgePermissions(accountId).project(accountId,record.target.projectId))?.browse===true,
@@ -143,7 +198,7 @@ export function liveApprovals(revisions:RevisionStore, caller:Caller, reportSink
           !(await forgePermissions(accountId).project(accountId,projectId))?.browse) throw Error("NOT_AVAILABLE");
         const jiraWritesInWindow=await volume.count(installationId,projectId,Date.now(),JIRA_WRITE_WINDOW_MS);
         return {
-          policy:{layers:[FIRST_INTEGRATION_LAYER],rules:[],limits:{
+          policy:{layers:[writeLayer(activation(installationId,projectId))],rules:[],limits:{
             maxJiraWritesPerWindow:ceiling(installationId,projectId),maxNotificationsPerWindow:0
           }},
           usage:{jiraWritesInWindow,notificationsInWindow:0,ruleRuns:{}}

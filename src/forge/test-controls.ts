@@ -6,7 +6,7 @@ import type {RevisionStore} from "./storage";
 /**
  * QA test controls for a development installation (TC-A-T03, TC-A-T06, TC-B-M03, TC-B-M07).
  *
- * Off unless an operator sets DOCKET_TEST_CONTROLS for one installation, project and account,
+ * Off unless an operator sets DOCKET_TEST_CONTROLS for up to two named installations, projects and accounts,
  * in the Forge development environment, with an expiry at most 48 hours ahead. The controls
  * only withhold, repeat or reorder deliveries that Jira already sent, ask for a reconcile, or
  * make a QA attempt fail before the provider is called. They cannot read Jira content, write
@@ -27,10 +27,16 @@ const config=z.strictObject({
 export type TestControls=z.infer<typeof config>;
 const MAX_WINDOW=48*3600000;
 
-export function testControls(environment:string,raw=process.env.DOCKET_TEST_CONTROLS,now=Date.now()):TestControls|null {
+export function testControls(environment:string,raw=process.env.DOCKET_TEST_CONTROLS,now=Date.now(),site?:string):TestControls|null {
   if(!raw || environment.toLowerCase()!=="development") return null;
   let parsed:TestControls;
-  try {parsed=config.parse(JSON.parse(raw));} catch {return null;}
+  try {
+    const data=JSON.parse(raw);
+    const candidates=Array.isArray(data)?z.array(config).min(1).max(2).parse(data):[config.parse(data)];
+    const selected=site?candidates.filter(c=>c.installationId===site):candidates;
+    if(selected.length!==1 || !selected[0]) return null;
+    parsed=selected[0];
+  } catch {return null;}
   return parsed.expiresAt>now && parsed.expiresAt<=now+MAX_WINDOW ? parsed : null;
 }
 
@@ -165,8 +171,8 @@ export async function testEventsHost(controls:ReturnType<typeof eventControls>,p
 }
 
 /** Reads the environment only when an operator has set the variable, so the product path never depends on it. */
-export function activeTestControls(environment:()=>unknown):TestControls|null {
+export function activeTestControls(environment:()=>unknown,site?:string):TestControls|null {
   if(!process.env.DOCKET_TEST_CONTROLS) return null;
   const type=environment();
-  return typeof type==="string" ? testControls(type) : null;
+  return typeof type==="string" ? testControls(type,undefined,Date.now(),site) : null;
 }

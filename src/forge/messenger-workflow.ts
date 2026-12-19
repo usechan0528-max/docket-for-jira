@@ -227,13 +227,13 @@ export class MessengerWorkflow {
   private async inspect(actor:Actor,input:Location,mode:"details"|"status") {
     const {service,finish,context,ledger,reportSource}=await this.open(actor,input);
     const snapshot=await service.snapshot() ?? deny();
-    if(snapshot.workflow.type==="delegate")
-      await this.emit(actor,workflowReport(reportSource,snapshot.workflow.value.status,snapshot.version));
     const task=mode==="details" && snapshot.workflow.type==="delegate" ? snapshot.workflow.value : null;
     const result={...await finish(snapshot),...(task ? {delegation:{
       members:task.members,deadline:task.deadline,recurrence:task.recurrence,completion:task.completion,
       mode:task.mode,strategy:task.strategy
     }} : {})};
+    if(snapshot.workflow.type==="delegate")
+      await this.emit(actor,workflowReport(reportSource,snapshot.workflow.value.status,snapshot.version));
     if (mode==="details" && !task) return result;
     if (mode==="status" && this.runtime?.recover) {
       for(const job of ledger?.jobs ?? []) {
@@ -298,7 +298,7 @@ export class MessengerWorkflow {
   /** Reopen before every queue step so the current room, safety epoch and settled results are checked. */
   async dispatch(actor:Actor,input:Location,operation:"enqueue"|"consume"|"collect",intentId:string) {
     if (!this.runtime) deny();
-    const {refresh}=await this.open(actor,input);
+    const {refresh,finish,reportSource,message}=await this.open(actor,input);
     const runtime=this.runtime;
     const worker=new CollaborationDispatcher(this.store,refresh,runtime.publish,async job=>{
       const fresh=await this.open(actor,input);
@@ -323,7 +323,17 @@ export class MessengerWorkflow {
     });
     if (operation==="enqueue") return worker.enqueue(intentId);
     if (operation==="consume") return worker.consume(intentId);
-    if (operation==="collect") return worker.collect(intentId);
+    if (operation==="collect") {
+      const receipt=await worker.collect(intentId);
+      if ("pending" in receipt && (message.command==="/task" || message.command==="/assign" || message.command==="/review")) {
+        const report=workflowReport(reportSource,receipt.status,receipt.version);
+        if (report && runtime.reportEvents) {
+          await finish(receipt);
+          await this.emit(actor,report);
+        }
+      }
+      return receipt;
+    }
     return deny();
   }
 }

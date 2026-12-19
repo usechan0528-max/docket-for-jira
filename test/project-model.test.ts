@@ -267,3 +267,30 @@ test("locked units accept fresh claims and withdrawals but reject ambiguous renu
   respond([claim],[{...result.candidates[0]!,unit:1}]);
   expect((await run(f,third))?.assessment.status).toBe("held");
 });
+
+test("snapshot prompts distinguish response and request revisions and forbid invented dates",async()=>{
+  const {store,current,result}=fixture();
+  Object.assign(result.candidates[0]!,{dueDate:"2030-01-02"});
+  const ports=projectInterpreter(store,"private-user",facts,policy,current,false,undefined,JSON.stringify([base]))!;
+  const out=await analyzeIssue(facts,policy,{...ports,rootTaskId:"project:10:11"});
+  expect(out.assessment.status).toBe("held");
+  const prompt=sdk.chat.mock.calls[0]![0].messages[0].content;
+  expect(prompt).toContain("reply revision");
+  expect(prompt).toContain('"relation":"third_party_claim"');
+});
+
+test("Guardian joins the project principal and reserves each distinct incident version once",async()=>{
+  const {ledgerGuardianBudget}=await import("../src/forge/guardian-events");
+  const {store,run,ledger}=fixture();
+  await run();
+  const rootTaskId="project:10:11";
+  const area={kind:"project" as const,installationId:"site",projectId:"10"};
+  for(const version of [1,2]){
+    const budget=ledgerGuardianBudget(store,"site",{now:Date.now,userId:"private-user",version:String(version),
+      limits:async()=>["installation","guardian","root:"+rootTaskId].map(scope=>({scope,period:"lifetime",calls:6}))});
+    const request={area,rootTaskId,guardian:true as const,callId:"observe-"+version,maxCost:50,now:Date.now()};
+    expect(await budget.reserve(request)).toMatchObject({ok:true});
+    await budget.settle(request.callId,10);
+  }
+  expect((await ledger())?.safety.calls.map(c=>c.userId)).toEqual(Array(3).fill("private-user"));
+});

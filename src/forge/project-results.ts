@@ -110,6 +110,20 @@ export class ProjectResultStore implements ResultStore {
   }
 
   async remove(issueId: string): Promise<void> {
+    await this.invalidate(issueId);
+  }
+
+  async withhold(issueId: string, expectedVersion: number, sourceVersion = 0): Promise<boolean> {
+    try {
+      await this.invalidate(issueId, expectedVersion, sourceVersion);
+      return true;
+    } catch (cause) {
+      if (cause instanceof Rejected) return false;
+      throw cause;
+    }
+  }
+
+  private async invalidate(issueId: string, expectedVersion?: number, sourceVersion = 0): Promise<void> {
     const key = issueHash(issueId);
     const generation = randomUUID();
     this.observed.delete(key);
@@ -117,11 +131,13 @@ export class ProjectResultStore implements ResultStore {
       if (!this.current()) throw Error("NOT_AVAILABLE");
       const previous = state.results.find(r => r.assessment.issueId === issueId);
       const fence = state.removed.find(f => f.issueHash === key);
+      if (expectedVersion !== undefined && (!previous || previous.resultVersion !== expectedVersion))
+        throw new Rejected();
       const removed = state.removed.filter(f => f !== fence);
       removed.push({
         issueHash: key,
         resultVersion: previous?.resultVersion ?? fence?.resultVersion ?? 0,
-        sourceVersion: previous?.sourceVersion ?? fence?.sourceVersion ?? 0,
+        sourceVersion: Math.max(sourceVersion, previous?.sourceVersion ?? fence?.sourceVersion ?? 0),
         generation
       });
       return {

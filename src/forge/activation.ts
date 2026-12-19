@@ -1,0 +1,50 @@
+import {getAppContext} from "@forge/api";
+import {z} from "zod";
+import {FIRST_INTEGRATION_LAYER,type PolicyLayer} from "../domain/policy";
+
+const grants=z.array(z.strictObject({
+  installationId:z.string().min(1),projectId:z.string().regex(/^[1-9]\d*$/),key:z.enum(["DVD","DVQ"]),
+  expires:z.number().int().positive(),writes:z.number().int().min(0).max(20),guardian:z.boolean()
+})).max(2);
+
+const judging=z.strictObject({
+  installationId:z.string().min(1),projectId:z.string().regex(/^[1-9]\d*$/),key:z.string().regex(/^[A-Z][A-Z0-9_]*$/),
+  submittedAt:z.number().int().positive(),expires:z.number().int().positive()
+});
+export function submission(raw:string,site:string,project:string|undefined,now:number){
+  try{
+    const entry=judging.parse(JSON.parse(raw));
+    if(entry.installationId!==site || entry.projectId!==project || now<entry.submittedAt || now>=entry.expires) return null;
+    return {...entry,judging:true as const,writes:0,guardian:true,reviews:true};
+  }catch{return null;}
+}
+
+export function activation(installationId:string,projectId?:string,environment?:string,now=Date.now(),
+  source=process.env.DOCKET_ACTIVATION){
+  const judge=process.env.DOCKET_JUDGING;
+  if(!source && !judge) return null;
+  try{
+    const env=(environment ?? getAppContext().environmentType).toUpperCase();
+    if(env==="PRODUCTION" && judge) return submission(judge,installationId,projectId,now);
+    if(env!=="DEVELOPMENT" || !source) return null;
+    const matches=grants.parse(JSON.parse(source)).filter(g=>g.installationId===installationId);
+    const g=matches[0];
+    if(matches.length!==1 || !g || g.expires<=now || (projectId && projectId!==g.projectId)) return null;
+    const readOnly=process.env.DOCKET_READ_ONLY_REVIEW==="true";
+    return {...g,judging:false as const,reviews:g.guardian,
+      guardian:!readOnly && g.guardian,writes:readOnly?0:g.writes};
+  }catch{return null;}
+}
+export type Activation=NonNullable<ReturnType<typeof activation>>;
+
+export function judgingLimit(grant:Activation|null){
+  return grant?.judging?[{scope:"installation",period:"lifetime" as const,cost:80000000}]:[];
+}
+
+export function writeLayer(grant:Activation|null):PolicyLayer{
+  if(!grant?.writes) return FIRST_INTEGRATION_LAYER;
+  return {...FIRST_INTEGRATION_LAYER,id:"confirmed-jira",modes:{...FIRST_INTEGRATION_LAYER.modes,
+    post_comment:"require_approval",create_issue:"require_approval",convert_private_task:"require_approval",
+    change_assignee:"require_approval",change_priority:"require_approval",change_due:"require_approval",
+    transition:"require_approval"}};
+}

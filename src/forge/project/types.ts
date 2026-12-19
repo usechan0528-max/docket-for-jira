@@ -60,6 +60,8 @@ export interface ResultStore {
   }): Promise<CommitResult>;
   /** Removes the result and its activity (deleted, moved or no longer readable). */
   remove(issueId: string): Promise<void>;
+  /** Purge only the observed version, retaining the source watermark for late workers. */
+  withhold?(issueId: string, expectedVersion: number, sourceVersion: number): Promise<boolean>;
   list(): Promise<StoredResult[]>;
   activity(): Promise<ActivityRow[]>;
 }

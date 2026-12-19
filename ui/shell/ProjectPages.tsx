@@ -1,3 +1,4 @@
+import { boundedRead, RevokeAccess, useVisibleRead, REVALIDATE_MS } from "./access";
 import { BusySpinner, LoadingSkeleton, type ProjectLayout } from "../components/Skeleton";
 import { hostResult } from "./hostResult";
 import React,{useCallback,useEffect,useRef,useState} from "react";
@@ -20,7 +21,7 @@ const status=z.object({state:z.string(),reasons:z.array(z.string()),discovering:
 const settings=z.object({roles:z.array(z.string()).optional(),enabled:z.boolean(),paused:z.boolean(),version:z.number(),mode:z.string(),canEdit:z.boolean(),
   policyVersion:z.number().int().positive().optional(),excludedLabels:z.array(z.string()).optional(),
   dailyLimit:z.number().nullable().optional(),reviewers:z.array(z.string()).nullable().optional(),generation:z.number().optional(),status:status.optional(),
-  testControls:z.boolean().optional()});
+  reviewProject:z.string().optional(),judging:z.boolean().optional(),testControls:z.boolean().optional()});
 const inventory=z.object({items:z.array(z.object({issueId:z.string(),issueKey:z.string(),phase:z.string(),statusCategory:z.string()})),
   total:z.number(),next:z.string().nullable(),discovering:z.boolean(),parked:z.number()});
 const activityRow=z.object({id:z.string().optional(),issueId:z.string().optional(),change:z.string(),requestId:z.string(),at:z.string(),
@@ -42,7 +43,7 @@ export async function hostCall(route:string,payload:Record<string,unknown>) {
 }
 
 /** Open views re-check access on focus and on this interval, so revoked content does not linger. */
-export const REVALIDATE_MS=60_000;
+export { REVALIDATE_MS };
 const UNAVAILABLE="No current result is available. Check configuration and access.";
 
 function useProject<T>(schema:z.ZodType<T>,action:string,layout:ProjectLayout,key?:string,tab?:string,zone="local",extra?:Record<string,unknown>) {
@@ -53,6 +54,7 @@ function useProject<T>(schema:z.ZodType<T>,action:string,layout:ProjectLayout,ke
   const analyzing = phase === "analysis";
   const [notice,setNotice]=useState("");
   const ticket=useRef(0);
+  const revoke=React.useContext(RevokeAccess);
   const idle=useRef(false);
   idle.current=phase==="idle";
   const query=useCallback(()=>({action,...(key?{issueKey:key}:{}),...(extra ?? {}),
@@ -68,35 +70,30 @@ function useProject<T>(schema:z.ZodType<T>,action:string,layout:ProjectLayout,ke
         if(current!==ticket.current) return;
         setPhase("loading");
       }
-      const result=schema.parse(await hostCall("project.call",query()));
+      const result=schema.parse(await boundedRead(hostCall("project.call",query())));
       if(ticket.current===current) {
         setData(result);
         if(mutation?.action==="background.set") setNotice(mutation.enabled?"Background access granted.":"Background access withdrawn.");
       }
     } catch(e) {
+      if(current===ticket.current && key && !mutation) return revoke();
       if(current===ticket.current) setError(e instanceof Error && Object.hasOwn(messages,e.message)?
         messages[e.message]!:UNAVAILABLE);
     } finally {if(current===ticket.current) setPhase("idle");}
-  },[schema,query]);
+  },[schema,query,revoke,key]);
   useEffect(()=>{void run();return ()=>{ticket.current++;};},[run]);
   // Quiet re-check: replace the content on success, remove it as soon as the host refuses.
   const revalidate=useCallback(async ()=>{
     if(!idle.current) return;
-    const current=ticket.current;
+    const current=++ticket.current;
     try {
-      const result=schema.parse(await hostCall("project.call",query()));
+      const result=schema.parse(await boundedRead(hostCall("project.call",query())));
       if(current===ticket.current && idle.current) setData(result);
     } catch {
-      if(current===ticket.current && idle.current) {setData(undefined);setNotice("");setError(UNAVAILABLE);}
+      if(current===ticket.current && idle.current) {if(key) return revoke();setData(undefined);setNotice("");setError(UNAVAILABLE);}
     }
-  },[schema,query]);
-  useEffect(()=>{
-    const check=()=>{if(document.visibilityState==="visible") void revalidate();};
-    const timer=setInterval(check,REVALIDATE_MS);
-    document.addEventListener("visibilitychange",check);
-    window.addEventListener("focus",check);
-    return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",check);window.removeEventListener("focus",check);};
-  },[revalidate]);
+  },[schema,query,revoke,key]);
+  useVisibleRead(revalidate);
   return {data,busy,run,analyzing,feedback:<>{busy && (analyzing
     ? <p role="status">Requesting issue analysis…</p>
     : <LoadingSkeleton layout={layout}>{key?"Checking issue access…":"Checking access…"}</LoadingSkeleton>)}
@@ -343,6 +340,42 @@ export function TestEvents({call=hostCall}:{call?:typeof hostCall}) {
   </section>;
 }
 
+function ReviewConsent({project,judging}:{project:string;judging?:boolean}){
+  const [issue,setIssue]=useState("");
+  const [note,setNote]=useState("");
+  const [saving,setSaving]=useState(false);
+  if(judging) return <section><h3>Judging review</h3>
+    <p>All reviewers share a US$80 model budget for this installation. Only public content on a test issue
+      labeled docket-review can be sent to Anthropic for analysis and Guardian review. Edits require new consent.</p>
+    <label>Test issue key<input value={issue} onChange={e=>setIssue(e.target.value.trim().toUpperCase())}/></label>
+    <button disabled={saving || !issue.startsWith(project+"-")} onClick={async()=>{
+      setSaving(true);
+      try{
+        const result=await hostCall("project.call",{action:"analysis.consent",confirmed:true,issueKey:issue});
+        z.object({issueKey:z.literal(issue)}).parse(result);
+        setNote("Authorized public snapshot for "+issue+".");
+      }catch{setNote("Authorization failed. Check the project, issue label and access.");}
+      finally{setSaving(false);}
+    }}>Authorize public snapshot</button><p role="status">{note}</p></section>;
+  return <section><h3>Synthetic issue review</h3>
+    <p>Allow Anthropic to review current public text on the eight r5b test issues {project}-59 through {project}-66.
+      Edits require new consent. Review is limited to the active development window.</p>
+    <button disabled={saving} onClick={async()=>{
+      setSaving(true);
+      const saved:string[]=[];
+      for(let i=59;i<=66;i++){
+        const issueKey=project+"-"+i;
+        try{
+          const r=await hostCall("project.call",{action:"analysis.consent",confirmed:true,issueKey});
+          if(z.object({issueKey:z.literal(issueKey)}).safeParse(r).success) saved.push(issueKey);
+        }catch{/* Keep unverified issues excluded. */}
+        setNote("Authorized "+saved.length+" of 8 · "+saved.join(", "));
+      }
+      setSaving(false);
+    }}>Authorize eight public snapshots</button>
+    <p role="status">{note}</p></section>;
+}
+
 export function ProjectSettings() {
   const {data,busy,run,feedback}=useProject(settings,"settings.view","settings");
   return <>{feedback}{data?.canEdit && <section className="docket-fade">
@@ -360,6 +393,7 @@ export function ProjectSettings() {
     </div>
     <AnalysisScope key={data.version} data={data} run={run}/>
     {data.enabled && <Inventory/>}
+    {data.reviewProject && data.enabled && !data.paused && <ReviewConsent project={data.reviewProject} judging={data.judging}/>}
     {data.testControls && <TestEvents/>}
     <h3>Background access</h3>
     <p>Allow Docket to read shared issue content under your account for this project. Reauthorize after a stop or policy change.</p>
@@ -475,24 +509,19 @@ export function WaitingOnDetail({requestId,call=hostCall,onClose,overviewProject
     if(!quiet) {setBusy(true);setValue(undefined);setError("");}
     try {
       const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
-      const next=detail.parse(await call(overviewProject?"workspace.call":"project.call",{
+      const next=detail.parse(await boundedRead(call(overviewProject?"workspace.call":"project.call",{
         action:"waitingOn.detail",requestId,...(overviewProject?{detailProjectId:overviewProject}:{}),...(zone?{timeZone:zone}:{})
-      }));
+      })));
       if(next.request.id!==requestId) throw Error("NOT_AVAILABLE");
       if(current===ticket.current) setValue(next);
     } catch {
-      if(current===ticket.current) {setValue(undefined);setPending(undefined);setNotice("");
+      if(current===ticket.current) {setValue(undefined);setPending(undefined);setReason("");setNotice("");
         setError("This request is unavailable. It may have changed, or you may no longer have access.");}
     } finally {if(current===ticket.current) setBusy(false);}
   },[call,requestId,overviewProject]);
   useEffect(()=>{void load();return ()=>{ticket.current++;};},[load]);
-  useEffect(()=>{
-    const check=()=>{if(document.visibilityState==="visible") void load(true);};
-    const timer=setInterval(check,REVALIDATE_MS);
-    document.addEventListener("visibilitychange",check);
-    window.addEventListener("focus",check);
-    return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",check);window.removeEventListener("focus",check);};
-  },[load]);
+  const verifyDetail=useCallback(()=>load(true),[load]);
+  useVisibleRead(verifyDetail);
   async function confirm() {
     if(!value || !pending || busy) return;
     const action=pending;
@@ -588,6 +617,8 @@ export function Activity() {
   const [more,setMore]=useState<{rows:ActivityRowData[];next:string|null}>();
   const [now,setNow]=useState<Record<string,z.infer<typeof compared>["current"]|"unavailable">>({});
   const [loading,setLoading]=useState(false);
+  const latest=useRef(data);
+  latest.current=data;
   useEffect(()=>{setMore(undefined);setNow({});},[data]);
   const rows=[...(data?.items ?? []),...(more?.rows ?? [])];
   const next=more?more.next:data?.nextCursor ?? null;
@@ -596,6 +627,7 @@ export function Activity() {
     setLoading(true);
     try {
       const page=activity.parse(await hostCall("project.call",{action:"activity",...(filters ?? {}),cursor:next}));
+      if(!data || latest.current!==data) return;
       setMore({rows:[...(more?.rows ?? []),...page.items],next:page.nextCursor ?? null});
     } catch {void run();}
     finally {setLoading(false);}
@@ -603,6 +635,7 @@ export function Activity() {
   async function compare(rowId:string) {
     try {
       const result=compared.parse(await hostCall("project.call",{action:"activity.detail",rowId}));
+      if(!data || latest.current!==data) return;
       setNow(state=>({...state,[rowId]:result.current}));
     } catch {setNow(state=>({...state,[rowId]:"unavailable"}));}
   }

@@ -44,6 +44,7 @@ export interface CreateField {
   name: string;
   required: boolean;
   type: FieldType;
+  encoding?: "user" | "labels" | "option" | "adf";
 }
 
 /** Jira create metadata read as the user. Null when the project or type is unavailable to them. */
