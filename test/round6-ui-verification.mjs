@@ -122,12 +122,12 @@ try {
   assert.deepEqual(JSON.parse(await content.inputValue()),
     [{ text: "Require the QA report link.", locator: { section: "Release gate" } }]);
 
-  // Rejections keep the previous content, clear the picker and explain the reason.
-  const before = await content.inputValue();
+  // A rejected file clears the picker and the earlier file content, explains the reason and leaves nothing to connect.
   await pick("docx", "broken.docx", Buffer.from("PK not an archive"));
   await page.getByText(/Could not load "broken\.docx"\. This file is not a valid document archive\./).waitFor();
-  assert.equal(await content.inputValue(), before);
+  assert.equal(await content.inputValue(), "");
   assert.equal(await picker.evaluate(el => el.files.length), 0);
+  assert.equal(await page.getByRole("button", { name: "Connect source" }).isDisabled(), true);
   await pick("pdf", "scan.pdf", Buffer.from("%PDF-1.7"));
   await page.getByText(/PDF text extraction is not available here/).waitFor();
   await pick("txt", "big.txt", Buffer.from("a".repeat(200_000)));

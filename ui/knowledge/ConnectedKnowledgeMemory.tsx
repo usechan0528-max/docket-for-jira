@@ -73,7 +73,8 @@ export function ConnectedKnowledgeMemory({
       const [srcList, memState, agentList] = await Promise.all([
         client.listKnowledge(scope),
         scope === "personal" ? client.listMemoryState(projectId || undefined, agentId) : Promise.resolve({ proposals: [], memories: [] }),
-        scope === "personal" && client.listMemoryAgents ? client.listMemoryAgents() : Promise.resolve(undefined)
+        // The agent list is a convenience. Without it the default agent still works.
+        scope === "personal" && client.listMemoryAgents ? client.listMemoryAgents().catch(() => undefined) : Promise.resolve(undefined)
       ]);
       if (agentList) setAgents(agentList.agents);
       setSources(srcList);
