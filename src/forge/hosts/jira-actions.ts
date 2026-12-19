@@ -409,7 +409,10 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
       }
       case "get": {
         const d = await readDraft(deps.revisions, caller, c.actionId);
-        return d ? ok(await draftView(deps, caller, d)) : fail("NOT_AVAILABLE");
+        if (!d) return fail("NOT_AVAILABLE");
+        const client = deps.jira.asUser({installationId: caller.installationId, accountId: caller.accountId});
+        if (!client || !await client.readTarget(targetOf(d.payload))) return fail("NOT_AVAILABLE");
+        return ok(await draftView(deps, caller, d));
       }
       case "preview": return preview(deps, caller, c.actionId);
       case "confirm": {
