@@ -52,22 +52,9 @@
     },
     {
       "step": 2,
-      "name": "rovo",
-      "status": "pending",
-      "requirements": [
-        "P05",
-        "P14",
-        "P16",
-        "P17",
-        "P19"
-      ],
-      "track": "B"
-    },
-    {
-      "step": 3,
       "name": "submission",
       "status": "pending",
-      "offline_summary": "Round 4 English submission kit synchronized against actual manifest.yml App ID/modules and direct Anthropic Claude policy (docs/submission/DEVPOST_SUBMISSION.md, SYNTHETIC_DEMO_SCRIPT.md, VIDEO_STORYBOARD.md, RELEASE_CHECKLIST.md) and verified by test/round4-submission-check.test.ts + test/round3-submission-kit.test.ts + test/submission.test.ts. Live install link, video, full two-site regression, Rovo decision, and explicit user approval remain pending; T09 remains excluded.",
+      "offline_summary": "Round 4 English submission kit synchronized against actual manifest.yml App ID/modules and direct Anthropic Claude policy (docs/submission/DEVPOST_SUBMISSION.md, SYNTHETIC_DEMO_SCRIPT.md, VIDEO_STORYBOARD.md, RELEASE_CHECKLIST.md) and verified by test/round4-submission-check.test.ts + test/round3-submission-kit.test.ts + test/submission.test.ts. Live install link, video, full two-site regression, and explicit user approval remain pending; T09 remains excluded.",
       "requirements": [
         "P02",
         "P14"

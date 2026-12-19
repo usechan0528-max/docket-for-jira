@@ -1,4 +1,5 @@
 import api, { route } from "@forge/api";
+import { channelSources } from "./channel-sources.js";
 import { channelSnapshot } from "./channels.js";
 import type { RevisionStore } from "./storage.js";
 import { StudioReportRuntime, type ReportRuntimePorts } from "./studio-report-runtime.js";
@@ -63,10 +64,9 @@ export function interactiveReportPorts(store: RevisionStore, caller: Actor): Pic
       if (scope.area === "personal" ? scope.ownerId !== caller.accountId : !PROJECT.test(scope.projectId)) return null;
       const recheck = () => browse(scope.area === "project" ? scope.projectId : undefined);
       // Read-only: workflowOnly skips message delivery, so the per-member access port is never consulted.
-      // No room sources are attached: establishing them reads Jira as every other member of the room,
-      // which is not this caller's session. The room then vouches for membership and for its own
-      // workflow messages only, and an issue reference inside a room report stays unproven.
+      // Only project rooms have tracked Jira sources. This grant is for reading, never for delivery.
       const snapshot = await channelSnapshot(store, scope, caller, recheck, { workflowOnly: true, access: async () => false,
+        ...(scope.area === "project" ? { sources: channelSources(store, scope, {viewer:caller}) } : {}),
         roomId: target.roomId, scopeKey: target.scopeKey });
       return (await snapshot?.live(caller, target.roomId)) ?? null;
     }
@@ -82,9 +82,9 @@ export function ownerReports(store: RevisionStore, caller: Actor): Reports {
   const mine = (owner: Actor) => owner.accountId === caller.accountId && owner.installationId === caller.installationId;
   return {
     inbox: async (owner, limit) => mine(owner) ? runtime.inbox(owner, limit) : [],
-    async acknowledge(owner, incidentId) {
-      if (!mine(owner) || !(await runtime.inbox(owner)).some(entry => entry.incidentId === incidentId)) denied();
-      await runtime.acknowledge(owner, incidentId);
+    async acknowledge(owner, incidentId, expectedVersion) {
+      if (!mine(owner) || !(await runtime.inbox(owner)).some(entry => entry.incidentId === incidentId && entry.version === expectedVersion)) denied();
+      await runtime.acknowledge(owner, incidentId, expectedVersion);
     },
     settingsChanged: async owner => { if (!mine(owner)) denied(); await runtime.settingsChanged(owner); }
   };

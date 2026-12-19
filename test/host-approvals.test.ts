@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { approvalHandlers } from "../src/domain/approvals";
 import { approvalCode, approvalPortsFor, approvalsHost, type ApprovalsHostDeps } from "../src/forge/hosts/approvals";
 import type { Caller } from "../src/forge/hosts/common";
@@ -140,4 +140,33 @@ test("detail flags a changed Jira version without mutating the approval and fail
   expect(await read()).toMatchObject({ok:true,data:{targetChanged:true,canDecide:false,status:"pending",version:a.version}});
   env.deps.ports.targets.currentVersion=async()=>null;
   expect(await read()).toMatchObject({ok:false,code:"NOT_AVAILABLE"});
+});
+
+test("authorized inbox pagination counts only readable approvals and persists expiry",async()=>{
+  const w=setup();
+  await w.create();
+  await w.create();
+  const query={action:"list",scopes:[scope],offset:1,limit:1};
+  expect(await w.host(query)).toMatchObject({ok:true,data:{total:2,items:[{id:"apr-2"}]}});
+  expect(await w.host(query,who(OTHER))).toMatchObject({ok:true,data:{total:0,items:[]}});
+  const ports=approvalPortsFor(w.deps,who(),scope);
+  const later=approvalHandlers({...ports,clock:{now:()=>Date.UTC(2028,0,1)}});
+  vi.useFakeTimers({toFake:["Date"]});
+  vi.setSystemTime(Date.UTC(2028,0,1));
+  try { expect(await later.expireDue(INSTALL)).toBe(2); }
+  finally { vi.useRealTimers(); }
+  expect(await later.expireDue(INSTALL)).toBe(0);
+  expect((await ports.store.list(INSTALL)).map(r=>r.status)).toEqual(["expired","expired"]);
+});
+
+test("a changed target cannot be rejected as if it were still current",async()=>{
+  const w=setup();
+  const r=await w.create();
+  w.touch();
+  const ports=approvalPortsFor(w.deps,who(LEAD),scope);
+  const result=await approvalHandlers(ports).decide({installationId:INSTALL,accountId:LEAD},{
+    requestId:r.id,expectedVersion:r.version,decision:"reject",idempotencyKey:key()
+  });
+  expect(result).toMatchObject({ok:false,code:"TARGET_CHANGED"});
+  expect((await ports.store.read(INSTALL,r.id))?.status).toBe("superseded");
 });

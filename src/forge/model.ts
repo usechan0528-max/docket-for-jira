@@ -19,10 +19,10 @@ export type ModelPolicy = z.infer<typeof policy>;
 export type ModelMode = "Auto" | ModelPolicy["mode"];
 export type ModelSelection = ModelPolicy & { maxCost: number };
 
-export async function activeModels(ids:readonly string[]): Promise<string[]> {
+export async function activeModels(ids:readonly string[],projectId?:string): Promise<string[]> {
   try {
     const otherIds=ids.filter(id=>id!==SOL);
-    const {models}=otherIds.length ? await list(otherIds) : {models:[]};
+    const {models}=otherIds.length ? await list(otherIds,projectId) : {models:[]};
     const solModels=ids.includes(SOL) ? (await solList()).models : [];
     return [...models,...solModels].filter(item => item.status === "active").map(item => item.model);
   } catch {
@@ -145,9 +145,15 @@ export function modelAuthority(
   };
 }
 
+export function parseReview(text:string):unknown{
+  const trimmed=text.trim();
+  const block=/^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(trimmed);
+  return JSON.parse(block?.[1]??trimmed);
+}
+
 // QA and PM use different domain validators in releaseReviewWorker. Never send tools.
 export async function reviewCompletion(selection:ModelSelection,role:"qa"|"pm",input:unknown,
-  record:(meter:Meter)=>void,fixedOrSender:boolean|Send=false):Promise<unknown>{
+  record:(meter:Meter)=>void,fixedOrSender:boolean|Send=false,projectId?:string):Promise<unknown>{
   const selected=selectModel(selection.mode,[selection],[selection.model],selection.maxCost);
   const fail=():never=>{throw Error("REVIEW_UNAVAILABLE");};
   if(!selected || !selected.maxCost || selected.maxCost!==selection.maxCost) return fail();
@@ -160,23 +166,24 @@ export async function reviewCompletion(selection:ModelSelection,role:"qa"|"pm",i
       "Use the supplied fixed unit numbers when linking claims. Re-evaluate all later replies including withdrawals.",
       "If every request is fixed, return candidates: [] and the supported claims."
     ] : []),
-    "Separate independently requested deliverables. Use only explicit mentions from the request as responders.",
-    "Without a mentioned responder use assignment unknown and responderIds []. A promise is not approval.",
-    "Include the explicit version in each deliverable label when available. Keep distinct releases separate.",
-    "Use assignment single for one explicitly mentioned responder. Use their ID exactly as in mentions.",
-    "Classify requests for test results as answers. Record explicit approvals and later withdrawals separately.",
-    "Only link claims to requests from earlier sources. Never invent a date, identity or a separate source.",
-    "For a single source return claims: [] even if paragraphs describe a conversation.",
-    "Use only listed fields. Omit optional fields instead of null. Copy contiguous quotes without ellipses.",
-    "Use separate units for independently reportable checks. Never expand or paraphrase quoted text.",
-    "A title alone is not a request. Never treat the name of a check as an instruction, delivery or approval.",
-    "Without an explicit ask or response return exactly {\"candidates\":[],\"claims\":[]}.",
+    "Separate deliverables. Only use responderIds from this source's mentions, verbatim. One mention: single.",
+    "No mention or author promise: unknown, []. Include the explicit version in each deliverable label. A promise never approves.",
+    "QA results are answers. Record approvals and withdrawals separately. Link only to earlier requests.",
+    "Only listed fields. Omit nulls. A title alone is not a request. For a single source return claims: []. No inferred dates or identities.",
     "Each candidate has sourceId (source id), revision, unit (zero-based integer per source), quote,",
     "kind (approval, delivery, answer, action, promise or review), assignment (single, any, all, role or unknown),",
     "responderIds (array of account IDs) and deliverable (short English label).",
+    "Optional dueDate YYYY-MM-DD must appear in quote. Reported approval by others: third_party_claim.",
     "Each claim has sourceId, revision, quote, request {sourceId,unit}, relation",
     "(fulfillment, acknowledgement, promise, rejection, conditional, withdrawal, third_party_claim or unrelated).",
-    "Use outcome (approved, rejected, pass, fail, provided or answered) only when explicitly supported."
+    "Use outcome (approved, rejected, pass, fail, provided or answered) only when explicitly supported.",
+    ...(projectId ? [
+      "A reply is a claim, not another candidate. Use its own reply revision and quote. Inside request put only sourceId and unit.",
+      "Schema example only, never copy example evidence or IDs:",
+      '{"candidates":[{"sourceId":"s8","revision":"r8","unit":0,"kind":"approval","assignment":"single","responderIds":["u2"],"quote":"please approve the build","deliverable":"Build approval"}],"claims":[{"sourceId":"s9","revision":"r9","quote":"I heard it was approved","request":{"sourceId":"s8","unit":0},"relation":"third_party_claim"}]}',
+      "For fixedRequests use candidates: [] for those sources. Do not repeat any fixed candidates.",
+      "Copy IDs from mentions exactly, never use a display name or the mention brackets. For quoted text copy punctuation exactly."
+    ]:[])
   ].join(" ") :
     "Return JSON {summary,questions}. Summarize supplied readiness in English. Questions is an array of {itemId,text} for open items only.";
   const messages=[
@@ -185,17 +192,17 @@ export async function reviewCompletion(selection:ModelSelection,role:"qa"|"pm",i
   ];
   if(Buffer.byteLength(JSON.stringify(messages),"utf8")>selected.maxInputTokens) return fail();
   try{
-    const result=await dispatch({model:selected.model,messages,max_completion_tokens:selected.maxOutputTokens},selected,send);
+    const result=await dispatch({model:selected.model,messages,max_completion_tokens:selected.maxOutputTokens},selected,send,projectId);
     const usage=usageSchema.parse(result.usage);
     record({model:selected.model,inputTokens:usage.input_tokens,outputTokens:usage.output_tokens});
     if(usage.input_tokens>selected.maxInputTokens || usage.output_tokens>selected.maxOutputTokens) return fail();
     const content=responseSchema.parse(result).choices[0]!.message.content;
-    return JSON.parse(typeof content==="string"?content:content.map(c=>c.text).join(""));
+    return parseReview(typeof content==="string"?content:content.map(c=>c.text).join(""));
   }catch{return fail();}
 }
 
-function dispatch(input:Parameters<typeof chat>[0],selection:ModelSelection,send?:Send){
+function dispatch(input:Parameters<typeof chat>[0],selection:ModelSelection,send?:Send,projectId?:string){
   if(selection.model===SOL) return solChat(input,selection,send);
   if(send) throw Error("INVALID_MODEL");
-  return chat(input);
+  return chat(input,projectId);
 }

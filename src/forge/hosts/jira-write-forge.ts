@@ -19,6 +19,8 @@ import type { JiraWorkItem, JiraWorkPort } from "../../domain/workspace/index.js
 import type { Caller } from "./common.js";
 import type { CurrentFieldReader } from "./jira-actions.js";
 
+import {activation} from "../activation";
+
 export const DISPATCH_PROPERTY = "docket.dispatch";
 const NUMERIC = /^[1-9]\d{0,17}$/;
 const DISPATCH_ID = /^dsp-[a-f0-9]{32}$/;
@@ -28,11 +30,15 @@ type Json = Record<string, unknown>;
 const obj = (v: unknown): Json | null => (v && typeof v === "object" && !Array.isArray(v) ? v as Json : null);
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
 
-async function getJson(path: ReturnType<typeof route>): Promise<Json | null> {
+async function getJson(path: ReturnType<typeof route>, strict = false): Promise<Json | null> {
   try {
     const response = await api.asUser().requestJira(path, { headers: { Accept: "application/json" } });
-    return response.ok ? obj(await response.json()) : null;
-  } catch { return null; }
+    if (response.status === 403 || response.status === 404) return null;
+    const body = response.ok ? obj(await response.json()) : null;
+    if (body) return body;
+  } catch { /* Never propagate Jira error details. */ }
+  if (strict) throw Error("RESULT_UNKNOWN");
+  return null;
 }
 
 const PERMISSIONS: Readonly<Record<ActionKind, string>> = {
@@ -58,11 +64,17 @@ export function adf(text: string) {
 }
 
 /** Converts string fields of a create payload to Jira REST v3 field values. */
-export function createFields(projectId: string, issueTypeId: string, fields: Readonly<Record<string, string>>): Json {
+export function createFields(projectId: string, issueTypeId: string, fields: Readonly<Record<string, string>>, meta: readonly CreateField[] = []): Json {
   const out: Json = {};
   for (const [id, value] of Object.entries(fields)) {
-    if (id === "description" || id === "environment") out[id] = adf(value);
+    const encoding = meta.find(field => field.id === id)?.encoding;
+    if (encoding === "labels" || id === "labels") out[id] = value.split(",").map(s => s.trim()).filter(Boolean);
+    else if (encoding === "option") out[id] = NUMERIC.test(value) ? { id: value } : { value };
+    else if (encoding === "user") out[id] = { accountId: value };
+    else if (id === "description" || id === "environment" || encoding === "adf") out[id] = adf(value);
     else if (id === "priority") out[id] = NUMERIC.test(value) ? { id: value } : { name: value };
+    // Jira REST v3 takes user fields as account references, never as a bare string.
+    else if (id === "assignee") out[id] = { accountId: value };
     else out[id] = value;
   }
   // Set last so no field entry can redirect the issue to another project or type.
@@ -71,14 +83,14 @@ export function createFields(projectId: string, issueTypeId: string, fields: Rea
   return out;
 }
 
-function request(payload: ActionPayload, dispatchId: string): { path: ReturnType<typeof route>; method: "POST" | "PUT"; body: Json } {
+function request(payload: ActionPayload, dispatchId: string, meta: readonly CreateField[]): { path: ReturnType<typeof route>; method: "POST" | "PUT"; body: Json } {
   const properties = [{ key: DISPATCH_PROPERTY, value: { dispatchId } }];
   switch (payload.kind) {
     case "comment":
       return { path: route`/rest/api/3/issue/${payload.issueId}/comment`, method: "POST", body: { body: adf(payload.body), properties } };
     case "create_issue":
       return { path: route`/rest/api/3/issue`, method: "POST",
-        body: { fields: createFields(payload.projectId, payload.issueTypeId, payload.fields), properties } };
+        body: { fields: createFields(payload.projectId, payload.issueTypeId, payload.fields, meta), properties } };
     case "assignee":
       return { path: route`/rest/api/3/issue/${payload.issueId}`, method: "PUT",
         body: { fields: { assignee: payload.accountId === null ? null : { accountId: payload.accountId } }, properties } };
@@ -92,35 +104,53 @@ function request(payload: ActionPayload, dispatchId: string): { path: ReturnType
   }
 }
 
-function client(accountId: string): JiraUserClient {
+function client(accountId: string, installationId: string): JiraUserClient {
   return {
     accountId,
     async readTarget(target: TargetRef): Promise<TargetSnapshot | null> {
       if (target.type === "issue") {
-        const issue = await getJson(route`/rest/api/3/issue/${target.issueId}?fields=updated`);
+        const issue = await getJson(route`/rest/api/3/issue/${target.issueId}?fields=updated`, true);
         const version = str(obj(issue?.fields)?.updated);
-        if (!issue || !version) return null;
+        if (!issue) return null;
+        if (!version) throw Error("RESULT_UNKNOWN");
         const transitions = await getJson(route`/rest/api/3/issue/${target.issueId}/transitions`);
         const ids = Array.isArray(transitions?.transitions)
           ? transitions.transitions.map(t => str(obj(t)?.id)).filter((v): v is string => v !== null) : [];
         return { version, transitions: ids };
       }
-      const meta = await getJson(route`/rest/api/3/issue/createmeta/${target.projectId}/issuetypes?maxResults=200`);
+      const meta = await getJson(route`/rest/api/3/issue/createmeta/${target.projectId}/issuetypes?maxResults=200`, true);
       const list = meta?.issueTypes ?? meta?.values;
-      if (!Array.isArray(list)) return null;
+      if (!meta) return null;
+      if (!Array.isArray(list)) throw Error("RESULT_UNKNOWN");
       return { version: "project", issueTypes: list.map(t => str(obj(t)?.id)).filter((v): v is string => v !== null) };
     },
     async hasPermission(kind, target) {
       const key = PERMISSIONS[kind];
       const body = target.type === "issue"
-        ? await getJson(route`/rest/api/3/mypermissions?issueId=${target.issueId}&permissions=${key}`)
-        : await getJson(route`/rest/api/3/mypermissions?projectId=${target.projectId}&permissions=${key}`);
+        ? await getJson(route`/rest/api/3/mypermissions?issueId=${target.issueId}&permissions=${key}`, true)
+        : await getJson(route`/rest/api/3/mypermissions?projectId=${target.projectId}&permissions=${key}`, true);
+      if (!body) return false;
       const granted = obj(obj(body?.permissions)?.[key])?.havePermission;
       return typeof granted === "boolean" ? granted : null;
     },
     async write(payload, marker): Promise<WriteResult> {
       if (!DISPATCH_ID.test(marker.dispatchId)) return { status: "failed", code: "INVALID_MARKER" };
-      const { path, method, body } = request(payload, marker.dispatchId);
+      const grant=activation(installationId);
+      if(!grant?.writes) return {status:"failed",code:"DISABLED"};
+      if(grant){
+        const project=payload.kind==="create_issue" ?
+          await getJson(route`/rest/api/3/project/${payload.projectId}`) :
+          obj(obj((await getJson(route`/rest/api/3/issue/${payload.issueId}?fields=project`))?.fields)?.project);
+        if(project?.id!==grant.projectId || project.key!==grant.key) return {status:"failed",code:"NOT_AVAILABLE"};
+      }
+      let meta: readonly CreateField[] = [];
+      if (payload.kind === "create_issue" && Object.keys(payload.fields).some(id => id.startsWith("customfield_"))) {
+        meta = await forgeCreateMeta.fields({ installationId, accountId, actor: "user" }, payload.projectId, payload.issueTypeId) ?? [];
+        if (Object.keys(payload.fields).some(id => !meta.some(field => field.id === id))) {
+          return { status: "failed", code: "INVALID_FIELDS" };
+        }
+      }
+      const { path, method, body } = request(payload, marker.dispatchId, meta);
       let response;
       try {
         response = await api.asUser().requestJira(path, {
@@ -187,7 +217,7 @@ function client(accountId: string): JiraUserClient {
 export function forgeJiraGateway(caller: Pick<Caller, "installationId" | "accountId">): JiraUserGateway {
   return {
     asUser(user) {
-      return user.installationId === caller.installationId && user.accountId === caller.accountId ? client(user.accountId) : null;
+      return user.installationId === caller.installationId && user.accountId === caller.accountId ? client(user.accountId, user.installationId) : null;
     }
   };
 }
@@ -227,7 +257,8 @@ export async function forgeTargetVersion(target: { projectId: string; issueKey?:
       if (projectId && version) return version;
     }
   } catch { /* Do not propagate Jira response details. */ }
-  throw Error("NOT_AVAILABLE");
+  // 401, rate limits, outages and malformed answers prove nothing about access.
+  throw Error("RESULT_UNKNOWN");
 }
 
 const FIELD_TYPES: Readonly<Record<string, CreateField["type"]>> = { date: "date", priority: "priority" };
@@ -243,10 +274,13 @@ export const forgeCreateMeta: CreateMetaReader = {
       const f = obj(raw);
       const id = str(f?.fieldId) ?? str(f?.key);
       const name = str(f?.name);
-      if (!id || !name || id === "project" || id === "issuetype") return [];
+      if (!id || !name || id === "project" || id === "issuetype" || id === "reporter" || id === "security") return [];
       const schema = str(obj(f?.schema)?.type) ?? "string";
       const type: CreateField["type"] = id === "description" ? "text" : FIELD_TYPES[schema] ?? "string";
-      return [{ id, name, required: f?.required === true, type }];
+      const encoding: CreateField["encoding"] = schema === "user" || schema === "option" ? schema :
+        schema === "array" && obj(f?.schema)?.items === "string" ? "labels" :
+        str(obj(f?.schema)?.custom)?.endsWith(":textarea") ? "adf" : undefined;
+      return [{ id, name, required: f?.required === true, type, ...(encoding ? { encoding } : {}) }];
     });
   }
 };

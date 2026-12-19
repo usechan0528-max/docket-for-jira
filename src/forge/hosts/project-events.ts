@@ -5,6 +5,9 @@ import { ProjectRuntime } from "../project/runtime.js";
 import type { ProjectJiraPort, RefreshSignals, RuntimeEvent } from "../project/types.js";
 import type { RevisionStore } from "../storage.js";
 import { fencedStore, projectModels, ProjectRecords, runtimeSettings, type ParkedEvent } from "./project.js";
+import {snapshots} from "../snapshot-grant";
+import { changedIncidents, type GuardianEventPort } from "../guardian-events.js";
+import { ProjectResultStore } from "../project-results.js";
 
 /**
  * Jira product events and the scheduled reconcile for shared project analysis (P02, P14,
@@ -40,7 +43,13 @@ export interface ProjectEventDeps {
   /** Wall clock for the work deadline. */
   now?: () => number;
   /** Attempts made by one invocation, the bound left for its retry pass and the issues still queued. Counts only. */
-  observe?: (run: { projectId: string; attempts: number; retryLimit: number; pending: number }) => void;
+  observe?: (run: { projectId: string; attempts: number; retryLimit: number; pending: number; listingAdvanced?: boolean }) => void;
+  /**
+   * P18: each newly committed analysis version is reported once, after it is saved. The port
+   * applies the release gate and code triage; it never blocks or fails this path.
+   */
+  guardian?: GuardianEventPort;
+  guardianFor?(projectId:string,grant:BackgroundGrant):GuardianEventPort|undefined;
 }
 
 export type ProjectEventOutcome =
@@ -157,10 +166,29 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
     return { outcome: { projectId, outcome: "parked" }, known };
   }
 
+  const guardian = deps.guardian ?? deps.guardianFor?.(projectId,grant);
+  const results = guardian
+    ? new ProjectResultStore(deps.revisions, { installationId: deps.installationId, area: "project", projectId }) : null;
+  // Guardian reporting is best effort: a failed read of the previous versions skips the report, not the analysis.
+  const before = results
+    ? await results.list().then(rows => new Map(rows.map(r => [r.assessment.issueId, r.resultVersion] as const)), () => null)
+    : null;
+  // A prior delivery may have committed its result just before running out of time.
+  // The persistent Guardian ledger deduplicates decisions and attempts by incident version.
+  if (reconcile && guardian && deps.guardianFor && results && before && settings.value.mode==="automatic" && !settings.value.paused) {
+    try {
+      for(const incident of changedIncidents(deps.installationId,projectId,new Map(),await results.list())){
+        if(deadline-now()<40000) break;
+        if(incident.ruleOutcome==="ambiguous" && incident.origin==="jira")
+          await guardian.submit(incident,()=>deadline-now());
+      }
+    } catch { console.warn("Docket guardian recovery unavailable"); }
+  }
   const cache = await records.cache();
   const runtime = ProjectRuntime.restore({
     installationId: deps.installationId, projectId, jira: grant.jira, interpreter: grant.model?.interpreter ?? deps.interpreter, budget: grant.model?.budget ?? deps.budget,
-    modelFor: !grant.model && grant.accountId ? projectModels(records, settings.value, grant.accountId, grant.jira, deps.clock, true) : undefined,
+    modelFor: !grant.model && grant.accountId ? projectModels(records, settings.value, grant.accountId, grant.jira, deps.clock, true,
+      await snapshots(deps.revisions,deps.installationId,projectId,settings.value.generation)) : undefined,
     clock: deps.clock, store: fencedStore(records, settings.value, deps.clock, { allowRemove: true }),
     ...(deps.signals ? { signals: deps.signals } : {})
   }, runtimeSettings(settings.value), tracking.value.runtime, cache.value);
@@ -177,8 +205,9 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
   if (outcome === "duplicate" && consumed.length === 0) return { outcome: { projectId, outcome }, known };
 
   await runtime.settle();
-  if (reconcile) await runtime.reconcile({ maxPages: deps.limits?.maxPages ?? 20 });
-  const max = deps.limits?.maxAnalyses ?? 50;
+  const listing = reconcile ? await runtime.reconcile({ maxPages: deps.limits?.maxPages ?? 20 }) : null;
+  // Keep live event processing bounded even when Guardian is disabled.
+  const max = deps.limits?.maxAnalyses ?? (intake && deps.guardianFor ? 1 : 50);
   const until = () => now() >= deadline;
   const attempts = await runtime.runPendingBatch({ max, until });
   // A commit that lost a storage race to a concurrent invocation is re-queued; retry it once here.
@@ -191,10 +220,21 @@ async function runProject(deps: ProjectEventDeps, projectId: string, intake: Run
       await runtime.runPending({ max: retryLimit, until });
     }
   }
-  deps.observe?.({ projectId, attempts, retryLimit, pending: runtime.pendingIssueIds().length });
 
   const next = runtime.exportRecord();
   await records.saveTracking(tracking, { runtime: next, parked: [] }, consumed);
   await records.saveCache(cache, runtime.interpretations(), next.issues.map(i => i.issueId));
+  const advanced = listing === "partial" && next.discovery.cursor !== null &&
+    next.discovery.cursor !== tracking.value.runtime?.discovery.cursor && !settings.value.paused;
+  deps.observe?.({ projectId, attempts, retryLimit, pending: runtime.pendingIssueIds().length,
+    ...(advanced ? { listingAdvanced: true } : {}) });
+  if (guardian && results && before && !until()) {
+    try {
+      for (const incident of changedIncidents(deps.installationId, projectId, before, await results.list())) {
+        if (until()) break;
+        await guardian.submit(incident, () => deadline - now());
+      }
+    } catch { /* Analysis is already committed; Guardian reporting is best effort and never retried here. */ }
+  }
   return { outcome: { projectId, outcome }, known };
 }

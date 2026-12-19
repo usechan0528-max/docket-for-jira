@@ -1,3 +1,5 @@
+import {activation} from "../activation";
+import {snapshots} from "../snapshot-grant";
 import {projectInterpreter} from "../project-model";
 import {providers} from "../judging";
 import {isDeepStrictEqual} from "node:util";
@@ -140,7 +142,8 @@ export class ProjectRecords {
     return this.save(this.project, PROJECT_RESOURCES.cache, loaded, next, latest => {
       const merged: InterpretationCache = {};
       for (const id of tracked) {
-        const entry = same(loaded.value[id], next[id]) ? latest?.[id] ?? next[id] : next[id];
+        // A concurrent purge must not be undone by a stale cache snapshot.
+        const entry = same(loaded.value[id], latest?.[id]) ? next[id] : latest?.[id];
         if (entry) merged[id] = entry;
       }
       return merged;
@@ -231,7 +234,7 @@ function mergeRuntime(base: RuntimeRecord | null, mine: RuntimeRecord | null, la
     // Both invocations changed it. A removal wins; otherwise keep the latest and re-check it.
     if (!mi || !li) continue;
     const both = li.phase === "current" && mi.phase === "current";
-    issues.push(both || li.phase === "excluded" ? li : { ...li, phase: requeue as IssuePhase });
+    issues.push(both || li.phase === "excluded" ? li : { ...li, phase: requeue as IssuePhase, verifySources: li.verifySources || mi.verifySources });
   }
   const seen = [...new Set([...latest.seenEvents, ...mine.seenEvents])];
   const days = new Set([...Object.keys(latest.dailyCalls), ...Object.keys(mine.dailyCalls)]);
@@ -264,6 +267,7 @@ export function fencedStore(records: ProjectRecords, start: ProjectSettingsRecor
   const labels = labelsOf(start);
   return {
     get: id => inner.get(id),
+    withhold: (id, version, source) => inner.withhold(id, version, source),
     async commit(input) {
       const now = (await records.settings(clock)).value;
       // A label exclusion made while this invocation ran also stops its commits; the issue is re-checked next run.
@@ -283,7 +287,7 @@ export function fencedStore(records: ProjectRecords, start: ProjectSettingsRecor
 // ── Host ─────────────────────────────────────────────────────────────────────
 
 export function projectModels(records: ProjectRecords, start: ProjectSettingsRecord, accountId: string,
-  jira: ProjectJiraPort, clock: () => string, background: boolean): ProjectRuntimeOptions["modelFor"] {
+  jira: ProjectJiraPort, clock: () => string, background: boolean,consent?:Awaited<ReturnType<typeof snapshots>>): ProjectRuntimeOptions["modelFor"] {
   return (facts, policy, previous) => {
     if (facts.installationId !== records.installationId || facts.projectId !== records.projectId) return null;
     return projectInterpreter(records.revisions, accountId, facts, policy, async () => {
@@ -293,8 +297,9 @@ export function projectModels(records: ProjectRecords, start: ProjectSettingsRec
           !isDeepStrictEqual(runtimeSettings(live).policy, policy)) return false;
       const fresh = await jira.getIssue(facts.issueId);
       return fresh.kind === "facts" && !fresh.labels.some(l => live.excludedLabels.includes(l)) &&
+        (!activation(records.installationId,records.projectId)?.judging || fresh.labels.includes("docket-review")) &&
         isDeepStrictEqual(fresh.facts, facts);
-    }, background, previous);
+    }, background, previous,consent?.(facts,accountId));
   };
 }
 
@@ -513,7 +518,8 @@ async function invoke(deps: ProjectHostDeps, caller: Caller, projectId: string, 
     installationId: caller.installationId, projectId, clock: deps.clock, interpreter: deps.interpreter, budget: deps.budget,
     store,
     modelFor: deps.useProjectModel && input.action === "analysis.analyzeNow"
-      ? projectModels(records, settings.value, viewer, userJira, deps.clock, false) : undefined,
+      ? projectModels(records, settings.value, viewer, userJira, deps.clock, false,
+          await snapshots(deps.revisions,caller.installationId,projectId,settings.value.generation)) : undefined,
     ...(deps.signals ? { signals: deps.signals } : {}),
     jira: {
       listIssues: () => Promise.reject(Error("NOT_AVAILABLE")),

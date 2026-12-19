@@ -491,8 +491,16 @@ describe("Round 2 Track C: StudioWorkspaceDataStore (Insights, Coach, Preference
 
     // Cached insights persist across fresh store instances
     const freshStore = new StudioWorkspaceDataStore(revisions, { nowMs: () => nowMs });
-    const cached = await freshStore.getCachedInsights(MINA_SCOPE);
+    expect(await freshStore.getCachedInsights(MINA_SCOPE)).toBeNull();
+    const snapshot = {tasks, jiraWaitMetricsByTaskId: waitMetrics};
+    const cached = await freshStore.getCachedInsights(MINA_SCOPE, snapshot);
     expect(cached?.result.metrics?.currentPeriod.loggedMinutesUnion).toBe(90);
+    const revokedTasks = tasks.map(task => task.id==="t-current-1"
+      ? {...task, access: {...task.access, mode:"none" as const}} : task);
+    expect(await freshStore.getCachedInsights(MINA_SCOPE,{...snapshot,tasks:revokedTasks})).toBeNull();
+    const refreshed=await freshStore.computePersistedInsights(MINA_SCOPE, MINA, period, revokedTasks);
+    expect(refreshed.metrics?.currentPeriod.createdCount).toBe(0);
+
 
     // Revoking consent immediately clears cached insights and blocks further reads
     const revoked = await freshStore.setConsent(MINA_SCOPE, false);

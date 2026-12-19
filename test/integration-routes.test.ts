@@ -150,9 +150,14 @@ test("the live Jira action route permits private previews only and checks access
   expect(await act({action:"preview",actionId})).toMatchObject({ok:true,data:{writesEnabled:false,canConfirm:false}});
   expect(await act({action:"reconcile",actionId,draftVersion:2})).toMatchObject({ok:false,code:"STALE_DRAFT"});
   expect(await act({action:"reconcile",actionId,draftVersion:1})).toMatchObject({ok:false,code:"NOT_AVAILABLE"});
-  for(const action of ["confirm","convertConfirm","requestApproval","get"])
+  expect(await act({action:"get",actionId})).toMatchObject({ok:true,data:{actionId,draftVersion:1}});
+  expect(await call("global","jira.actions",{action:"get",actionId},{...context,accountId:"other"})).toMatchObject({ok:false});
+  for(const action of ["confirm","convertConfirm","convertRequestApproval","requestApproval"])
     expect(await act({action,actionId})).toMatchObject({ok:false,code:"DISABLED"});
   fake.read=false;
+  const hidden=await act({action:"get",actionId});
+  expect(hidden).toMatchObject({ok:false});
+  expect(JSON.stringify(hidden)).not.toContain("Please review.");
   expect(await act({action:"preview",actionId})).toMatchObject({ok:false});
 });
 
@@ -201,6 +206,7 @@ import {ApprovalStore} from "../src/forge/approval-store";
 import {approvalHandlers} from "../src/domain/approvals";
 import {collectEvidence} from "../src/forge/evidence";
 import {jiraEvidence} from "../src/forge/jira-evidence";
+import {approvalEvidence} from "../src/forge/action-policy";
 
 import {publishTeamChannels,type TeamAssignment} from "../src/forge/team-channels";
 import {channelSnapshot} from "../src/forge/channels";
@@ -246,6 +252,9 @@ async function reviewFixture(action="post_comment",links={},attachTask=false,sha
     {type:"paragraph",content:[{type:"text",text:"Please review"}]}]}};
   vi.spyOn(jiraEvidence,"issue").mockResolvedValue(issue);
   const comments=vi.spyOn(jiraEvidence,"comments").mockResolvedValue({startAt:0,total:1,comments:[comment]});
+  // The approval path reads through its own 401-strict reader; route it to the same fixture.
+  vi.spyOn(approvalEvidence,"issue").mockImplementation(id=>jiraEvidence.issue(id));
+  vi.spyOn(approvalEvidence,"comments").mockImplementation((id,at)=>jiraEvidence.comments(id,at));
   const snapshot=await collectEvidence({projectId:"22",issueId:"45"},jiraEvidence);
   if(!snapshot.ok) throw Error("Invalid fixture");
   const {sourceId,revision}=snapshot.sources.find(s=>s.sourceId==="comment:77")!;
@@ -273,8 +282,12 @@ test("linked evidence is revalidated for counts, details and decisions",async()=
   try {
     const {review,comments,comment}=await reviewFixture();
     expect(await review({action:"list"})).toMatchObject({ok:true,data:{total:1}});
-    comments.mockResolvedValue({startAt:0,total:1,comments:[{...comment,updated:"2026-12-20T00:00:00Z"}]});
-    expect(await review({action:"list"})).toMatchObject({ok:true,data:{total:0}});
+    // An edited evidence comment is a version conflict: the requester keeps the request to
+    // withdraw it, but no decision can be recorded against the changed evidence.
+    comments.mockResolvedValue({startAt:0,total:1,comments:[{...comment,updated:"2026-12-20T00:00:00Z",
+      body:{type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"Edited"}]}]}}]});
+    expect(await review({action:"list"})).toMatchObject({ok:true,data:{total:1}});
+    expect(await review(reject)).toMatchObject({ok:false});
     comments.mockResolvedValue({startAt:0,total:0,comments:[]});
     expect(await review({action:"get",requestId:"review1"})).toMatchObject({ok:false});
     expect(await review(reject)).toMatchObject({ok:false});
@@ -554,4 +567,16 @@ test("overview waiting details fail closed for forged scopes and revoked access"
   }
   fake.read=false;
   expect(await call("global","workspace.call",request)).toMatchObject({ok:false,code:"NOT_AVAILABLE"});
+});
+
+test("global approval pages include authorized indexed projects only while accessible",async()=>{
+  try {
+    const {store,review}=await reviewFixture("post_comment",{},false,true);
+    const projects={rev:1,data:["22","22"]};
+    await store.transition({area:"execution",installationId:"site"},"project-automation-index-v1",projects,()=>({state:projects,result:null}));
+    const query={action:"list",offset:0,limit:1};
+    expect(await review(query)).toMatchObject({ok:true,data:{total:1,items:[{id:"review1",target:{projectId:"22"}}]}});
+    fake.read=false;
+    expect(await review(query)).toMatchObject({ok:true,data:{total:0,items:[]}});
+  }finally{vi.restoreAllMocks();}
 });

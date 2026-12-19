@@ -244,7 +244,10 @@ test("Jira outages hide approval totals while confirmed loss of access removes o
   }
   requestJira.mockImplementationOnce(async () => Response.json(visible))
     .mockImplementationOnce(async () => new Response(null, { status: 404 }));
-  expect(await inbox()).toMatchObject({ unavailable: true, items: [] });
+  // A 404 during the version recheck revokes the item just like a 404 during the initial read.
+  const revoked = await inbox();
+  expect(revoked.unavailable).toBeUndefined();
+  expect(revoked).toMatchObject({ count: 0, items: [] });
   requestJira.mockRejectedValue(Error("offline"));
   expect((await inbox()).unavailable).toBe(true);
   requestJira.mockImplementation(async () => Response.json({}));

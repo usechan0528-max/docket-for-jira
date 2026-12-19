@@ -159,43 +159,50 @@ export async function executeAction(
     return fail(code);
   };
 
+  async function draftCurrent() {
+    try { return !deps.draftCurrent || await deps.draftCurrent(); }
+    catch { return false; }
+  }
+  if (!await draftCurrent()) return block("VERSION_CONFLICT");
   const verify = () => deps.approvals.verify({
     installationId: caller.installationId, accountId: caller.accountId, actionId: draft.actionId, kind: payload.kind,
     target, draftVersion: draft.draftVersion, payloadHash, at: clock.now()
   });
-  const approval = mode === "require_approval" ? await verify() : undefined;
-  if (mode === "require_approval" && (approval?.valid !== true ||
-      (pilot !== undefined && !approval.approvalId?.trim()))) return block("APPROVAL_REQUIRED");
+  // No Jira write has started. A failed prerequisite must not leave a sending claim.
+  try {
+    const approval = mode === "require_approval" ? await verify() : undefined;
+    if (mode === "require_approval" && (approval?.valid !== true ||
+        (pilot !== undefined && !approval.approvalId?.trim()))) return block("APPROVAL_REQUIRED");
 
-  const latest = await client.readTarget(target);
-  if (!latest) return block("NOT_AVAILABLE");
-  if (payload.kind === "create_issue") {
-    if (!latest.issueTypes?.includes(payload.issueTypeId)) return block("VERSION_CONFLICT");
-  } else if (latest.version !== draft.sourceVersion) {
-    return block("VERSION_CONFLICT");
-  }
-  if (payload.kind === "transition" && !latest.transitions?.includes(payload.transitionId)) return block("VERSION_CONFLICT");
+    const latest = await client.readTarget(target);
+    if (!latest) return block("NOT_AVAILABLE");
+    if (payload.kind === "create_issue") {
+      if (!latest.issueTypes?.includes(payload.issueTypeId)) return block("VERSION_CONFLICT");
+    } else if (latest.version !== draft.sourceVersion) {
+      return block("VERSION_CONFLICT");
+    }
+    if (payload.kind === "transition" && !latest.transitions?.includes(payload.transitionId)) return block("VERSION_CONFLICT");
 
-  if (await client.hasPermission(payload.kind, target) !== true) return block("NOT_PERMITTED");
+    if (await client.hasPermission(payload.kind, target) !== true) return block("NOT_PERMITTED");
 
-  const admitted = await deps.safety.admit({
-    installationId: caller.installationId, accountId: caller.accountId, actionId: draft.actionId, kind: payload.kind,
-    target, at: clock.now(), dispatchId: claim.dispatchId
-  });
-  if (!admitted.ok) return block(admitted.code);
+    const admitted = await deps.safety.admit({
+      installationId: caller.installationId, accountId: caller.accountId, actionId: draft.actionId, kind: payload.kind,
+      target, at: clock.now(), dispatchId: claim.dispatchId
+    });
+    if (!admitted.ok) return block(admitted.code);
 
-  // Admission can wait on a shared volume reservation. Revalidate the same claim before sending.
-  if (pilot !== undefined) {
-    try {
+    // Admission can wait on a shared volume reservation. Revalidate the same claim before sending.
+    if (pilot !== undefined) {
       const current = await verify();
       if (!approval?.valid || current?.valid !== true || current.approvalId !== approval.approvalId)
         return block("APPROVAL_REQUIRED");
       if ((await client.readTarget(target))?.version !== draft.sourceVersion) return block("VERSION_CONFLICT");
       if (await client.hasPermission(payload.kind,target) !== true || !await pilotCurrent())
         return block("NOT_PERMITTED");
-    } catch { return block("NOT_AVAILABLE"); }
-  }
+    }
+  } catch { return block("NOT_AVAILABLE"); }
 
+  if (!await draftCurrent()) return block("VERSION_CONFLICT");
   let result: WriteResult;
   try {
     result = await client.write(payload, { dispatchId: claim.dispatchId });

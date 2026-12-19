@@ -9,10 +9,13 @@ import { stage as stageJira } from "../scripts/forge-stage.mjs";
 
 test("judging packages only allow the two providers and the pinned Forge hub origin",async()=>{
   const origin="https://budget.hello.atlassian-dev.net";
-  const dir=stage(false,false,origin);
+  const dir=stage(false,false,false,origin);
   const manifest=parse(readFileSync(join(dir,"manifest.yml"),"utf8"));
   assert.deepEqual(manifest.permissions.external.fetch.backend.map(x=>x.address),
     ["https://api.anthropic.com","https://api.openai.com",origin]);
+  assert.equal(manifest.permissions.scopes["write:jira-work"],undefined);
+  assert.throws(()=>stage(false,false,true,origin),/INVALID_JUDGE_ORIGIN/);
+  assert.throws(()=>stage(false,false,origin),/INVALID/);
   assert.equal(manifest.modules.webtrigger[0].function,"judge-budget");
   assert.ok(existsSync(join(dir,"src/judge.js")));
   const {validate}=await import("@forge/manifest");
@@ -21,8 +24,8 @@ test("judging packages only allow the two providers and the pinned Forge hub ori
     process.chdir(dir);
     assert.equal((await validate()).success,true);
   } finally {process.chdir(previous);}
-  assert.throws(()=>stage(false,false,"https://other.example.com"));
-  assert.throws(()=>stage(true,false,origin));
+  assert.throws(()=>stage(false,false,false,"https://other.example.com"));
+  assert.throws(()=>stage(true,false,false,origin));
 });
 
 test("Forge receives compiled handlers with resolvable NodeNext imports and the built UI", () => {
@@ -64,4 +67,11 @@ test("Jira-only bundles exclude the Confluence API call and fail closed on store
       assert.equal(await reader.readConfluencePage({},"123"),null);
     }
   }
+});
+
+test("only the confirmed write package declares an interactive Jira scope and dispatch index",()=>{
+  const manifest=parse(readFileSync(stage(false,false,true)+"/manifest.yml","utf8"));
+  assert.deepEqual(manifest.permissions.scopes["write:jira-work"],{});
+  assert.equal(manifest.modules["jira:entityProperty"][0].propertyKey,"docket.dispatch");
+  assert.equal(manifest.modules["jira:entityProperty"][0].values[0].path,"dispatchId");
 });

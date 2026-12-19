@@ -68,3 +68,10 @@ test("an OpenAI review grant accepts only the named OpenAI model and is priced b
   expect(mock.list).not.toHaveBeenCalled();
   expect(mock.chat).not.toHaveBeenCalled();
 });
+
+test("a personal model consent cannot be replayed on a different task or user",async()=>{
+  const {releaseConsentKey}=await import("../src/forge/review-grant");
+  const a={...task,taskId:"one"};
+  expect(releaseConsentKey(a)).not.toBe(releaseConsentKey({...a,taskId:"two"}));
+  expect(releaseConsentKey(a)).not.toBe(releaseConsentKey({...a,ownerAccountId:"other"}));
+});

@@ -7,15 +7,19 @@ async function read(response: { status: number; ok: boolean; json(): Promise<unk
   return response.json();
 }
 
-export function reader(user: () => ReturnType<typeof api.asUser>): EvidencePort {
+export function reader(user: () => ReturnType<typeof api.asUser>, background = false): EvidencePort {
+  const checked = (response: Parameters<typeof read>[0]) => {
+    if (background && response.status === 401) throw Error("SOURCE_INCOMPLETE");
+    return read(response);
+  };
   return {
     async issue(issueId) {
-      return read(await user().requestJira(
+      return checked(await user().requestJira(
         route`/rest/api/3/issue/${issueId}?fields=project,description,creator,created,updated,status`
       ));
     },
     async comments(issueId, startAt) {
-      return read(await user().requestJira(
+      return checked(await user().requestJira(
         route`/rest/api/3/issue/${issueId}/comment?startAt=${startAt}&maxResults=100&orderBy=created`
       ));
     }

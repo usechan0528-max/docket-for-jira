@@ -227,3 +227,16 @@ test("the model runtime authorizes only a resolvable agent context and drops a r
   // A fresh authority binds the new published version.
   expect(await runtime.authority(job, facts)).toBeTruthy();
 });
+
+test("the live room assignment resolves to its own current Studio deployment only", async()=>{
+  const w=world();
+  const {agentId,deploymentId}=await w.deployed();
+  const {assignmentId}=await w.host().deployments.getDeployment(w.actor(),w.personal(),deploymentId);
+  expect(assignmentId).not.toEqual(deploymentId);
+  const port=studioAgentContextPort(w.revisions,async()=>true,undefined,()=>w.state.now);
+  const request={actor:w.actor(),scope:{area:"personal" as const,installationId:"inst",ownerId:"mina"},
+    deploymentId:assignmentId,agentId,rootTaskId:"root"};
+  expect((await port(request))?.binding.deploymentId).toBe(deploymentId);
+  expect(await port({...request,deploymentId:assignmentId+"-old"})).toBeNull();
+  expect(await port({...request,actor:w.actor("other")})).toBeNull();
+});

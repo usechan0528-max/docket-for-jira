@@ -44,7 +44,6 @@ describe("Round 3 Track C — Submission kit & UI verification protocol", () => 
       manifestContent,
       sourceFiles: docs,
       uiFiles: [],
-      rovoAdopted: false,
       secondEnvironmentVerified: false,
       userApprovedExternalSubmission: false
     });

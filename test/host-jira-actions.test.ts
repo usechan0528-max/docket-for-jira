@@ -573,3 +573,86 @@ test("a personal pause prevents a confirmed project change", async () => {
   expect(await confirm(env,d)).toMatchObject({ok:false,code:"STOPPED"});
   expect(env.jira.writes).toHaveLength(0);
 });
+
+test("a stalled confirmation cannot send beyond its lease",async()=>{
+  const env=setup();
+  const d=await draft(env);
+  const resolve=env.deps.resolver.resolve.bind(env.deps.resolver);
+  env.deps.resolver.resolve=async(...args)=>{env.advance(301000);return resolve(...args);};
+  expect(await confirm(env,d)).toMatchObject({ok:false,code:"STALE_DRAFT"});
+  expect(env.jira.writes).toHaveLength(0);
+});
+
+test("conversion approval binds only the confirmed public preview and requires a fresh confirmation",async()=>{
+  const env=setup({layers:[layer("pay","project",{},{approvals:{convert_private_task:{id:"lead",mode:"single",approvers:[LEAD]}}})]});
+  const created = await workspaceHost(env.workspace, who(), {
+    action: "create", idempotencyKey: key(), input: { title: "Prepare rollback checklist", description:"Private context" }
+  });
+  const task = (created as { data: { id: string; version: number } }).data;
+  const base = { taskId: task.id, projectId: PROJECT, issueTypeId: "10100", mapping: { summary: { from: "title" } } };
+  const preview = (await env.act({ action: "convertPreview", ...base }) as { data: { taskVersion: number; previewHash: string } }).data;
+
+  const command={...base,expectedVersion:preview.taskVersion,previewHash:preview.previewHash,confirmed:true,idempotencyKey:key()};
+  expect(await env.act({...command,action:"convertConfirm"})).toMatchObject({ok:false,code:"APPROVAL_REQUIRED"});
+  const ask={...command,action:"convertRequestApproval",reason:"Review the public summary",idempotencyKey:key()};
+  expect(await env.act({...ask,previewHash:"old"})).toMatchObject({ok:false,code:"STALE_DRAFT"});
+  const requested=await env.act(ask);
+  expect(requested).toMatchObject({ok:true,data:{required:true}});
+  expect(JSON.stringify(requested)).not.toContain("Private context");
+  expect(env.jira.writes).toHaveLength(0);
+  const approval=(requested as {data:{approval:{id:string;version:number}}}).data.approval;
+  const scope={kind:"project",projectId:PROJECT};
+  let version = approval.version;
+  for (const approver of [USER, LEAD]) {
+    const decided = await env.approve({ action: "decide", scope, requestId: approval.id, decision: "approve",
+      expectedVersion: version, idempotencyKey: key() }, who(approver));
+    expect(decided, JSON.stringify(decided)).toMatchObject({ ok: true });
+    version = (decided as { data: { version: number } }).data.version;
+  }
+
+  expect(await env.act({...command,action:"convertConfirm"})).toMatchObject({ok:true});
+  expect(env.jira.writes).toHaveLength(1);
+});
+
+test("a Jira read outage before dispatch releases the claim for explicit retry",async()=>{
+  const env=setup();
+  const d=await draft(env);
+  const asUser=env.deps.jira.asUser.bind(env.deps.jira);
+  env.deps.jira.asUser=user=>({...asUser(user)!,readTarget:async()=>{throw Error("RESULT_UNKNOWN");}});
+  expect(await confirm(env,d)).toMatchObject({ok:false,code:"NOT_AVAILABLE"});
+  expect(env.jira.writes).toHaveLength(0);
+  env.deps.jira.asUser=asUser;
+  expect(await env.act({action:"pending"})).toEqual({ok:true,data:[]});
+  expect(await confirm(env,d)).toMatchObject({ok:true});
+  expect(env.jira.writes).toHaveLength(1);
+});
+
+test("a lost target is omitted while an outage makes the approval count indeterminate",async()=>{
+  const env=setup({layers:NEEDS_LEAD});
+  const d=await draft(env);
+  expect(await env.act({action:"requestApproval",actionId:d.actionId,draftVersion:d.draftVersion,
+    payloadHash:d.payloadHash,reason:"Review",idempotencyKey:key()})).toMatchObject({ok:true});
+  const list=()=>env.approve({action:"list",scopes:[{kind:"project",projectId:PROJECT}],filter:"awaiting_me"},who(LEAD));
+  env.deps.approvals.ports.targets.currentVersion=async()=>{throw Error("NOT_AVAILABLE");};
+  expect(await list()).toMatchObject({ok:true,data:{total:0}});
+  env.deps.approvals.ports.targets.currentVersion=async()=>{throw Error("RESULT_UNKNOWN");};
+  expect(await list()).toMatchObject({ok:false,code:"RESULT_UNKNOWN"});
+});
+
+test("a follow-up cannot be confirmed outside its origin or after source access is lost",async()=>{
+  const env=setup();
+  let current=true;
+  const checked={...env.deps,followUp:{requestId:"31/r1",resultVersion:2,projectId:PROJECT,
+    current:async()=>current}};
+  const created=await jiraActionsHost(checked,who(),{action:"draft",idempotencyKey:key(),payload:comment()});
+  const d=(created as {data:Awaited<ReturnType<typeof draft>>}).data;
+  expect(await confirm(env,d)).toMatchObject({ok:false});
+  current=false;
+  const cmd={action:"confirm",actionId:d.actionId,draftVersion:d.draftVersion,payloadHash:d.payloadHash,
+    idempotencyKey:key(),confirmed:true};
+  expect(await jiraActionsHost(checked,who(),cmd)).toMatchObject({ok:false});
+  expect(env.jira.writes).toHaveLength(0);
+  current=true;
+  expect(await jiraActionsHost(checked,who(),cmd)).toMatchObject({ok:true});
+  expect(env.jira.writes).toHaveLength(1);
+});

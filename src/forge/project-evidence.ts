@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import api, { route } from "@forge/api";
 import { z } from "zod";
 import { collectIssueFacts } from "./issue-facts.js";
-import { jiraEvidence } from "./jira-evidence.js";
+import { reader } from "./jira-evidence.js";
 import type { ProjectJiraPort } from "./project/types.js";
 
 const jiraId = z.string().regex(/^[1-9]\d*$/);
@@ -23,10 +23,11 @@ const listing = z.object({
   issues: z.array(metadata), nextPageToken: token.nullish(), isLast: z.boolean().optional()
 });
 
-async function issueWithLabels(id: string, user: () => ReturnType<typeof api.asUser>) {
+async function issueWithLabels(id: string, user: () => ReturnType<typeof api.asUser>, background: boolean) {
   const response = await user().requestJira(
     route`/rest/api/3/issue/${id}?fields=project,description,creator,created,updated,status,labels,summary`
   );
+  if (background && response.status === 401) throw Error("SOURCE_INCOMPLETE");
   if ([401,403,404].includes(response.status)) return null;
   if (!response.ok) throw Error("SOURCE_INCOMPLETE");
   const data = await response.json();
@@ -35,13 +36,14 @@ async function issueWithLabels(id: string, user: () => ReturnType<typeof api.asU
   return { data, fields: parsed.data.fields };
 }
 
-/** Caller-scoped, interactive reads only. Never reuse this adapter as an app elevation path. */
+/** A supplied offline user must distinguish expired authorization from confirmed loss of access. */
 export function projectEvidence(
   scope: { installationId: string; projectId: string },
   dispatches?: (issueId: string) => ReadonlyMap<string, string>,
-  user: () => ReturnType<typeof api.asUser> = () => api.asUser(),
-  evidence = jiraEvidence
+  offlineUser?: () => ReturnType<typeof api.asUser>
 ): ProjectJiraPort {
+  const user = offlineUser ?? (() => api.asUser());
+  const evidence = reader(user, !!offlineUser);
   const { installationId, projectId } = scope;
   if (!installationId.trim() || !jiraId.safeParse(projectId).success) throw Error("NOT_AVAILABLE");
   return {
@@ -72,7 +74,7 @@ export function projectEvidence(
 
     async getIssue(issueId) {
       if (!jiraId.safeParse(issueId).success) return { kind: "unavailable" };
-      const first = await issueWithLabels(issueId,user);
+      const first = await issueWithLabels(issueId,user,!!offlineUser);
       if (!first) return { kind: "unavailable" };
       const { project, labels, updated } = first.fields;
       if (project.id !== projectId) return { kind: "moved", projectId: project.id };
@@ -85,7 +87,7 @@ export function projectEvidence(
             initial = false;
             return first.data;
           }
-          const last = await issueWithLabels(id,user);
+          const last = await issueWithLabels(id,user,!!offlineUser);
           if (!last) {
             revoked = true;
             return null;

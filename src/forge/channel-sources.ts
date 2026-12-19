@@ -14,10 +14,13 @@ const listing=z.object({issues:z.array(z.object({
 
 // One short-lived intersection per verified room. Never grant access from browser
 // references, issue titles, cached Jira permissions or another participant's token.
-export function channelSources(store:RevisionStore,scope:Scope):NonNullable<ChannelPorts["sources"]> {
+export function channelSources(store:RevisionStore,scope:Scope, personal?:{viewer:{installationId:string;accountId:string}}):NonNullable<ChannelPorts["sources"]> {
   return async (actor,room)=>{
     try {
       const {installationId}=scope;
+      // An interactive inbox proves only the caller's access, never a room-wide delivery grant.
+      const viewer=personal?.viewer;
+      if(viewer && (viewer.installationId!==installationId || viewer.accountId!==actor.accountId)) return null;
       if(scope.area!=="project" || actor.installationId!==installationId ||
         room.installationId!==installationId || getAppContext().installationAri.installationId!==installationId ||
         !numeric.test(scope.projectId) || !room.members.some(m=>m.kind==="human" && m.id===actor.accountId)) return null;
@@ -49,8 +52,8 @@ export function channelSources(store:RevisionStore,scope:Scope):NonNullable<Chan
       const jql="project = "+projectId+" AND id IN ("+ids.join(",")+")";
       const expires=Date.now()+15000;
       const current=()=>Date.now()<expires;
-      const grants=await Promise.all(humans.map(async accountId=>{
-        const result=await api.asUser(accountId).requestJira(
+      const grants=await Promise.all((viewer?[viewer.accountId]:humans).map(async accountId=>{
+        const result=await (viewer?api.asUser():api.asUser(accountId)).requestJira(
           route`/rest/api/3/search/jql?jql=${jql}&fields=project,labels,security&maxResults=20`);
         if(!result.ok) throw Error("NOT_AVAILABLE");
         const {issues}=listing.parse(await result.json());
@@ -66,7 +69,7 @@ export function channelSources(store:RevisionStore,scope:Scope):NonNullable<Chan
       if(fresh.rev!==settings.rev || deployments?.version!==source?.version) return null;
       const allowed=new Set(references.map(ref=>ref.id));
       return {references,current,canRead:(user,ref)=>current() && ref.kind==="issue" &&
-        allowed.has(ref.id) && room.members.some(m=>m.id===user)};
+        allowed.has(ref.id) && (!viewer || viewer.accountId===user) && room.members.some(m=>m.id===user)};
     } catch { return null; }
   };
 }

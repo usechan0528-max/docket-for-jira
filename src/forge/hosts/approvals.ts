@@ -130,7 +130,7 @@ export type TeamMemoryRequest=z.infer<typeof teamMemoryRequest>;
 const schema = z.discriminatedUnion("action", [
   teamMemoryRequest,
   z.strictObject({
-    action: z.literal("list"), scopes: z.array(scopeRef).max(50).optional(),
+    action: z.literal("list"), offset:z.number().int().nonnegative().optional(), limit:positive.max(100).optional(), scopes: z.array(scopeRef).max(50).optional(),
     filter: z.enum(["awaiting_me", "requested_by_me", "all"]).optional(), taskId: ids.id.optional(), conversationId: ids.id.optional()
   }),
   z.strictObject({ action: z.literal("get"), scope: scopeRef.optional(), requestId: ids.id }),
@@ -203,7 +203,8 @@ export async function approvalsHost(deps: ApprovalsHostDeps, caller: Caller | nu
       }
       items.sort((a, b) => a.expiresAt - b.expiresAt || (a.id < b.id ? -1 : 1));
       // The total is recomputed from the items the caller can see right now.
-      return ok({ items, total: items.length });
+      const offset=c.offset??0;
+      return ok({ items:items.slice(offset,c.limit===undefined?undefined:offset+c.limit), total: items.length });
     }
 
     const ref = resolveScope(caller, c.scope);

@@ -17,7 +17,6 @@
 - **Short Description (Ultra-Short — 118 characters)**:
   `Native Forge app for Jira that verifies request fulfillment with evidence and runs permission-safe personal & project AI teams.`
 - **Primary Track Candidate**: `Apps for Software Teams` (`[CONFIRM SUBMISSION REQUIREMENTS]`)
-- **Bonus Track Candidate**: `[CONFIRM ROVO ADOPTION DECISION — include Best Agents / Rovo only if adopted and live-verified]`
 - **Developer Console App ID**: `ari:cloud:ecosystem::app/60fb820c-42f0-4d80-81e2-486a7f08744f` (`[CONFIRM FINAL APP ID]`)
 - **Final Build Version**: `[CONFIRM FINAL BUILD VERSION]`
 - **Reviewer Installation Link**: `[CONFIRM FINAL INSTALLATION URL]`
@@ -55,7 +54,7 @@ Built on **Atlassian Forge** (`nodejs26.x`) with a **React + TypeScript + Vite**
 Treating AI output as untrusted candidate data—verified by deterministic server code against source IDs, versions, permissions, and human approvals—makes multi-agent workflows predictable and auditable inside enterprise tools like Jira.
 
 ### What's Next
-Completing final two-site live verification (`[CONFIRM LIVE VERIFICATION]`), authorized live model evaluation (`[CONFIRM MODEL PROVIDER]`), optional Rovo integration evaluation, and controlled activation of human-approved Jira write actions.
+Completing final two-site live verification (`[CONFIRM LIVE VERIFICATION]`), authorized live model evaluation (`[CONFIRM MODEL PROVIDER]`), and controlled activation of human-approved Jira write actions.
 
 ---
 
@@ -164,7 +163,6 @@ Docket's core architecture across `P01`–`P19` is implemented and locally verif
 | `[CONFIRM FINAL APP ID]` | Verify `ari:cloud:ecosystem::app/60fb820c-42f0-4d80-81e2-486a7f08744f` is final submission App ID | Project Owner / Integration Owner |
 | `[CONFIRM LIVE VERIFICATION]` | Completion of two-site read-only gate (`M01`–`M10`, `T01`–`T08`) and live UI acceptance | Integration Owner / Safety Reviewer |
 | `[CONFIRM MODEL PROVIDER]` | Final authorized production/submission model provider, egress note, and Runs on Atlassian disclosure | Integration Owner / Project Owner |
-| `[CONFIRM ROVO ADOPTION DECISION]` | Adopt vs. skip Bonus Track (Best Agents / Rovo) | Safety Reviewer / Project Owner |
 | `[CONFIRM LIVE DEMO VIDEO URL]` | Public YouTube video recorded on live Jira Cloud site | User |
 | `[CONFIRM PUBLIC/JUDGING REPOSITORY URL]` | Repository access link for judges | User |
 | `[CONFIRM SUBMISSION REQUIREMENTS]` | Final check against logged-in Codegeist 2026 Devpost form | User |

@@ -221,7 +221,10 @@ export async function resolveAgentExecution(host: TrackCPersistentHost, scope: L
   if (scope.scopeType === "shared" && request.projectId !== undefined && request.projectId !== scope.projectId) deny();
   if (projectId !== undefined && (!PROJECT_ID.test(projectId) || !await browse(projectId))) deny();
 
-  const record = await host.deployments.getDeployment(actor, scope, request.deploymentId).catch(() => deny());
+  // Messenger binds a room to its rotating assignment. Resolve it in this library only.
+  const record = request.deploymentId.startsWith("asgn-")
+    ? (await host.deployments.getState(actor, scope)).deployments.find(d => d.assignmentId === request.deploymentId) ?? deny()
+    : await host.deployments.getDeployment(actor, scope, request.deploymentId).catch(() => deny());
   const dep: TeamDeployment = record.deployment;
   if (dep.status !== "Active" || dep.scope.installationId !== scope.installationId) deny();
   // A personal run about a project needs that project explicitly connected to this team.

@@ -59,7 +59,7 @@ test("a partly failed review shows each step, its attempts and a retry for the f
   expect(html).toContain("PAY-142 · Partly failed");
   expect(html).toContain("The model did not respond");
   expect(html).toContain("Attempts 1");
-  expect(html).toContain("Model calls in this review · 1");
+  expect(html).toContain("Model attempts in this review · 1");
   expect(html).toContain("Retry QA check");
   expect(html).not.toContain("Retry PM report");
   expect(html).toContain("Open report");

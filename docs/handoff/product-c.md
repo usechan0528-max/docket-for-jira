@@ -1,0 +1,17 @@
+# Gemini · Track C · Product completion
+
+Implement and verify 03-studio and 06-learning in Docket for Jira. This is a coding assignment. Finish all in-scope product gaps in this round so the merged build can go directly to regression.
+
+Start at c6a6e94f3157681c998abb2dc90d03a9368b9592 on a separate clean worktree and branch codex/product-c. Use git worktree add under C:/Users/dldyd/.codex/worktrees/product-c/JIRA if needed. Verify ancestry, status, ownership and .harness.lock before editing. Never switch the shared checkout. Follow AGENTS.md, .claude/commands/harness.md, docs/TRACKS.md (current round), docs/DELIVERY.md, docs/PRD.md, docs/SPEC.md and the assigned phase indexes and briefs in order. Prior handoffs are evidence only. Record live blockers separately and continue independent local work.
+
+Own P01–P04, P09–P11, P15 and Overview. Read the existing Studio journeys and round61-studio tests first. Reuse the implemented P03 editor, duplication, comparison, restore and redeployment paths.
+1. Connect personal and project teams, consent, concurrent creation, participant revocation, leadership changes and cross-project redeployment. Preserve definitions and isolate project data, rights, knowledge, messages and memory. No inherited execution or automatic approval. Provide A with the team, leader, membership and revocation contract.
+2. Verify Playground side-effect isolation, skill subscription withdrawal, independent clones, pinned versions, installation cap, recursion, depth and step limits. Every step must share root limits and current permissions.
+3. Complete authorized remote knowledge body retrieval and citations, conflict handling, resync, deletion and derived-data invalidation. Verify memory boundaries, expiration, refusal and private opt-out. Test consent withdrawal stopping Coach schedules and removal of inaccessible tasks from aggregates.
+4. Trace all 13 Overview commands to the correct work, approval or evidence. Verify four Jira surfaces, responsive widths, focus, long multilingual text and access loss locally. Use ADS and docs/UI_GUIDE.md. Provide exact integration requirements to A for shared shell changes. Reserve formal phase 07 UI acceptance for the merged build.
+
+Keep changes inside your feature modules and focused tests. A owns phases 01/05, src/index.ts, src/workflow.ts, shared shell routing, report delivery and inbox, contracts, manifest, dependencies, deployment and merge. For a necessary shared change provide an exact proposed patch in your handoff. Do not edit global phase status or run phase 07. No Rovo, video, reviewer link or submission tasks.
+
+Write a failing test before each fix. Exercise the real service and UI boundaries with fake Jira, model, clock and isolated storage. Enforce P16–P19 on all executions, permission-specific incremental processing first. No cross-team automatic delegation or private transfer. Treat model output and Jira data as untrusted. Do not weaken checks, fabricate evidence, expose credentials, deploy, push, merge or contact external services. Run targeted tests and npm run check. Follow .claude/commands/review.md and security-audit for scoped review. Fix regressions within this round. Use English code, tests, UI and Conventional Commits.
+
+Return a Korean handoff in docs/handoff/product-c-results.md and chat. Include base and implementation SHA, changed files, PRD coverage, commands and results, mock vs live boundaries, open blockers, required integration edits and reproducible acceptance steps. Unverified mandatory cases remain blocked.

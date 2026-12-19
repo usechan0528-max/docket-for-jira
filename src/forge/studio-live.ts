@@ -298,8 +298,8 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
           severity:e.severity,destination:e.destination,reason:e.reason,fallback:e.fallback,summary:e.summary,at:e.at,
           acknowledged:e.acknowledged,taskId:e.taskId,rootTaskId:e.rootTaskId}));
       }
-      const {incidentId}=z.strictObject({incidentId:id}).parse(fields);
-      await delivery.acknowledge(owner,incidentId);
+      const {incidentId,expectedVersion}=z.strictObject({incidentId:id,expectedVersion:z.number().int().nonnegative()}).parse(fields);
+      await delivery.acknowledge(owner,incidentId,expectedVersion);
       return {acknowledged:true};
     }
     case "insights.get": empty.parse(fields); return coachData();

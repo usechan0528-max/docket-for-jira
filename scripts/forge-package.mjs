@@ -3,13 +3,19 @@ import {parse,stringify} from "yaml";
 import { resolve } from "node:path";
 import { stage as stageJira } from "./forge-stage.mjs";
 
-export function stage(openAITrial=false,confluence=false,judgeOrigin="") {
-  if(judgeOrigin && (openAITrial || confluence || (judgeOrigin!=="bootstrap" &&
+export function stage(openAITrial=false,confluence=false,confirmedWrites=false,judgeOrigin="") {
+  if(typeof confirmedWrites!=="boolean")throw Error("INVALID_CONFIRMED_WRITES");
+  if(judgeOrigin && (confirmedWrites || openAITrial || confluence || (judgeOrigin!=="bootstrap" &&
     !/^https:\/\/[a-z0-9-]+\.hello\.atlassian-dev\.net$/.test(judgeOrigin))))throw Error("INVALID_JUDGE_ORIGIN");
   const dir = stageJira();
-  if (openAITrial || confluence || judgeOrigin) {
+  if (openAITrial || confluence || confirmedWrites || judgeOrigin) {
     const path = resolve(dir,"manifest.yml");
     const manifest = parse(readFileSync(path,"utf8"));
+    if (confirmedWrites) {
+      manifest.permissions.scopes["write:jira-work"] = {};
+      manifest.modules["jira:entityProperty"]=[{key:"docket-dispatch-property",entityType:"issue",
+        propertyKey:"docket.dispatch",values:[{path:"dispatchId",type:"string"}]}];
+    }
     if (confluence) {
       copyFileSync(resolve("dist","forge","confluence-page.js"),resolve(dir,"src","forge","confluence-page.js"));
       manifest.app.compatibility = {jira:{required:true},confluence:{required:false}};
@@ -36,4 +42,4 @@ export function stage(openAITrial=false,confluence=false,judgeOrigin="") {
 }
 
 if (import.meta.main) console.log(stage(process.argv.includes("--openai-trial"),process.argv.includes("--confluence"),
-  process.argv.includes("--judging") ? process.env.DOCKET_JUDGE_ORIGIN || "bootstrap" : ""));
+  process.argv.includes("--confirmed-writes"),process.argv.includes("--judging") ? process.env.DOCKET_JUDGE_ORIGIN || "bootstrap" : ""));

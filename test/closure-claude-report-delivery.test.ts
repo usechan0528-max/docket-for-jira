@@ -189,3 +189,24 @@ test("watched-only settings record unwatched reports as activity and a failed se
   // Another person's queue is separate and cannot be read or driven.
   await expect(w.delivery.reevaluate({ ...personal("joon") }, { accountId: "mina" })).rejects.toThrow();
 });
+
+test.each(["stop","acknowledge"] as const)("A concurrent %s during final recipient resolution prevents transport",async action=>{
+  const w=world();
+  let active=true, reads=0;
+  const delivery=new ReportDelivery(w.revisions,{
+    settings:w.settings,
+    active:async()=>active,
+    recipients:async()=>{
+      if(++reads===2){
+        if(action==="stop") active=false;
+        else await w.delivery.acknowledge(personal(),"inc-1");
+      }
+      return {owner:"mina",leader:null,channel:null,permitted:()=>true};
+    },
+    send:async item=>{w.sent.push(item);},
+    activity:async()=>{}
+  },()=>w.clock.now);
+  await delivery.submit(personal(),report());
+  expect(reads).toBe(2);
+  expect(w.sent).toHaveLength(0);
+});

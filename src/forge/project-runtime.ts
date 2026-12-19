@@ -77,6 +77,11 @@ export function createProjectRuntime(options: ProjectServiceOptions) {
       if (!permitted(lease, true)) throw denied();
       return worker.commit(input);
     },
+    async withhold(id, expectedVersion, sourceVersion) {
+      await check();
+      if (!worker || !lease || !permitted(lease, true)) throw denied();
+      return worker.withhold(id, expectedVersion, sourceVersion);
+    },
     // An asUser access failure must never delete another viewer's shared results.
     async remove() { throw denied(); },
     async list() { throw denied(); },

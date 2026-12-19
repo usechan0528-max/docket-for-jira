@@ -1,3 +1,4 @@
+import { overviewDestination } from "./overviewDestination";
 import { LoadingSkeleton } from "../components/Skeleton";
 import { Destinations } from "./Destinations";
 import React, { useState } from "react";
@@ -11,6 +12,7 @@ import "./styles.css";
 
 const pages = ["Overview","Studio","Skills","Knowledge","Coach"] as const;
 const StudioRoutes = React.lazy(async () => ({default:(await import("./StudioRoutes")).StudioRoutes}));
+const ReportInbox = React.lazy(() => import("./ReportInbox"));
 const ReleaseRoom = React.lazy(async () => ({default:(await import("../messenger/ReleaseRoom")).ReleaseRoom}));
 const ConnectedMessenger = React.lazy(() => import("../messenger/ConnectedMessenger"));
 
@@ -92,6 +94,7 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
           (detail.kind==="tasks"?<TaskDetail taskId={detail.id}/>:<ApprovalInbox initialRequestId={detail.id} project={detail.project}/>) :
           page==="Safety Center" ? <SafetyCenter key={personal?"personal":projectKey}/> : page==="Approval Inbox" ? <ApprovalInbox personal={personal}/> : page==="My Tasks" ? <MyTasks/> :
           page==="Waiting On" ? <WaitingOn/> : page==="Agent Activity" ? <Activity/> :
+          personal && page==="Reports" ? <ReportInbox/> :
           page==="Risks" || page==="Reports" ? <ReviewItems reports={page==="Reports"}/> :
           <StudioRoutes scope={personal ? "personal" : "shared"} density={density} page={page}
             onNavigate={route=>{
@@ -113,15 +116,9 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
                   }catch{ /* Ignore malformed links. */ }
                   return;
                 }
-                if(route==="/tasks") setPage("My Tasks");
-                if(route==="/approvals") setPage("Approval Inbox");
-                if(route==="/insights") setPage("Coach");
-                if(route==="/studio") setPage("Studio");
-                if(route==="/workspace") setPage(null);
-              } else if(route.endsWith("/waiting")) setPage("Waiting On");
-              else if(route.endsWith("/activity")) setPage("Agent Activity");
-              else if(route.endsWith("/risks")) setPage("Risks");
-              else if(route.endsWith("/reports")) setPage("Reports");
+              }
+              const destination=overviewDestination(route,personal,canManage);
+              if(destination!==undefined) setPage(destination);
             }}/> }
       </React.Suspense>
     </div>;
@@ -177,7 +174,7 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
         </>
       )}
       {supportsMessenger && <Destinations personal={surface === "global"} open={setPage}
-        onMessenger={() => setShowMessenger(true)} onRelease={() => setShowRelease(true)} onTasks={() => setPage("My Tasks")}
+        onReports={() => setPage("Reports")} onMessenger={() => setShowMessenger(true)} onRelease={() => setShowRelease(true)} onTasks={() => setPage("My Tasks")}
         onWaiting={() => setPage("Waiting On")} onActivity={() => setPage("Agent Activity")} onRisks={() => setPage("Risks")}
         onApprovals={() => setPage("Approval Inbox")} />}
       <div className="docket-tools docket-preferences">

@@ -1,3 +1,4 @@
+import {PROJECT_RESOURCES} from "../src/forge/hosts/project";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, expect, test, vi } from "vitest";
 import { channelSnapshot } from "../src/forge/channels";
@@ -22,6 +23,12 @@ vi.mock("@forge/api", () => ({
       if (jira.permissions === "throw") throw Error("network");
       return { ok: jira.permissions === 200, status: jira.permissions,
         json: async () => ({ permissions: { BROWSE_PROJECTS: { havePermission: true } } }) };
+    }
+    if (path.includes("/search/jql")) {
+      const visible = jira.issues.get("PAY-1") === 200;
+      return { ok: true, json: async () => ({ issues: visible ? [
+        {id:"13", key:"PAY-1", fields:{project:{id:"33"}, labels:[], security:null}}
+      ] : [] }) };
     }
     const key = /^\/rest\/api\/3\/issue\/([^?/]+)\?/.exec(path)?.[1];
     if (!key) throw Error("Unexpected Jira request: " + path);
@@ -119,17 +126,17 @@ test("another account, another installation and the project page never see or ac
 
   const other = { ...ctx, accountId: "other" };
   expect(await w.call("reports.inbox", {}, other)).toMatchObject({ ok: true, data: [] });
-  expect(await w.call("reports.acknowledge", { incidentId: "i:a" }, other)).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+  expect(await w.call("reports.acknowledge", { expectedVersion: 1, incidentId: "i:a" }, other)).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
   const elsewhere = { ...ctx, installation: { ari: { installationId: "elsewhere" } } };
   expect(await w.call("reports.inbox", {}, elsewhere)).toMatchObject({ ok: true, data: [] });
-  expect(await w.call("reports.acknowledge", { incidentId: "i:a" }, elsewhere)).toMatchObject({ ok: false });
+  expect(await w.call("reports.acknowledge", { expectedVersion: 1, incidentId: "i:a" }, elsewhere)).toMatchObject({ ok: false });
 
   const projectPage = { ...ctx, extension: { project: { id: "10" } } };
   expect(await w.call("reports.inbox", {}, projectPage, "shared")).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
-  expect(await w.call("reports.acknowledge", { incidentId: "i:a" }, projectPage, "shared")).toMatchObject({ ok: false });
+  expect(await w.call("reports.acknowledge", { expectedVersion: 1, incidentId: "i:a" }, projectPage, "shared")).toMatchObject({ ok: false });
   // The browser cannot name an owner, a route or references.
   expect(await w.call("reports.inbox", { ownerAccountId: "owner" }, other)).toMatchObject({ ok: false });
-  expect(await w.call("reports.acknowledge", { incidentId: "i:a", ownerAccountId: "owner" }, other)).toMatchObject({ ok: false });
+  expect(await w.call("reports.acknowledge", { expectedVersion: 1, incidentId: "i:a", ownerAccountId: "owner" }, other)).toMatchObject({ ok: false });
 
   expect(await w.inbox()).toEqual([expect.objectContaining({ incidentId: "i:a", acknowledged: false })]);
 });
@@ -144,11 +151,11 @@ test("acknowledging needs the report to be readable now, and is checked again af
   // Revoked or unknown: the incident is neither confirmed nor changed.
   for (const lost of [403, 500, "throw"] as const) {
     jira.issues.set("PAY-1", lost);
-    expect(await w.call("reports.acknowledge", { incidentId: "i:a" })).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+    expect(await w.call("reports.acknowledge", { expectedVersion: 1, incidentId: "i:a" })).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
   }
-  expect(await w.call("reports.acknowledge", { incidentId: "i:missing" })).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+  expect(await w.call("reports.acknowledge", { expectedVersion: 1, incidentId: "i:missing" })).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
   // The denial reads the same whether the incident exists or not.
-  const denied = [await w.call("reports.acknowledge", { incidentId: "i:a" }), await w.call("reports.acknowledge", { incidentId: "i:missing" })]
+  const denied = [await w.call("reports.acknowledge", { expectedVersion: 1, incidentId: "i:a" }), await w.call("reports.acknowledge", { expectedVersion: 1, incidentId: "i:missing" })]
     .map(({ requestId, ...rest }) => rest);
   expect(denied[0]).toEqual(denied[1]);
 
@@ -156,7 +163,7 @@ test("acknowledging needs the report to be readable now, and is checked again af
   expect(await w.inbox()).toEqual([expect.objectContaining({ incidentId: "i:b", acknowledged: false }),
     expect.objectContaining({ incidentId: "i:a", acknowledged: false })]);
 
-  expect(await w.call("reports.acknowledge", { incidentId: "i:a" })).toMatchObject({ ok: true, data: { acknowledged: true } });
+  expect(await w.call("reports.acknowledge", { expectedVersion: 1, incidentId: "i:a" })).toMatchObject({ ok: true, data: { acknowledged: true } });
   expect(await w.inbox()).toEqual([expect.objectContaining({ incidentId: "i:b", acknowledged: false }),
     expect.objectContaining({ incidentId: "i:a", acknowledged: true })]);
   // An acknowledged report is still hidden once its issue is lost.
@@ -205,7 +212,7 @@ test("a room report is listed only while the caller's room is current, checked i
   for (const lost of [401, 403, 500, "throw"] as const) {
     jira.permissions = lost;
     expect(await w.inbox()).toEqual([]);
-    expect(await w.call("reports.acknowledge", { incidentId: "report:task-1" })).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+    expect(await w.call("reports.acknowledge", { expectedVersion: 1, incidentId: "report:task-1" })).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
   }
   jira.permissions = 200;
   expect(await w.inbox()).toHaveLength(1);
@@ -213,8 +220,36 @@ test("a room report is listed only while the caller's room is current, checked i
   // The room was withdrawn after delivery: the stored route no longer matches anything current.
   await publishTeamChannels(w.store, area, owner, 1, []);
   expect(await w.inbox()).toEqual([]);
-  expect(await w.call("reports.acknowledge", { incidentId: "report:task-1" })).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
+  expect(await w.call("reports.acknowledge", { expectedVersion: 1, incidentId: "report:task-1" })).toMatchObject({ ok: false, code: "NOT_AVAILABLE" });
   // Publishing the same team again is a new directory revision; the old route stays unproven.
   await publishTeamChannels(w.store, area, owner, 2, [assignment()]);
   expect(await w.inbox()).toEqual([]);
+});
+
+test("the personal bridge rechecks a project room and its Jira dependency before display and acknowledgement",async()=>{
+  const w=world();
+  const scope={area:"project",installationId:"install",projectId:"33"} as const;
+  const team=assignment();
+  const shared={...team,deployment:{...team.deployment,scope:{scopeType:"shared" as const,
+    installationId:"install",projectId:"33"},connectedProjectIds:["33"]}};
+  await publishTeamChannels(w.store,scope,{...owner,canManageProject:true},0,[shared]);
+  const put=(key:string,value:unknown)=>w.store.transition(scope,key,null,()=>({state:value,result:null}));
+  await put("studio:deployments:v1",{channelDirectoryVersion:1,deployments:[{...shared,agentConsents:{qa:true}}]});
+  await put(PROJECT_RESOURCES.settings,{rev:1,data:{enabled:true,paused:false,excludedLabels:[]}});
+  await put(PROJECT_RESOURCES.tracking,{rev:1,data:{runtime:{issues:[{issueId:"13",phase:"current"}]}}});
+  const view=(await channelSnapshot(w.store,scope,owner,async()=>true))!;
+  const roomId=view.rooms.find(r=>r.kind==="project")!.id;
+  const grant=(await view.live(owner,roomId))!;
+  const source:WorkflowReportSource={scope,roomId,roomKind:"project",teamId:grant.room.teamId,scopeKey:view.scopeKey,
+    taskId:"job",rootTaskId:"job",stopEpoch:0,dependencies:[{kind:"issue",id:"13"}]};
+  const report=commandReport(source,"Critical","Project update");
+  await w.producer(async()=>({...grant,canRead:()=>true})).emit(owner,report);
+  jira.issues.set("PAY-1",200);
+  expect(await w.inbox()).toMatchObject([{summary:"Project update",acknowledged:false}]);
+  jira.issues.set("PAY-1",403);
+  expect(await w.inbox()).toEqual([]);
+  expect(await w.call("reports.acknowledge",{incidentId:report.incidentId,expectedVersion:1})).toMatchObject({ok:false});
+  jira.issues.set("PAY-1",200);
+  expect(await w.inbox()).toMatchObject([{acknowledged:false}]);
+  expect(jira.calls.every(c=>c.account===undefined)).toBe(true);
 });

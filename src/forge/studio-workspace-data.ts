@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { RevisionStore, type Scope as StorageScope } from "./storage.js";
 import type { ProjectReviewService } from "./project/surfaces.js";
 import type { ApprovalStore as ApprovalStorePort, ApprovalRecord } from "../domain/approvals/types.js";
@@ -87,12 +88,16 @@ export interface CachedInsightsSnapshot {
   readonly cachedAt: string;
 }
 
+function sampleKey(samples: readonly WorkSampleItem[], minSamples?: number) {
+  return createHash("sha256").update(JSON.stringify([samples,minSamples])).digest("hex");
+}
+
 interface StoredInsightsConsentState {
   ownerAccountId: string;
   active: boolean;
   consentVersion: number;
   updatedAt: string | null;
-  cachedInsights: CachedInsightsSnapshot | null;
+  cachedInsights: (CachedInsightsSnapshot & { sampleKey?: string }) | null;
 }
 
 export interface PersistedCoachState {
@@ -482,7 +487,7 @@ export class StudioWorkspaceDataStore {
     return record;
   }
 
-  async getCachedInsights(scope: PersonalDataScope): Promise<CachedInsightsSnapshot | null> {
+  async getCachedInsights(scope: PersonalDataScope, current?: ComputePersistedInsightsOptions & {tasks: readonly PersonalTask[]}): Promise<CachedInsightsSnapshot | null> {
     const normalized = normalizePersonalScope(scope);
     const row = await this.revisions.read<StoredInsightsConsentState>(
       normalized.storageScope,
@@ -494,7 +499,13 @@ export class StudioWorkspaceDataStore {
     if (row.value.cachedInsights.consentVersion !== row.value.consentVersion) {
       return null;
     }
-    return structuredClone(row.value.cachedInsights);
+    if (!current || row.value.ownerAccountId !== normalized.ownerAccountId) return null;
+    const samples = personalTasksToWorkSamples(normalized.ownerAccountId, current.tasks, {
+      installationId: normalized.installationId, requireAiAccess: true,
+      jiraWaitMetricsByTaskId: current.jiraWaitMetricsByTaskId
+    });
+    const {sampleKey: saved, ...snapshot} = row.value.cachedInsights;
+    return saved === sampleKey(samples,current.minAiComparisonSamples) ? structuredClone(snapshot) : null;
   }
 
   async computePersistedInsights(
@@ -524,8 +535,8 @@ export class StudioWorkspaceDataStore {
     }
 
     const samples = personalTasksToWorkSamples(normalized.ownerAccountId, personalTasks, {
-      installationId: options.installationId ?? normalized.installationId,
-      requireAiAccess: options.requireAiAccess,
+      installationId: normalized.installationId,
+      requireAiAccess: true,
       jiraWaitMetricsByTaskId: options.jiraWaitMetricsByTaskId
     });
 
@@ -573,6 +584,7 @@ export class StudioWorkspaceDataStore {
               period: { startMs: period.startMs, endMs: period.endMs },
               consentVersion: current.consentVersion,
               result: computed,
+              sampleKey: sampleKey(samples,options.minAiComparisonSamples),
               cachedAt
             }
           },

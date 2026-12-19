@@ -78,6 +78,11 @@ for(const scenario of ["recover","cancel","sink failure","revoked","changed","pa
       requestId:approval.id,decision:"approve",expectedVersion,idempotencyKey:"approve-"+accountId}));
     expectedVersion=decision.version;
   }
+  // A control change for a different user must not revoke this scoped pilot.
+  let revision=0;
+  deps.controls.get=async()=>({installationId,revision:++revision,stopEpoch:revision,scopes:{
+    "personal:other":{state:"paused",version:revision}
+  }});
   jira.loseNextResponses();
   assert.equal((await act({...confirm,idempotencyKey:"confirm-2"})).code,"RESULT_UNKNOWN");
   const reload=input=>jiraActionsHost({...deps,gates:{jiraWrites:false,guardian:false}},caller,input);

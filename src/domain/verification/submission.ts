@@ -1,5 +1,5 @@
 /**
- * Phase 07 Step 3 (submission) pre-submission checklist evaluator (docs/CODEGEIST.md).
+ * Phase 07 Step 2 (submission) pre-submission checklist evaluator (docs/CODEGEIST.md).
  * Enforces explicit user approval gate before any external submission action.
  */
 
@@ -7,7 +7,6 @@ export interface SubmissionAuditInput {
   readonly manifestContent: string;
   readonly sourceFiles: readonly { readonly path: string; readonly content: string }[];
   readonly uiFiles: readonly { readonly path: string; readonly content: string }[];
-  readonly rovoAdopted: boolean;
   readonly secondEnvironmentVerified: boolean;
   readonly userApprovedExternalSubmission: boolean;
 }

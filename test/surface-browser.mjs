@@ -106,8 +106,10 @@ try {
           }
           if(action==="activity")return {ok:true,data:{items:[{change:"approval_withdrawn",requestId:"31/C1#2",from:"fulfilled",
             to:"needs_review",policyVersion:"policy-2",resultVersion:2,at:"2026-12-19T05:00:00Z"}]}};
-          if(action==="followUp.preview")return {ok:true,data:{text:"Please review PAY-42.",resultVersion:2}};
-          if(action==="followUp.copy")return {ok:false,code:"STALE_DRAFT"};
+          if(action==="followUp.preview")return {ok:true,data:{text:"Please review PAY-42.",resultVersion:2,posting:{actionId:"act-test",payloadHash:"payload"}}};
+          if(action==="followUp.post"){window.posts=(window.posts??0)+1;return {ok:false,code:"TIMEOUT"};}
+          if(action==="followUp.status")return {ok:true,data:{status:"succeeded"}};
+          if(action==="followUp.copy")return window.freshCopy?{ok:true,data:{text:"Please review PAY-42.",resultVersion:2}}:{ok:false,code:"STALE_DRAFT"};
           if(action==="needsReview") return {ok:true,data:{requests:[{id:"Q2",issueKey:"PAY-43",kind:"approval",deliverable:"Release",
             due:{kind:"explicit",date:"2026-12-17"},bucket:args.payload.timeZone?"today":"overdue",assumedUtc:!args.payload.timeZone,
             responderIds:["QA"],state:"needs_review",reasons:["conditional"],replyLinked:true}],reports:[]}};
@@ -116,8 +118,13 @@ try {
           if(action==="completionCheck") return {ok:true,data:{label:"0/1 fulfilled",jiraStatus:{name:"Done"},sections:{waiting:[]}}};
           return {ok:false};
         }
-        if(name==="invoke" && args.functionKey==="release.review")
-          return {ok:true,data:{phase:"waiting",task:{taskId:"task-1",state:"working",issueKey:"PAY-42"}}};
+        if(name==="invoke" && args.functionKey==="release.review") {
+          if(window.revoked) return {ok:false,code:"NOT_AVAILABLE"};
+          if(args.payload.action==="report.open") return {ok:true,data:{reportId:"r",issueKey:"PAY-42",
+            issueLink:"/browse/PAY-42",readiness:"blocked",reasons:[],summary:"Private evidence",qa:null,
+            unresolved:[],createdAt:"2026-12-19",freshness:{status:"current",label:null}}};
+          return {ok:true,data:{phase:"waiting",task:{taskId:"task-1",state:"working",issueKey:"PAY-42",reportId:"r"}}};
+        }
         if(name==="invoke" && args.functionKey==="workspace.call")
           return {ok:true,data:{items:args.payload.action==="teams"?[]:[{id:"t1",title:"Check release plan",version:1,status:"open",dueDate:null,access:{mode:"none",teamIds:[]},trackedMinutes:0,checklist:[],timeEntries:[],timer:null}]}};
         if(name==="invoke" && args.functionKey==="approval.call") return {ok:true,data:{items:[],total:0}};
@@ -166,10 +173,27 @@ try {
   assert.equal(await page.getByText("Overdue · 2026-12-17 (UTC)",{exact:true}).count(),1);
   assert.equal(await page.getByText("Reason · promised",{exact:true}).count(),1);
   await button("Preview follow-up").click();
-  await page.getByText("Please review PAY-42.").waitFor();
+  await page.getByRole("blockquote").filter({hasText:"Please review PAY-42."}).waitFor();
+  await button("Review posting").click();
+  await button("Post comment").click();
+  await page.getByText("Follow-up posted to Jira.").waitFor({timeout:5000});
+  assert.equal(await page.evaluate(()=>window.posts),1);
+  await button("Preview follow-up").click();
   await button("Copy draft").click();
   await page.getByText(/Draft unavailable/).waitFor();
   assert.equal(await page.getByText("Please review PAY-42.").count(),0);
+  await page.evaluate(()=>{
+    window.freshCopy=true;
+    Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async()=>{throw Error("Denied");}}});
+  });
+  await button("Preview follow-up").click();
+  await button("Copy draft").click();
+  const manual=page.getByRole("textbox",{name:"Verified draft"});
+  await manual.waitFor({timeout:2000});
+  assert.equal(await manual.inputValue(),"Please review PAY-42.");
+  assert.equal(await page.evaluate(()=>window.posts),1);
+  await button("Dismiss draft").click();
+  assert.equal(await manual.count(),0);
   await button("Needs my reply").click();
   await page.getByText("Review package",{exact:true}).waitFor();
   assert.equal(await page.getByText("Overdue · 2026-12-17 (UTC)",{exact:true}).count(),1);
@@ -207,6 +231,13 @@ try {
   await page.getByLabel("Private team message").fill("Review this release");
   await button("Send message").click();
   await page.getByText("Review this release",{exact:true}).first().waitFor();
+  await button("Open report").click();
+  await page.getByText(/Private evidence/).waitFor();
+  await page.evaluate(()=>{window.revoked=true;});
+  await button("Open report").click();
+  await page.getByRole("alert").first().waitFor();
+  assert.doesNotMatch(await page.locator("body").textContent(),/Private evidence|Review this release|Open report/);
+  await button("Reload private team").waitFor();
   await button("Back to project").click();
   await button("Open Messenger").click();
   await page.getByText("No conversations available").waitFor();

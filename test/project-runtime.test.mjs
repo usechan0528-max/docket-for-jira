@@ -368,3 +368,16 @@ test('Status changes refresh the issue without reinterpreting requests or duplic
   assert.equal(signals.length, count + 2);
   assert.deepEqual(await runtime.activity(), activity);
 });
+
+test('pending issues advance before held retries in a bounded queue pass', async () => {
+  const {runtime,jira}=setup({dailyLimit:0});
+  jira.add('A',{sources:[comment('a','A','09:00',JIN,'A')]});
+  runtime.enable();
+  await runtime.reconcile();
+  await runtime.runPending({max:1});
+  assert.deepEqual(runtime.heldIssueIds(),['A']);
+  jira.add('B',{sources:[comment('b','B','09:00',JIN,'B')]});
+  await runtime.reconcile();
+  await runtime.runPending({max:1});
+  assert.deepEqual(runtime.pendingIssueIds(),[]);
+});

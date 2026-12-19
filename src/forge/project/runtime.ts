@@ -1,5 +1,5 @@
 import { analyzeIssue } from "../../domain/requests/engine.js";
-import { issueFingerprint } from "../../domain/requests/sources.js";
+import { issueFingerprint, shareableSources } from "../../domain/requests/sources.js";
 import { diffAssessments } from "../../domain/requests/views.js";
 import type {
   BudgetPort, Interpretation, Interpreter, IssueAssessment, IssueFacts, RequestPolicy, RoleDirectory, StatusCategory
@@ -63,6 +63,7 @@ export interface Tracked {
   updatedAt: string;
   labels: readonly string[];
   phase: IssuePhase;
+  verifySources?: boolean;
   /** Lower runs first. Requested issues (events, Analyze now) jump the queue. */
   boost: number;
   /** Consecutive failed analyses; automatic retries stop at MAX_AUTOMATIC_RETRIES. */
@@ -184,6 +185,50 @@ export class ProjectRuntime {
     return entries;
   }
 
+  /**
+   * Forgets cached interpretations that cite a source which is no longer shareable at that
+   * revision (restricted, edited or deleted), so their quotes are not persisted any longer.
+   */
+  private dropUnshareable(issueId: string, facts: IssueFacts): void {
+    const entries = this.cache.get(issueId);
+    if (!entries) return;
+    const current = new Map(shareableSources(facts).map(source => [source.id, source.revision]));
+    for (const [key, value] of entries) {
+      // Restored entries come from storage: anything that cannot be checked is dropped too.
+      const cited = [value?.candidates, value?.claims].flatMap(list => Array.isArray(list) ? list : [null]);
+      if (cited.some(item => !item || current.get(item.sourceId) !== item.revision)) entries.delete(key);
+    }
+  }
+
+  /** A complete, scoped source snapshot is required even when model work is suspended. */
+  private async purgeObsolete(issueId: string, facts: IssueFacts): Promise<boolean> {
+    const version = facts.sourceVersion;
+    if (!facts.complete || facts.issueId !== issueId || facts.projectId !== this.options.projectId ||
+        facts.installationId !== this.options.installationId || version === undefined ||
+        !Number.isSafeInteger(version) || version < 0) return false;
+    const store = this.options.store;
+    const previous = await store.get(issueId);
+    if (previous && previous.sourceVersion > version) return false;
+    this.dropUnshareable(issueId, facts);
+    if (!previous || !store.withhold) return true;
+    const current = new Map(shareableSources(facts).map(s => [s.id, s.revision]));
+    const obsolete = previous.assessment.requests.some(request =>
+      !current.has(request.sourceId) || request.evidence.some(e => current.get(e.sourceId) !== e.revision));
+    return !obsolete || store.withhold(issueId, previous.resultVersion, version);
+  }
+
+  private async checkDeferred(issue: Tracked): Promise<void> {
+    const { issueId } = issue;
+    let result: Awaited<ReturnType<ProjectJiraPort["getIssue"]>>;
+    try {
+      result = await this.options.jira.getIssue(issueId);
+    } catch (cause) {
+      if (stops(cause)) throw cause;
+      return;
+    }
+    if (result.kind === "facts" && await this.purgeObsolete(issueId, result.facts)) delete issue.verifySources;
+  }
+
   // ── Settings ──────────────────────────────────────────────────────────────
 
   enable(): void {
@@ -298,6 +343,7 @@ export class ProjectRuntime {
     if (issue) {
       this.markChanged(issue);
       issue.boost = --this.sequence;
+      if (this.paused || this.mode === "manual") issue.verifySources = true;
     } else {
       this.issues.set(event.issueId, {
         issueId: event.issueId, statusCategory: "indeterminate", updatedAt: this.options.clock(),
@@ -322,13 +368,24 @@ export class ProjectRuntime {
   /** Count attempted analyses so the event worker can bound its retry pass. */
   async runPendingBatch(options: { manualRun?: boolean; max?: number; until?: () => boolean }): Promise<number> {
     await this.settle();
-    if (!this.enabled || this.paused) return 0;
-    if (this.mode === "manual" && !options.manualRun) return 0;
+    if (!this.enabled) return 0;
+    if (this.paused || (this.mode === "manual" && !options.manualRun)) {
+      // Only verify changed sources. Do not analyze or spend model budget while suspended.
+      let remaining = options.max ?? 50;
+      for (const issue of this.ordered()) {
+        if (!issue.verifySources) continue;
+        if (remaining-- <= 0 || options.until?.()) break;
+        await this.checkDeferred(issue);
+      }
+      return 0;
+    }
     const eligible = (issue: Tracked) =>
       issue.phase === "pending" || issue.phase === "held" || (options.manualRun === true && issue.phase === "stale")
       || (issue.phase === "failed" && issue.failures < MAX_AUTOMATIC_RETRIES);
     const limit = Math.max(0, options.max ?? Infinity);
-    const queue = this.ordered().filter(eligible).slice(0, limit);
+    // A held retry must not consume every bounded pass ahead of unexamined changes.
+    const queue = this.ordered().filter(eligible)
+      .sort((a,b)=>Number(a.phase==="held")-Number(b.phase==="held")).slice(0, limit);
     let attempts = 0;
     for (const issue of queue) {
       if (!this.enabled || this.paused || options.until?.()) break;
@@ -375,11 +432,14 @@ export class ProjectRuntime {
     const tracked = this.issues.get(issueId)!;
     tracked.labels = [...fetched.labels];
     tracked.statusCategory = fetched.facts.status.category;
+    const facts = fetched.facts;
+    await this.purgeObsolete(issueId, facts);
+    if (!this.live(generation, issueId)) return "discarded";
+    if (facts.complete) delete tracked.verifySources;
     if (this.isExcluded(fetched.labels)) {
       tracked.phase = "excluded";
       return "excluded";
     }
-    const facts = fetched.facts;
     if (facts.sourceVersion === undefined || !Number.isFinite(facts.sourceVersion)) {
       // Without a source version a late result cannot be told from a fresh one.
       tracked.phase = "failed";
@@ -596,7 +656,10 @@ export class ProjectRuntime {
     known.updatedAt = summary.updatedAt;
     known.labels = [...summary.labels];
     if (excluded) known.phase = "excluded";
-    else if (changed || known.phase === "excluded") this.markChanged(known);
+    else if (changed || known.phase === "excluded") {
+      this.markChanged(known);
+      if (this.paused || this.mode === "manual") known.verifySources = true;
+    }
   }
 
   /** Queues an issue again. Exclusion is decided on the next fetch, since labels may have changed. */
@@ -637,7 +700,10 @@ export class ProjectRuntime {
       return;
     }
     const issue = this.issues.get(issueId);
-    if (issue) this.markChanged(issue);
+    if (issue) {
+      this.markChanged(issue);
+      await this.purgeObsolete(issueId, fetched.facts);
+    }
   }
 
   private async remove(issueId: string): Promise<void> {
