@@ -37,7 +37,7 @@ async function projectRooms(scope: ChannelScope, assignment: TeamAssignment): Pr
   // Project only the deployment metadata needed by the room validator, never instructions or filters.
   const { teamInstructionsOverride: _, ...metadata } = source;
   const deployment = { ...metadata, deploymentId: assignmentId, filters: {}, agentOverrides: {} };
-  const base = { deployment, deploymentId: assignmentId, teamId: source.teamDefinitionId };
+  const base = { sourceDeploymentId: source.deploymentId, deployment, deploymentId: assignmentId, teamId: source.teamDefinitionId };
   const roomId = (...parts: string[]) =>
     scopeKey(scope, JSON.stringify(["conversation", assignmentId, source.teamDefinitionId, ...parts]));
   const kind = shared ? "project" : "team";

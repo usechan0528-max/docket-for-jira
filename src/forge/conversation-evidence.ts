@@ -1,3 +1,4 @@
+import type {StudioDeploymentState} from "./studio-deployments";
 import {hashOf} from "../domain/policy";
 import {readMessages} from "../domain/messenger";
 import {channelSnapshot} from "./channels";
@@ -41,7 +42,23 @@ export async function conversationEvidence(store:RevisionStore,scope:RoomScope,v
     if(message.quoteId) pending.push(message.quoteId);
   }
   if(!await snapshot.live(viewer,roomId) || !grant.current()) return null;
-  const revision=hashOf({scope,roomId,teamId:room.teamId,directory:grant.guard.version,
+  const authority=scope.area==="project" ? snapshot.authority(roomId) : null;
+  if(scope.area==="project"){
+    if(!authority || authority.assignmentId!==room.teamId) return null;
+    const source=await store.read<StudioDeploymentState>(scope,"studio:deployments:v1");
+    if(source){
+      const matches=source.value.deployments.filter(r=>r.assignmentId===room.teamId);
+      const dep=matches[0]?.deployment;
+      if(source.value.channelDirectoryVersion!==grant.guard.version || matches.length!==1 || !dep ||
+        dep.scope.scopeType!=="shared" || dep.scope.projectId!==scope.projectId ||
+        dep.scope.installationId!==scope.installationId || dep.status!=="Active" || dep.leaderSuspended ||
+        dep.deploymentId!==authority.deploymentId || dep.deploymentVersion!==authority.deploymentVersion ||
+        dep.leaderMode!==authority.leaderMode || dep.leaderAgentId!==authority.leaderAgentId ||
+        (dep.leaderChangedAt??null)!==authority.leaderChangedAt) return null;
+    }
+    if(!await snapshot.live(viewer,roomId)) return null;
+  }
+  const revision=hashOf({...(authority?{authority}:{}),scope,roomId,teamId:room.teamId,directory:grant.guard.version,
     messages:[...chain.values()].map(({pinned,...message})=>message)});
   return {sourceId:"message:"+messageId,revision};
 }

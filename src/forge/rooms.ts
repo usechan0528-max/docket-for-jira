@@ -16,6 +16,7 @@ export interface DeploymentRoom extends Pick<RoomGrant, "title" | "canSend" | "c
   "allowedCommands" | "references" | "forwardTargets" | "current" | "canRead"> {
   id: string;
   kind: Room["kind"];
+  sourceDeploymentId?: string;
   deployment: TeamDeployment;
   deploymentId: string;
   teamId: string;
@@ -24,6 +25,18 @@ export interface DeploymentRoom extends Pick<RoomGrant, "title" | "canSend" | "c
   accessVersion: number;
   humans: readonly { id: string; name: string; canSend?: boolean; canPin?: boolean }[];
   agents: readonly { id: string; name: string; roleId: RoleId; consented?: boolean }[];
+}
+
+export function approvalAuthority(dep: TeamDeployment, deploymentId: string, agents: string[]) {
+  const {leaderMode, leaderAgentId, leaderChangedAt, deploymentVersion} = dep;
+  if (!deploymentId?.trim() || !dep.deploymentId?.trim() || dep.status !== "Active" ||
+      !Number.isSafeInteger(deploymentVersion) || deploymentVersion < 1 || dep.leaderSuspended ||
+      !["user_leader","leaderless","ai_leader"].includes(leaderMode) ||
+      (leaderChangedAt !== undefined && !Number.isFinite(Date.parse(leaderChangedAt))) ||
+      (leaderMode === "ai_leader" && (!leaderAgentId || !agents.includes(leaderAgentId) ||
+        !dep.members.some(m => !m.isHuman && m.agentId === leaderAgentId)))) return null;
+  return {assignmentId:dep.deploymentId, deploymentId, deploymentVersion, leaderMode,
+    leaderAgentId, leaderChangedAt:leaderChangedAt ?? null};
 }
 
 export type RoomDirectory = (...args: Parameters<RoomProvider>) => Promise<DeploymentRoom | null>;
