@@ -1,7 +1,9 @@
 import { z } from "zod";
 import {
-  cleanDisplayName, cloneDefinition, compareDefinitionVersions, normalizeDefinitionName, validateTeamDefinitionMembers,
-  type LibraryScope, type StoredDefinition, type TeamDefinition, type TeamDefinitionMember
+  BASE_SKILLS_BY_NAME, MAX_SKILLS_PER_AGENT, ROLES_BY_ID,
+  cleanDisplayName, cloneDefinition, compareDefinitionVersions, exportDefinitionJson, importDefinitionJson,
+  normalizeDefinitionName, validateTeamDefinitionMembers,
+  type LibraryScope, type StoredDefinition, type TeamDefinition, type TeamDefinitionMember, type TeamGroupDefinition
 } from "../domain/library";
 import type { StudioDeploymentActor } from "./studio-deployments";
 import type { PersistedDefinitionCollection, TrackCPersistentHost } from "./track-c-host";
@@ -17,6 +19,13 @@ const patch = z.strictObject({
   reportFormat: z.enum(["Brief", "Detailed", "Summary"]).optional()
 });
 const AGENT_FIELDS = ["goal", "instructions", "reportTarget", "reportFormat"];
+// A group has a name, an optional description and members. Nesting and sub-leaders are not accepted at all (P02).
+const groupInput = z.strictObject({ name: id, roleDescription: z.string().trim().max(1000).optional(), members: z.array(id).max(15) });
+const PORTABLE_SCHEMA = "docket.definition.v1";
+/** Credential-like text never leaves or enters a library through a file. */
+const CREDENTIAL_TEXT = /(?:\b(?:authorization|password|passwd|api[-_ ]?key|secret|token)\s*[:=]|\bbearer\s+\S+|-----BEGIN .*PRIVATE KEY-----|\b(?:sk-|ghp_|github_pat_|ATATT3xFfGF0)|https?:\/\/[^/\s]+:[^/\s]+@)/i;
+/** IDs that name an agent saved in one library. They mean nothing, or something else, in another. */
+const LOCAL_AGENT_ID = /^agent-/;
 
 function deny(): never { throw Error("NOT_AVAILABLE"); }
 
@@ -52,17 +61,34 @@ function advance(state: PersistedDefinitionCollection, current: StoredDefinition
 }
 
 function checkTeam(team: TeamDefinition) {
-  if (!validateTeamDefinitionMembers(team.members, team, team.groups).ok ||
+  const check = validateTeamDefinitionMembers(team.members, team, team.groups);
+  if (check.code === "AI_MEMBER_LIMIT_EXCEEDED") throw Error("AI_MEMBER_LIMIT_EXCEEDED");
+  if (!check.ok ||
       (team.leaderMode === "ai_leader" && !team.members.some(m => m.agentId === team.leaderAgentId && !m.isHuman))) deny();
 }
 
 /**
- * Editing, duplicating, comparing, restoring, placing and removing saved agents and teams,
+ * Drops members that point at an agent saved in a library. Group references of the rest stay. When the
+ * AI leader is dropped the person leads; no other member is promoted.
+ */
+function withoutLocalAgents(team: TeamDefinition, state: PersistedDefinitionCollection): TeamDefinition {
+  const local = (agentId: string) => LOCAL_AGENT_ID.test(agentId) || state.items.some(item => item.definitionId === agentId);
+  const members = team.members.filter(member => !local(member.agentId));
+  const groupIds = new Set(team.groups.map(group => group.groupId));
+  const leaderKept = team.leaderMode !== "ai_leader" ||
+    (!!team.leaderAgentId && members.some(member => member.agentId === team.leaderAgentId && !member.isHuman));
+  return { ...team, members: members.map(member => ({ ...member, groups: member.groups.filter(groupId => groupIds.has(groupId)) })),
+    ...(leaderKept ? {} : { leaderMode: "user_leader" as const, leaderAgentId: null }) };
+}
+
+/**
+ * Editing, duplicating, comparing, restoring, placing, grouping, exporting, importing and removing saved agents and teams,
  * and redeploying a team. Returns undefined for any other operation.
  */
 export async function definitionJourney(host: TrackCPersistentHost, scope: LibraryScope, actor: StudioDeploymentActor,
   name: string, fields: Record<string, unknown>, browse: (projectId: string) => Promise<boolean>): Promise<unknown> {
-  const handled = ["studio.edit", "studio.duplicate", "studio.versions", "studio.restore", "studio.members", "studio.remove", "studio.redeploy"];
+  const handled = ["studio.edit", "studio.duplicate", "studio.versions", "studio.restore", "studio.members", "studio.remove", "studio.redeploy",
+    "studio.groups", "studio.export", "studio.import"];
   if (!handled.includes(name)) return undefined;
   if (actor.installationId !== scope.installationId ||
       (scope.scopeType === "personal" ? scope.ownerAccountId !== actor.accountId
@@ -152,6 +178,63 @@ export async function definitionJourney(host: TrackCPersistentHost, scope: Libra
           ...(leaderLeft ? { leaderMode: "user_leader" as const, leaderAgentId: null } : {}) };
         checkTeam(next);
         return advance(state, current, next);
+      });
+    }
+    case "studio.groups": {
+      const a = z.strictObject({ ...target, groups: z.array(groupInput).max(15) }).parse(fields);
+      return host.changeDefinitions(scope, (state, now) => {
+        const current = find(state, a.definitionId, a.expectedVersion);
+        if (current.kind !== "team") deny();
+        const names = a.groups.map(group => normalizeDefinitionName(cleanDisplayName(group.name)));
+        if (new Set(names).size !== names.length) throw Error("DUPLICATE_NAME");
+        const memberIds = new Set(current.members.map(m => m.agentId));
+        if (a.groups.some(group => group.members.some(agentId => !memberIds.has(agentId)))) deny();
+        const groups: TeamGroupDefinition[] = a.groups.map((group, i) => ({ groupId: `group-${i + 1}`,
+          name: cleanDisplayName(group.name), roleDescription: group.roleDescription || undefined, parentGroupId: null, subLeaderId: null }));
+        const members = current.members.map(member => ({ ...member,
+          groups: groups.filter((_, i) => a.groups[i]!.members.includes(member.agentId)).map(group => group.groupId) }));
+        const next: TeamDefinition = { ...current, groups, members, version: current.version + 1, status: "Draft", updatedAt: now };
+        checkTeam(next);
+        return advance(state, current, next);
+      });
+    }
+    case "studio.export": {
+      const a = z.strictObject({ definitionId: id }).parse(fields);
+      const state = await host.definitionState(scope);
+      const source = find(state, a.definitionId);
+      // Members that are agents saved in this library are left out: their IDs are private to it.
+      const portable = source.kind === "team" ? withoutLocalAgents(source, state) : source;
+      const content = exportDefinitionJson(portable as unknown as Record<string, unknown>);
+      if (CREDENTIAL_TEXT.test(content)) deny();
+      return { fileName: `${source.normalizedName.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || source.kind}.docket.json`, content };
+    }
+    case "studio.import": {
+      const a = z.strictObject({ content: z.string().min(2).max(40000), name: id.optional() }).parse(fields);
+      if (CREDENTIAL_TEXT.test(a.content)) deny();
+      let parsed: unknown;
+      try { parsed = JSON.parse(a.content); } catch { deny(); }
+      const header = z.looseObject({ schemaVersion: z.literal(PORTABLE_SCHEMA), kind: z.enum(["agent", "team"]) }).safeParse(parsed);
+      if (!header.success) deny();
+      return host.changeDefinitions(scope, (state, now) => {
+        // A project has one shared team. It is created from a template, not from a file.
+        if (scope.scopeType === "shared" && header.data.kind === "team") deny();
+        const seq = state.seq + 1;
+        const base = importDefinitionJson(a.content, { newName: a.name, targetScope: scope,
+          definitionId: `${header.data.kind}-${seq}`, nowIso: now });
+        let created: StoredDefinition;
+        if (base.kind === "agent") {
+          const role = ROLES_BY_ID.get(base.roleId);
+          // A file cannot grant anything: permissions come from the role and autonomy is never above the default.
+          created = { ...base, permissionPreset: role?.defaultPermissionPreset ?? "Read Only",
+            autonomyLevel: base.autonomyLevel === "A" ? "A" : "B",
+            skills: [...new Set(base.skills)].filter(skill => BASE_SKILLS_BY_NAME.has(skill)).slice(0, MAX_SKILLS_PER_AGENT),
+            goal: base.goal.slice(0, 4000), instructions: base.instructions.slice(0, 8000) };
+        } else {
+          created = withoutLocalAgents({ ...base, purpose: base.purpose.slice(0, 4000) }, state);
+          checkTeam(created);
+        }
+        if (nameTaken(state, created.kind, created.normalizedName)) throw Error("DUPLICATE_NAME");
+        return { state: { ...state, seq, items: [...state.items, created] }, result: created };
       });
     }
     case "studio.remove": {

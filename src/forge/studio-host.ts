@@ -34,6 +34,7 @@ const envelope = z.strictObject({
 });
 const project = z.object({ extension: z.object({ project: z.object({ id: z.string().regex(/^[1-9]\d*$/) }) }) });
 const key = "studio:library-events:v1";
+const LIMITS = ["SHARED_TEAM_ALREADY_EXISTS", "AI_MEMBER_LIMIT_EXCEEDED", "LIMIT_REACHED"];
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 type Entry = { nonce: string; at: number; event: z.infer<typeof mutation>; digest: string };
 
@@ -41,7 +42,10 @@ function error(requestId: string, code: ApiErrorCode = "NOT_AVAILABLE"): Resolve
   return {
     ok: false, requestId, code, retryable: code === "VERSION_CONFLICT",
     safeMessage: code === "VERSION_CONFLICT" ? "Refresh and try again." :
-      code === "INVALID_INPUT" ? "Check the submitted fields." : "This operation is unavailable."
+      code === "INVALID_INPUT" ? "Check the submitted fields." :
+      code === "DUPLICATE_NAME" ? "That name is already used. Choose another name." :
+      code === "LIMIT_REACHED" ? "This would exceed a team limit: one shared team per project and 15 AI members per team." :
+      "This operation is unavailable."
   };
 }
 
@@ -207,6 +211,9 @@ export async function studioCall(revisions: RevisionStore, context: unknown,
     if (cause instanceof Error && (cause.message === "VERSION_CONFLICT" ||
         cause.message === "UNIQUE constraint failed: docket_state.record_key" ||
         ("code" in cause && cause.code === "ER_DUP_ENTRY"))) return error(requestId,"VERSION_CONFLICT");
+    // Reached only after the caller was authorized for this library, so these name nothing they cannot see.
+    if (cause instanceof Error && cause.message.startsWith("DUPLICATE_NAME")) return error(requestId,"DUPLICATE_NAME");
+    if (cause instanceof Error && LIMITS.some(code => cause.message.startsWith(code))) return error(requestId,"LIMIT_REACHED");
     return error(requestId);
   }
 }

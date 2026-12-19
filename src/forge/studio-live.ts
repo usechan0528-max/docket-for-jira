@@ -26,8 +26,13 @@ async function memoryAgents(host:TrackCPersistentHost,scope:LibraryScope):Promis
     ...(await host.listDefinitions(scope)).filter(d=>d.kind==="agent").map(d=>({agentId:d.definitionId,name:d.name}))];
 }
 
+export interface LivePorts {
+  /** Approvals still waiting on this team. A leader change marks them for revalidation; it never inherits them. */
+  readonly pendingApprovals?:(deploymentId:string)=>Promise<readonly string[]>;
+}
+
 export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope,actor:StudioDeploymentActor,
-  name:string,fields:Record<string,unknown>,browse:(id:string)=>Promise<boolean>,readReference?:ReadReference) {
+  name:string,fields:Record<string,unknown>,browse:(id:string)=>Promise<boolean>,readReference?:ReadReference,ports:LivePorts={}) {
   const {deployments,skills,knowledgeMemory:km,workspaceData:work}=host;
   const definition=await definitionJourney(host,scope,actor,name,fields,browse);
   if(definition!==undefined) return definition;
@@ -87,7 +92,20 @@ export async function liveOperation(host:TrackCPersistentHost,scope:LibraryScope
         // Only meaningful for an AI leader. The store checks it is a current AI member.
         leaderAgentId:id.optional()
       })}).parse(fields);
-      return (await deployments.updateLeadership(actor,scope,a.deploymentId,a.expectedVersion,a.patch)).deployment;
+      const pendingApprovalIds=[...await ports.pendingApprovals?.(a.deploymentId) ?? []];
+      return (await deployments.updateLeadership(actor,scope,a.deploymentId,a.expectedVersion,{...a.patch,pendingApprovalIds})).deployment;
+    }
+    case "studio.leadership.suspend": {
+      const a=z.strictObject({...target,suspended:z.boolean()}).parse(fields);
+      const pendingApprovalIds=[...await ports.pendingApprovals?.(a.deploymentId) ?? []];
+      return (await deployments.setLeaderSuspended(actor,scope,a.deploymentId,a.expectedVersion,a.suspended,pendingApprovalIds)).deployment;
+    }
+    case "studio.projects": {
+      if(scope.scopeType!=="personal") deny();
+      const a=z.strictObject({...target,projectIds:z.array(project).max(30)}).parse(fields);
+      // Every project is checked again, including the ones already linked.
+      for(const p of new Set(a.projectIds)) if(!await browse(p)) deny();
+      return (await deployments.updateProjects(actor,scope,a.deploymentId,a.expectedVersion,a.projectIds)).deployment;
     }
     case "studio.consent": {
       if(scope.scopeType!=="personal") deny();

@@ -56,8 +56,23 @@ export interface TeamDeployment {
   readonly filters: DeploymentTargetFilters;
   readonly agentOverrides: Readonly<Record<string, AgentDeploymentOverride>>;
   readonly teamInstructionsOverride?: string;
+  /** True while the named AI leader is paused. The person leads and no other AI is promoted. */
+  readonly leaderSuspended?: boolean;
+  /** Who leads right now. Consumers route on this, never on leaderMode alone. */
+  readonly effectiveLeader?: EffectiveLeader;
+  /** Last change of leader or suspension. Approvals requested before it must be revalidated. */
+  readonly leaderChangedAt?: string;
   readonly deployedAt: string;
   readonly updatedAt: string;
+}
+
+export type EffectiveLeader = "user" | "ai" | "none";
+
+/** A suspended AI leader does not lead. A leaderless team has no leader and escalates conflicts to the person. */
+export function effectiveLeader(leadership: { readonly leaderMode: LeaderMode; readonly leaderAgentId: string | null;
+  readonly leaderSuspended?: boolean }): EffectiveLeader {
+  if (leadership.leaderMode === "leaderless") return "none";
+  return leadership.leaderMode === "ai_leader" && leadership.leaderAgentId && !leadership.leaderSuspended ? "ai" : "user";
 }
 
 export interface DeploymentHistoryEntry {

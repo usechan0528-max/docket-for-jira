@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import type { StoredDefinition } from "../../src/domain/library/types";
 import type { DefinitionVersionView } from "../../src/forge/studio-definition-journeys";
 import { Confirmation, ItemList, StatusNote } from "../components/Workspace";
+import { failureText } from "./errors";
 import type { TrackCBridgeClient } from "./trackCClient";
 
 export interface DefinitionJourneysProps {
@@ -15,6 +16,50 @@ export interface DefinitionJourneysProps {
 }
 
 const REPORT_FORMATS = ["Brief", "Detailed", "Summary"] as const;
+const REPORT_TARGETS = [["owner_dm", "Me (direct message)"], ["team_leader", "Team leader"], ["team_channel", "Team channel"],
+  ["activity_log_only", "Activity record only"], ["conditional", "By condition"]] as const;
+
+/** Paste an exported definition to add it to this library as a draft. */
+export function DefinitionImport({ scope, client, onImported }: {
+  readonly scope: "personal" | "shared";
+  readonly client: TrackCBridgeClient;
+  readonly onImported: (saved: StoredDefinition, message: string) => void;
+}) {
+  const [content, setContent] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (!client.importDefinition) return null;
+  return (
+    <form className="studio-panel docket-fields" aria-label="Import a definition" aria-busy={busy}
+      onSubmit={async e => {
+        e.preventDefault();
+        if (busy || !content.trim()) return;
+        setBusy(true);
+        setError("");
+        try {
+          const saved = await client.importDefinition!(scope, content, name.trim() || undefined);
+          setContent("");
+          setName("");
+          onImported(saved, `Imported "${saved.name}" as an unpublished draft. Review it before you publish.`);
+        } catch (cause) { setError(failureText(cause)); }
+        finally { setBusy(false); }
+      }}>
+      <h3>Import a definition</h3>
+      <p className="studio-muted">
+        Paste a definition exported from Docket. It is saved as an unpublished draft with the role's default permissions.
+        Nothing in the file can grant access, publish itself or attach to your existing agents.
+        {scope === "shared" ? " A project keeps one shared team, so only agents can be imported here." : ""}
+      </p>
+      {error && <p role="alert" className="docket-error">{error}</p>}
+      <label htmlFor="def-import-content">Exported definition (JSON)</label>
+      <textarea id="def-import-content" rows={4} maxLength={40000} value={content} onChange={e => setContent(e.currentTarget.value)} />
+      <label htmlFor="def-import-name">Name (optional, replaces the name in the file)</label>
+      <input id="def-import-name" maxLength={255} value={name} onChange={e => setName(e.currentTarget.value)} />
+      <button type="submit" disabled={busy || !content.trim()}>Import as draft</button>
+    </form>
+  );
+}
 
 /** Edit, place, compare, restore, duplicate and remove for one saved agent or team. */
 export function DefinitionJourneys({ scope, client, definition, definitions, onChanged, initialVersions }: DefinitionJourneysProps) {
@@ -23,6 +68,10 @@ export function DefinitionJourneys({ scope, client, definition, definitions, onC
   const [versions, setVersions] = useState<readonly DefinitionVersionView[] | undefined>(initialVersions);
   const [copyName, setCopyName] = useState("");
   const [agentToPlace, setAgentToPlace] = useState("");
+  const [groupName, setGroupName] = useState("");
+  const [groupNote, setGroupNote] = useState("");
+  const [groupMembers, setGroupMembers] = useState<readonly string[]>([]);
+  const [exported, setExported] = useState<{ fileName: string; content: string }>();
   const def = definition;
   const placeable = def.kind === "team" ? definitions.filter(d => d.kind === "agent" && d.publishedVersion !== null &&
     !def.members.some(m => m.agentId === d.definitionId)) : [];
@@ -36,8 +85,8 @@ export function DefinitionJourneys({ scope, client, definition, definitions, onC
       const saved = await action();
       setVersions(undefined);
       onChanged(saved, message(saved));
-    } catch {
-      setError("Not saved. Refresh and check the name, version and your access.");
+    } catch (cause) {
+      setError(failureText(cause));
     } finally {
       setBusy(false);
     }
@@ -64,6 +113,7 @@ export function DefinitionJourneys({ scope, client, definition, definitions, onC
               if (text("goal") !== def.goal) patch.goal = text("goal");
               if (text("instructions") !== def.instructions) patch.instructions = text("instructions");
               if (text("reportFormat") !== def.reportFormat) patch.reportFormat = text("reportFormat");
+              if (text("reportTarget") !== def.reportTarget) patch.reportTarget = text("reportTarget");
             } else if (text("purpose") !== def.purpose) patch.purpose = text("purpose");
             if (!Object.keys(patch).length) return setError("Nothing changed.");
             void run(() => client.updateDefinition!(scope, def.definitionId, def.version, patch),
@@ -79,6 +129,10 @@ export function DefinitionJourneys({ scope, client, definition, definitions, onC
             <label htmlFor="def-report">Report format</label>
             <select id="def-report" name="reportFormat" defaultValue={def.reportFormat}>
               {REPORT_FORMATS.map(format => <option key={format} value={format}>{format}</option>)}
+            </select>
+            <label htmlFor="def-report-target">Report to</label>
+            <select id="def-report-target" name="reportTarget" defaultValue={def.reportTarget}>
+              {REPORT_TARGETS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
             </select>
           </> : <>
             <label htmlFor="def-purpose">Purpose</label>
@@ -132,6 +186,78 @@ export function DefinitionJourneys({ scope, client, definition, definitions, onC
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {def.kind === "team" && client.setTeamGroups && (() => {
+        const current = def.groups.map(group => ({ name: group.name, roleDescription: group.roleDescription,
+          members: def.members.filter(member => member.groups.includes(group.groupId)).map(member => member.agentId) }));
+        const save = (groups: typeof current, message: string) =>
+          void run(() => client.setTeamGroups!(scope, def.definitionId, def.version, groups), () => message);
+        return (
+          <div aria-label="Team groups">
+            <h4>Groups ({def.groups.length})</h4>
+            <p className="studio-muted">Groups have one level: no group inside a group and no group leader. A member can be in several groups and still counts once.</p>
+            <ItemList label="Team groups">
+              {current.map((group, index) => (
+                <li key={def.groups[index]!.groupId} className="studio-item">
+                  <span>
+                    <strong>{group.name}</strong>
+                    {group.roleDescription ? ` · ${group.roleDescription}` : ""}
+                    {` · ${group.members.length ? group.members.map(agentId => label(agentId) ??
+                      def.members.find(member => member.agentId === agentId)?.roleId).join(", ") : "no members"}`}
+                  </span>
+                  <button type="button" disabled={busy} aria-label={`Remove group ${group.name}`}
+                    onClick={() => save(current.filter((_, i) => i !== index), `Group "${group.name}" removed. Publish and redeploy to apply it.`)}>
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ItemList>
+            <div className="docket-fields">
+              <label htmlFor="def-group-name">Group name</label>
+              <input id="def-group-name" value={groupName} maxLength={255} onChange={e => setGroupName(e.currentTarget.value)} />
+              <label htmlFor="def-group-note">What the group does (optional)</label>
+              <input id="def-group-note" value={groupNote} maxLength={1000} onChange={e => setGroupNote(e.currentTarget.value)} />
+              <fieldset>
+                <legend>Members</legend>
+                {def.members.map(member => (
+                  <label key={member.agentId}>
+                    <input type="checkbox" checked={groupMembers.includes(member.agentId)}
+                      onChange={e => setGroupMembers(e.currentTarget.checked ? [...groupMembers, member.agentId]
+                        : groupMembers.filter(agentId => agentId !== member.agentId))} />
+                    {label(member.agentId) ?? member.roleId}
+                  </label>
+                ))}
+              </fieldset>
+              <button type="button" disabled={busy || !groupName.trim() || def.groups.length >= 15}
+                onClick={() => {
+                  const added = { name: groupName.trim(), roleDescription: groupNote.trim() || undefined, members: [...groupMembers] };
+                  setGroupName(""); setGroupNote(""); setGroupMembers([]);
+                  save([...current, added], `Group "${added.name}" added. Publish and redeploy to apply it.`);
+                }}>
+                Add group
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {client.exportDefinition && (
+        <div aria-label="Export definition">
+          <button type="button" disabled={busy} onClick={async () => {
+            setBusy(true);
+            setError("");
+            try { setExported(await client.exportDefinition!(scope, def.definitionId)); }
+            catch { setError("Not exported. Remove any password, key or token from the text and check your access."); }
+            finally { setBusy(false); }
+          }}>Export definition</button>
+          <span className="studio-muted"> No memory, conversation, permission grant or Jira content is included.
+            {def.kind === "team" ? " Agents you created are left out; add them again after import." : ""}</span>
+          {exported && <>
+            <label htmlFor="def-exported">{exported.fileName}</label>
+            <textarea id="def-exported" readOnly rows={6} value={exported.content} onFocus={e => e.currentTarget.select()} />
+          </>}
         </div>
       )}
 

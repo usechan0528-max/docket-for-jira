@@ -42,6 +42,14 @@ export interface TrackCBridgeClient {
   setTeamMembers?(scope: "personal" | "shared", definitionId: string, expectedVersion: number,
     change: { readonly add?: readonly string[]; readonly remove?: readonly string[] }): Promise<StoredDefinition>;
   removeDefinition?(scope: "personal" | "shared", definitionId: string, expectedVersion: number): Promise<null>;
+  /** Replaces a team's single-level groups. Each group lists the members it holds. */
+  setTeamGroups?(scope: "personal" | "shared", definitionId: string, expectedVersion: number,
+    groups: readonly { readonly name: string; readonly roleDescription?: string; readonly members: readonly string[] }[]): Promise<StoredDefinition>;
+  exportDefinition?(scope: "personal" | "shared", definitionId: string): Promise<{ readonly fileName: string; readonly content: string }>;
+  importDefinition?(scope: "personal" | "shared", content: string, name?: string): Promise<StoredDefinition>;
+  setDeploymentProjects?(scope: "personal" | "shared", deploymentId: string, expectedVersion: number,
+    projectIds: readonly string[]): Promise<TeamDeployment>;
+  setLeaderSuspended?(scope: "personal" | "shared", deploymentId: string, expectedVersion: number, suspended: boolean): Promise<TeamDeployment>;
   redeployTeam?(scope: "personal" | "shared", deploymentId: string, expectedVersion: number): Promise<TeamDeployment>;
   deployTeam(
     scope: "personal" | "shared",
