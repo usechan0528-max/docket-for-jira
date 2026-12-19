@@ -6,6 +6,7 @@ import type { SurfaceState } from "../../src/surface-contract";
 import { ExecutionControl } from "./ExecutionControl";
 import {IssueResult,WaitingOn,Activity,ProjectSettings,ReviewItems} from "./ProjectPages";
 import {MyTasks,ApprovalInbox} from "./PersonalPages";
+import {SafetyCenter} from "./SafetyCenter";
 import "./styles.css";
 
 const pages = ["Overview","Studio","Skills","Knowledge","Coach"] as const;
@@ -52,7 +53,7 @@ function IssueLookup({ onLookup }: Pick<Props, "onLookup">) {
 }
 
 export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) {
-  const [page,setPage] = useState<typeof pages[number] | "Approval Inbox" | "My Tasks" | "Waiting On" | "Agent Activity" | "Risks" | "Reports" | null>(null);
+  const [page,setPage] = useState<typeof pages[number] | "Safety Center" | "Approval Inbox" | "My Tasks" | "Waiting On" | "Agent Activity" | "Risks" | "Reports" | null>(null);
   const [showRelease, setShowRelease] = useState(false);
   const [showMessenger, setShowMessenger] = useState(false);
   const [compact, setCompact] = useState(false);
@@ -83,7 +84,7 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
         <span className="docket-scope">{personal ? "Personal" : "Project · "+projectKey}</span>
       </header>
       <React.Suspense key={page} fallback={<LoadingSkeleton shared={!personal} layout={pages.find(name => name === page) ?? "inline"}>Opening {page}…</LoadingSkeleton>}>
-        {page==="Approval Inbox" ? <ApprovalInbox/> : page==="My Tasks" ? <MyTasks/> :
+        {page==="Safety Center" ? <SafetyCenter key={personal?"personal":projectKey}/> : page==="Approval Inbox" ? <ApprovalInbox/> : page==="My Tasks" ? <MyTasks/> :
           page==="Waiting On" ? <WaitingOn/> : page==="Agent Activity" ? <Activity/> :
           page==="Risks" || page==="Reports" ? <ReviewItems reports={page==="Reports"}/> :
           <StudioRoutes scope={personal ? "personal" : "shared"} density={density} page={page}
@@ -145,6 +146,8 @@ export function App({ state, onLookup, onSettings, onRetry, canGoBack }: Props) 
           <button type="button" onClick={onSettings}>Agent Settings</button>}
       </header>
       {surface==="global" && <ExecutionControl />}
+      {(surface==="global" || (surface==="project" && canManage)) &&
+        <button type="button" onClick={()=>setPage("Safety Center")}>Safety Center</button>}
       {surface === "project" && (
         <>
           <IssueLookup onLookup={onLookup} />

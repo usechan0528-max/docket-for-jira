@@ -311,3 +311,37 @@ test("conversion previews only the owner's selected fields and never opens the w
   expect(await call("global","jira.actions",input)).toMatchObject({ok:false});
   expect(await call("global","workspace.call",{action:"get",taskId})).toMatchObject({ok:true,data:{title:"Review build"}});
 });
+
+test("scope controls bind personal and admin targets, fence stale changes and never override site stop",async()=>{
+  const {store,call}=fixture();
+  const status={action:"status"},pause={action:"pause",expectedVersion:0},resume={action:"resume",expectedVersion:1};
+  const personal=(input:unknown)=>call("global","safety.scope",input);
+  expect(await personal({...pause,ownerAccountId:"other"})).toMatchObject({ok:false});
+  expect(await personal(pause)).toMatchObject({ok:true,data:{paused:true,version:1,guardian:"off"}});
+  expect(await personal(pause)).toMatchObject({ok:false,code:"VERSION_CONFLICT"});
+  expect(await call("global","safety.scope",status,{...context,accountId:"other"})).toMatchObject({ok:true,data:{paused:false}});
+  expect(await call("project","safety.scope",pause)).toMatchObject({ok:true,data:{paused:true}});
+  fake.admin=false;
+  expect(await call("project","safety.scope",resume)).toMatchObject({ok:false});
+  expect(await call("project","safety.scope",status)).toMatchObject({ok:false});
+  await executionControl(store,"site",async()=>true,{action:"stop",expectedEpoch:0});
+  expect(await personal(resume)).toMatchObject({ok:false,code:"STOPPED"});
+  await executionControl(store,"site",async()=>true,{action:"resume",expectedEpoch:1});
+  expect(await personal(resume)).toMatchObject({ok:true,data:{paused:false,version:2}});
+});
+
+test("usage totals require a matching admission area and never expose raw job identifiers",async()=>{
+  const {initialLedger}=await import("../src/domain/runs");
+  const {store,call}=fixture();
+  const now=Date.now();
+  const actors=["me","other"];
+  const data={...initialLedger(),admissions:actors.map(ownerAccountId=>({callId:"internal-"+ownerAccountId,
+    enqueuedAt:now,area:{kind:"personal",ownerAccountId,installationId:"site"}})),
+    jobs:actors.map(id=>({callId:"internal-"+id,kind:"guardian",rootTaskId:"secret"})),
+    budget:{calls:actors.map(id=>({id:"internal-"+id,status:"unknown",at:now,maxCost:55,scopes:[]}))}};
+  await store.transition({area:"execution",installationId:"site"},"ledger",data,state=>({state,result:null}));
+  const result=await call("global","safety.scope",{action:"status"});
+  expect(result).toMatchObject({ok:true,data:{periods:{day:{calls:{total:1,guardian:1},
+    cost:{reserved:55,unmeasuredCalls:1}},week:{calls:{total:1}},month:{calls:{total:1}}}}});
+  expect(JSON.stringify(result)).not.toMatch(/internal-|secret|other/);
+});

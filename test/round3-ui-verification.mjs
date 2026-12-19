@@ -247,6 +247,12 @@ try {
           }
           return { ok: true, data: [] };
         }
+        if(name==="invoke" && args.functionKey==="safety.scope"){
+          const period={calls:{total:1,guardian:1},tokens:{input:10,output:5,unmeasuredCalls:0},
+            durationMs:25,peakConcurrency:1,cost:{reserved:20,estimated:0,confirmed:0,unmeasuredCalls:1,unconfirmedCalls:1}};
+          return {ok:true,data:{paused:args.payload.action==="pause",version:1,siteStopped:false,
+            guardian:"off",periods:{day:period,week:period,month:period}}};
+        }
         if(name==="invoke" && args.functionKey==="jira.actions"){
           const {action,taskId,projectId,issueTypeId,mapping}=args.payload;
           if(action!=="convertPreview" || Object.keys(mapping).join()!=="summary") return {ok:false};
@@ -318,6 +324,13 @@ try {
   await checkViewports("jira:globalPage");
   await checkLightAndDark("jira:globalPage");
 
+  await button("Safety Center").click();
+  await page.getByText("Guardian · off").waitFor();
+  await button("Pause area").click();
+  await button("Confirm pause").click();
+  await button("Resume area").waitFor();
+  await checkViewports("Safety Center");
+  await button("Back to workspace").click();
   await page.getByRole("button",{name:"My Tasks",exact:true}).click();
   const tasks=page.locator(".work-view");
   const conversion=tasks.getByText("Convert to Jira",{exact:true});
