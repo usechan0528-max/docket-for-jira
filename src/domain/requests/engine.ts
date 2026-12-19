@@ -87,7 +87,7 @@ export async function analyzeIssue(
   if (inputs.length === 0) return assess({ candidates: [], claims: [] }, false);
 
   const cached = deps.cache?.get(cacheKey);
-  if (cached) return assess(cached, true);
+  if (cached && (!interpreter.acceptsCached || interpreter.acceptsCached(cached))) return assess(cached, true);
 
   const estimate = estimateUnits(inputs);
   const reservation = budget.reserve({ rootTaskId: deps.rootTaskId, role: interpreter.role, estimateUnits: estimate });

@@ -3,7 +3,7 @@ import {z} from "zod";
 import {isDeepStrictEqual} from "node:util";
 import {quoteCost,type Meter} from "../domain/budget";
 import {advanceRun,admitted,expireRunning,initialLedger,type Gate,type Job,type Ledger} from "../domain/runs";
-import type {BudgetPort,Interpreter,Interpretation,IssueFacts,ModelSource,RequestPolicy} from "../domain/requests/types";
+import type {BudgetPort,Interpreter,Interpretation,IssueAssessment,RequestCandidate,IssueFacts,ModelSource,RequestPolicy} from "../domain/requests/types";
 import {modelSources,shareableSources} from "../domain/requests/sources";
 import {validateInterpretation} from "../domain/requests/validate";
 import {activeModels,reviewCompletion,selectModel} from "./model";
@@ -33,13 +33,47 @@ const shape=z.strictObject({
     outcome:id.optional(),targetVersion:id.optional(),scheduledDate:id.optional()})).max(100)
 });
 
-// Aliases are local to this invocation. No Jira URLs, issue keys, timestamps or account IDs leave Forge.
-function evidence(sources:ModelSource[]){
+// Reconstruct only request definitions. Responses, eligibility and state are always re-evaluated.
+function committedUnits(facts:IssueFacts,sources:ModelSource[],policy:RequestPolicy,previous?:IssueAssessment){
+  const fixed=new Map<string,RequestCandidate[]>();
+  if(!previous || previous.status!=="current" || previous.installationId!==facts.installationId ||
+     previous.projectId!==facts.projectId || previous.issueId!==facts.issueId ||
+     previous.policyVersion!==policy.version) return fixed;
+  for(const source of sources){
+    const units=new Map<number,RequestCandidate>();
+    for(const r of previous.requests){
+      const origin=r.evidence.find(e=>e.relation==="request" && e.sourceId===source.id);
+      if(r.sourceId!==source.id || !origin || origin.revision!==source.revision ||
+        origin.authorId!==source.authorId || r.requestedAt!==source.createdAt) continue;
+      const existing=units.get(r.unit);
+      if(existing && r.assignment==="all"){
+        existing.responderIds=[...existing.responderIds,...r.responderIds];
+        continue;
+      }
+      units.set(r.unit,{sourceId:r.sourceId,revision:origin.revision,unit:r.unit,quote:origin.quote,
+        kind:r.kind,assignment:r.assignment,responderIds:r.assignment==="role" ||
+          (r.kind==="promise" && r.assignment==="unknown")?[]:[...r.responderIds],
+        deliverable:r.deliverable,...(r.role?{role:r.role}:{}),...(r.target?{target:r.target}:{}),
+        ...(r.due?{dueDate:r.due.date}:{})});
+    }
+    const candidates=[...units.values()].sort((a,b)=>a.unit-b.unit);
+    if(candidates.length && !validateInterpretation([source],{candidates,claims:[]}).length)
+      fixed.set(source.id,candidates);
+  }
+  return fixed;
+}
+
+// Only exact source substrings and local aliases identify previously accepted units to the model.
+function evidence(sources:ModelSource[],fixed:Map<string,RequestCandidate[]>){
   const users=[...new Set(sources.flatMap(s=>[s.authorId,...s.mentions]))];
   const user=(account:string)=>"u"+users.indexOf(account);
-  const rows=sources.map((s,i)=>({id:"s"+i,revision:"r"+i,authorId:user(s.authorId),
-    mentions:s.mentions.map(user),text:s.text.replace(/@\[([^\]]+)\]/g,(token,account:string)=>
-      s.mentions.includes(account) ? "@["+user(account)+"]" : token)}));
+  const rows=sources.map((s,i)=>{
+    const redact=(text:string)=>text.replace(/@\[([^\]]+)\]/g,(token,account:string)=>
+      s.mentions.includes(account) ? "@["+user(account)+"]" : token);
+    const units=fixed.get(s.id);
+    return {id:"s"+i,revision:"r"+i,authorId:user(s.authorId),mentions:s.mentions.map(user),text:redact(s.text),
+      ...(units?{fixedRequests:units.map(c=>({unit:c.unit,kind:c.kind,quote:redact(c.quote)}))}:{})};
+  });
   const resolve=(key:string)=>sources[rows.findIndex(r=>r.id===key)] ?? reject();
   function restore<T extends {sourceId:string;revision:string;quote:string}>(item:T){
     const s=resolve(item.sourceId);
@@ -63,14 +97,22 @@ function evidence(sources:ModelSource[]){
       console.warn("Docket project evidence rejected",errors[0]?.code);
       reject();
     }
-    return value;
+    // Never transfer a claim from a re-numbered or merged proposal to another request.
+    for(const [id,units] of fixed){
+      const proposed=value.candidates.filter(c=>c.sourceId===id);
+      if(proposed.length && value.claims.some(c=>c.request.sourceId===id) &&
+         (proposed.length!==units.length || proposed.some(c=>!units.some(u=>
+           u.unit===c.unit && u.kind===c.kind && u.quote===c.quote && u.deliverable===c.deliverable)))) reject();
+    }
+    return {candidates:[...[...fixed.values()].flat(),...value.candidates.filter(c=>!fixed.has(c.sourceId))],
+      claims:value.claims};
   }};
 }
 
 /** The synchronous budget port admits a local estimate only. The shared SQL ledger
  * reserves the full token quote before the interpreter can transmit any evidence. */
 export function projectInterpreter(store:RevisionStore,accountId:string,facts:IssueFacts,policy:RequestPolicy,
-  recheck:()=>Promise<boolean>,background=false):{interpreter:Interpreter;budget:BudgetPort}|null{
+  recheck:()=>Promise<boolean>,background=false,previous?:IssueAssessment):{interpreter:Interpreter;budget:BudgetPort}|null{
   const raw=process.env.DOCKET_PROJECT_GRANTS;
   if(!raw || !facts.complete || policy.instructionsText) return null;
   const mode=background?"event":"manual";
@@ -95,7 +137,8 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
   const selected=selectModel("Standard",[{...p,mode:"Standard"}],[p.model],p.cost);
   if(!selected?.maxCost) return null;
   const current=()=>process.env.DOCKET_PROJECT_GRANTS===raw && Date.now()<p.expiresAt;
-  const binding=evidence(sources);
+  const fixed=committedUnits(facts,sources,policy,previous);
+  const binding=evidence(sources,fixed);
   const scope={area:"execution" as const,installationId};
   const issueTask="project:"+projectId+":"+issueId;
   const root=p.taskId ? issueTask+":"+p.taskId : issueTask;
@@ -110,7 +153,16 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
     },
     settle(){admittedLocally=false},release(){admittedLocally=false}
   };
-  const interpreter:Interpreter={role:"reviewer",modelVersion:p.model,async interpret(input){
+  const interpreter:Interpreter={role:"reviewer",modelVersion:p.model,
+    acceptsCached(value){
+      if(validateInterpretation(sources,value).length) return false;
+      for(const [id,units] of fixed){
+        const prior=value.candidates.filter(c=>c.sourceId===id).sort((a,b)=>a.unit-b.unit);
+        if(!isDeepStrictEqual(prior,units)) return false;
+      }
+      return true;
+    },
+    async interpret(input){
     if(!admittedLocally || !current() || input.issueKey!==issueKey || input.policyVersion!==policy.version ||
        !isDeepStrictEqual(input.sources,sources) || !await recheck()) return reject();
     const before=(await store.read<Ledger>(scope,"ledger"))?.value ?? initialLedger();
@@ -158,10 +210,11 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
       if(!live || !current() || live.safety.stopped || live.safety.stopEpoch!==job.stopEpoch ||
          !issueAllowed(live) || !admitted(live,job) || !live.jobs.some(j=>j.callId===callId && j.phase==="running")) return reject();
       sent=true;
-      const rawAnswer=await reviewCompletion(selected,"qa",{sources:binding.rows},m=>{meter=m});
+      const rawAnswer=await reviewCompletion(selected,"qa",{sources:binding.rows},m=>{meter=m},fixed.size>0);
       let decoded:Interpretation;
       try { decoded=binding.decode(rawAnswer); }
       catch { console.warn("Docket project rejected output",mode); return reject(); }
+      console.info("Docket project fixed units",mode,[...fixed.values()].flat().length);
       console.info("Docket project extracted",mode,decoded.candidates.length,decoded.claims.length,
         decoded.claims.filter(c=>c.relation==="withdrawal").length);
       if(current() && await recheck()) answer=decoded;

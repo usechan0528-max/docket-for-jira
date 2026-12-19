@@ -4,7 +4,7 @@ import {afterEach,expect,test,vi} from "vitest";
 import {RevisionStore} from "../src/forge/storage";
 import {projectInterpreter} from "../src/forge/project-model";
 import {analyzeIssue} from "../src/domain/requests/engine";
-import type {IssueFacts} from "../src/domain/requests/types";
+import type {IssueAssessment,IssueFacts} from "../src/domain/requests/types";
 import {initialLedger,type Ledger} from "../src/domain/runs";
 
 const sdk=vi.hoisted(()=>({list:vi.fn(),chat:vi.fn()}));
@@ -32,8 +32,8 @@ function fixture(){
   });
   const scope={area:"execution" as const,installationId:"site"};
   const current=vi.fn(async()=>true);
-  const run=async(f=facts)=>{
-    const ports=projectInterpreter(store,"private-user",f,policy,current);
+  const run=async(f=facts,previous?:IssueAssessment)=>{
+    const ports=projectInterpreter(store,"private-user",f,policy,current,false,previous);
     return ports && analyzeIssue(f,policy,{...ports,rootTaskId:"project:10:11"});
   };
   const result={candidates:[{sourceId:"s0",revision:"r0",unit:0,quote:text,kind:"review",assignment:"unknown",
@@ -180,4 +180,75 @@ test("a new grant cannot extend an active task",async()=>{
 test("separate versions remain identifiable in project output",async()=>{
   await fixture().run();
   expect(sdk.chat.mock.calls[0]?.[0].messages[0].content).toContain("Include the explicit version in each deliverable label");
+});
+
+test("a later reply cannot merge committed request units or redirect a claim to another unit",async()=>{
+  const {run,result,store,current}=fixture();
+  const c=result.candidates[0]!;
+  c.deliverable="First check";
+  result.candidates.push({...c,unit:1,deliverable:"Second check"});
+  const prior=(await run())!.assessment;
+  const later=structuredClone({...facts,sources:[...facts.sources]});
+  later.sources.push({...later.sources[0]!,id:"later",createdAt:"2026-01-02T00:00:00Z",
+    blocks:[{kind:"text",text:"Reported."}]});
+  enable({sourceHashes:[hash(text+" Reported.")]});
+  result.candidates.splice(1);
+  c.deliverable="Combined";
+  const next=(await run(later,prior))!.assessment;
+  expect(next.requests.map(r=>[r.id,r.deliverable])).toEqual(prior.requests.map(r=>[r.id,r.deliverable]));
+  const payload=JSON.parse(sdk.chat.mock.calls[1]![0].messages[1].content);
+  expect(payload.sources[0].fixedRequests.map((r:{unit:number})=>r.unit)).toEqual([0,1]);
+  expect(JSON.stringify(payload)).not.toMatch(/private-|First check|Second check/);
+  expect(payload.sources[1].fixedRequests).toBeUndefined();
+  const adapter=projectInterpreter(store,"private-user",later,policy,current,false,prior)!.interpreter;
+  const unit={sourceId:"private-id-0",revision:"private-rev",kind:"review" as const,assignment:"unknown" as const,
+    unit:0,quote:text,responderIds:[],deliverable:"First check"};
+  expect(adapter.acceptsCached?.({candidates:[unit],claims:[]})).toBe(false);
+  expect(adapter.acceptsCached?.({candidates:[unit,{...unit,unit:1,deliverable:"Second check"}],claims:[]})).toBe(true);
+});
+test.each(["revision","policy","scope","restricted"])("a different %s cannot inherit old units",async change=>{
+  const {run,result}=fixture();
+  const prior=(await run())!.assessment;
+  const next=structuredClone({...facts,sources:[...facts.sources]});
+  next.sources[0]!.createdAt="2026-01-03T00:00:00Z";
+  if(change==="revision") next.sources[0]!.revision="new";
+  if(change==="policy") prior.policyVersion="old";
+  if(change==="scope") prior.installationId="other";
+  if(change==="restricted"){
+    next.sources[0]!.visibility="restricted";
+    next.sources.push({...next.sources[0]!,id:"other",visibility:"public"});
+  }
+  result.candidates[0]!.deliverable="Updated";
+  expect((await run(next,prior))?.assessment.requests[0]?.deliverable).toBe("Updated");
+  expect(sdk.chat.mock.calls[1]![0].messages[1].content).not.toContain("fixedRequests");
+});
+test("locked units accept fresh claims and withdrawals but reject ambiguous renumbering",async()=>{
+  const {run,result,reply}=fixture();
+  const f=structuredClone({...facts,sources:[...facts.sources]});
+  f.sources[0]!.mentions=["peer"];
+  Object.assign(result.candidates[0]!,{kind:"approval",assignment:"single",responderIds:["u1"]});
+  const first=(await run(f))!.assessment;
+  const add=(id:string,quote:string,day:number)=>f.sources.push({...f.sources[0]!,id,authorId:"peer",mentions:[],
+    createdAt:new Date(Date.UTC(2026,0,day)).toISOString(),blocks:[{kind:"text",text:quote}]});
+  const claim={sourceId:"s1",revision:"r1",quote:"I approve.",request:{sourceId:"s0",unit:0},
+    relation:"fulfillment",outcome:"approved"};
+  const respond=(claims:unknown[],candidates:unknown[]=[])=>{
+    const answer=reply();
+    answer.choices[0]!.message.content=JSON.stringify({candidates,claims});
+    sdk.chat.mockResolvedValueOnce(answer);
+  };
+  add("reply",claim.quote,2);
+  enable({sourceHashes:[hash(text+" I approve.")]});
+  respond([claim]);
+  const second=(await run(f,first))!.assessment;
+  expect(second.requests[0]).toMatchObject({id:first.requests[0]!.id,state:"fulfilled",replyLinked:true});
+  add("withdrawal","I withdraw.",3);
+  enable({sourceHashes:[hash(text+" I approve. I withdraw.")]});
+  const withdrawal={sourceId:"s2",revision:"r2",quote:"I withdraw.",request:claim.request,relation:"withdrawal"};
+  respond([claim,withdrawal]);
+  const third=(await run(f,second))!.assessment;
+  expect(third.requests[0]).toMatchObject({id:first.requests[0]!.id,state:"needs_review",replyLinked:true});
+  f.sources.at(-1)!.revision="edit";
+  respond([claim],[{...result.candidates[0]!,unit:1}]);
+  expect((await run(f,third))?.assessment.status).toBe("held");
 });
