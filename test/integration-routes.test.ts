@@ -146,7 +146,9 @@ test("the live Jira action route permits private previews only and checks access
   if(!draft.ok) throw Error("draft failed");
   const {actionId}=draft.data as {actionId:string};
   expect(await act({action:"preview",actionId})).toMatchObject({ok:true,data:{writesEnabled:false,canConfirm:false}});
-  for(const action of ["confirm","convertConfirm","requestApproval","reconcile","get"])
+  expect(await act({action:"reconcile",actionId,draftVersion:2})).toMatchObject({ok:false,code:"STALE_DRAFT"});
+  expect(await act({action:"reconcile",actionId,draftVersion:1})).toMatchObject({ok:false,code:"NOT_AVAILABLE"});
+  for(const action of ["confirm","convertConfirm","requestApproval","get"])
     expect(await act({action,actionId})).toMatchObject({ok:false,code:"DISABLED"});
   fake.read=false;
   expect(await act({action:"preview",actionId})).toMatchObject({ok:false});

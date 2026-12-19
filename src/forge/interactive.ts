@@ -163,7 +163,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
     if(routeName==="workspace.call" && global)
       return workspaceHost(workspaceDeps(store,caller),caller,input);
     if(routeName==="jira.actions" && global) {
-      if(action!=="draft" && action!=="preview") return fail("DISABLED");
+      if(action!=="draft" && action!=="preview" && action!=="reconcile") return fail("DISABLED");
       return jiraActionsHost({
         gates:FIRST_INTEGRATION_GATES,revisions:store,jira:forgeJiraGateway(caller),
         resolver:forgeTargetResolver(caller),fields:forgeCurrentFields,createMeta:forgeCreateMeta,

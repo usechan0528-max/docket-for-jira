@@ -394,6 +394,7 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
       case "reconcile": {
         const d = await readDraft(deps.revisions, caller, c.actionId);
         if (!d) return fail("NOT_AVAILABLE");
+        if (c.draftVersion !== d.draftVersion) return fail("STALE_DRAFT");
         const ports = await actionDeps(deps, caller, targetOf(d.payload));
         if (!ports) return fail("NOT_AVAILABLE");
         const result = await reconcileAction({ caller: ctx, actionId: c.actionId, draftVersion: c.draftVersion }, ports);
