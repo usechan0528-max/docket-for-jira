@@ -11,8 +11,14 @@ const request=z.object({id:z.string(),kind:z.string(),deliverable:z.string(),res
   evidence:z.array(z.object({quote:z.string(),authorId:z.string().optional(),createdAt:z.string().optional()})).optional()});
 const check=z.object({trial:z.boolean().optional(),label:z.string().optional(),phase:z.string().nullable().optional(),
   jiraStatus:z.object({name:z.string()}).optional(),sections:z.record(z.string(),z.array(request)).nullable().optional()});
+const counts=z.object({pending:z.number(),current:z.number(),stale:z.number(),held:z.number(),failed:z.number(),excluded:z.number()});
+const status=z.object({state:z.string(),reasons:z.array(z.string()),discovering:z.boolean().optional(),counts:counts.optional(),
+  targetTotal:z.number().optional(),complete:z.boolean().optional(),lastCheckedAt:z.string().nullable().optional()});
 const settings=z.object({roles:z.array(z.string()).optional(),enabled:z.boolean(),paused:z.boolean(),version:z.number(),mode:z.string(),canEdit:z.boolean(),
-  policyVersion:z.number().int().positive().optional()});
+  policyVersion:z.number().int().positive().optional(),excludedLabels:z.array(z.string()).optional(),
+  dailyLimit:z.number().nullable().optional(),generation:z.number().optional(),status:status.optional()});
+const inventory=z.object({items:z.array(z.object({issueId:z.string(),issueKey:z.string(),phase:z.string(),statusCategory:z.string()})),
+  withheld:z.number(),total:z.number(),next:z.string().nullable(),discovering:z.boolean(),parked:z.number()});
 const activity=z.object({items:z.array(z.object({change:z.string(),requestId:z.string(),at:z.string(),
   from:z.string(),to:z.string(),policyVersion:z.string()}))});
 const waiting=z.array(z.object({accountId:z.string().optional(),requests:z.array(request)}));
@@ -163,11 +169,90 @@ function SolVerification({roles}:{roles:string[]}){
   </section>;
 }
 
+const REASONS:Record<string,string>={disabled:"Analysis is off",paused:"Paused · no new analysis or results",
+  limit_reached:"Daily limit reached · held issues wait until the next UTC day",initializing:"Discovering issues · not complete yet",
+  manual:"Manual mode · changed issues wait for Analyze now",active:"Automatic analysis is running"};
+const PHASES:[keyof z.infer<typeof counts>,string][]=[["current","Up to date"],["pending","Queued"],
+  ["stale","Waiting for Analyze now"],["held","On hold · budget or authorization"],["failed","Failed"],["excluded","Excluded by label"]];
+
+/** Operating state for everyone; project-wide counts only when the host returned them (admins). */
+export function AnalysisStatus({value}:{value:z.infer<typeof status>}) {
+  const c=value.counts;
+  return <section aria-label="Analysis status">
+    <h3>Analysis status</h3>
+    <ul>{value.reasons.map(r=><li key={r}>{REASONS[r] ?? r.replaceAll("_"," ")}</li>)}</ul>
+    {c && <>
+      <p role="status">{value.complete?"All tracked issues are up to date":
+        `${c.current} of ${value.targetTotal ?? c.current} tracked issues are up to date`}
+        {value.lastCheckedAt?<> · Last full check <time dateTime={value.lastCheckedAt}>{value.lastCheckedAt}</time></>:" · No full check yet"}</p>
+      <table><caption>Issues by analysis state</caption>
+        <thead><tr><th scope="col">State</th><th scope="col">Issues</th></tr></thead>
+        <tbody>{PHASES.map(([key,label])=><tr key={key}><th scope="row">{label}</th><td>{c[key]}</td></tr>)}</tbody>
+      </table>
+    </>}
+  </section>;
+}
+
+function AnalysisScope({data,run}:{data:z.infer<typeof settings>;run:(mutation:Record<string,unknown>)=>Promise<void>}) {
+  const [labels,setLabels]=useState((data.excludedLabels ?? []).join(", "));
+  const [limit,setLimit]=useState(data.dailyLimit==null?"":String(data.dailyLimit));
+  const parsedLimit=limit.trim()===""?null:Number(limit);
+  const validLimit=parsedLimit===null || (Number.isInteger(parsedLimit) && parsedLimit>=0 && parsedLimit<=100000);
+  return <form className="docket-fields" onSubmit={e=>{
+    e.preventDefault();
+    if(!validLimit) return;
+    void run({action:"settings.update",expectedVersion:data.version,dailyLimit:parsedLimit,
+      excludedLabels:[...new Set(labels.split(",").map(l=>l.trim()).filter(Boolean))]});
+  }}>
+    <label>Excluded labels (comma separated)
+      <input value={labels} maxLength={2000} onChange={e=>setLabels(e.target.value)} style={{display:"block"}}/></label>
+    <label>Daily analysis limit (blank for none)
+      <input value={limit} inputMode="numeric" aria-invalid={!validLimit} onChange={e=>setLimit(e.target.value)} style={{display:"block"}}/></label>
+    <button type="submit" disabled={!validLimit}>Save scope and limit</button>
+  </form>;
+}
+
+function Inventory() {
+  const [rows,setRows]=useState<z.infer<typeof inventory>["items"]>([]);
+  const [page,setPage]=useState<z.infer<typeof inventory>>();
+  const [withheld,setWithheld]=useState(0);
+  const [note,setNote]=useState("");
+  const [busy,setBusy]=useState(false);
+  async function load(cursor?:string) {
+    if(busy) return;
+    setBusy(true);setNote("");
+    try {
+      const next=inventory.parse(await hostCall("project.call",{action:"analysis.inventory",...(cursor?{cursor}:{})}));
+      setRows(cursor?[...rows,...next.items]:next.items);
+      setWithheld((cursor?withheld:0)+next.withheld);
+      setPage(next);
+    } catch {setNote("Tracked issues are not available. Check that analysis is on and that you administer this project.");}
+    finally {setBusy(false);}
+  }
+  return <section aria-label="Tracked issues">
+    <h3>Tracked issues</h3>
+    <p>Compare this list with a Jira search of the project. It shows keys and analysis state only.</p>
+    <div className="docket-tools">
+      <button type="button" disabled={busy} onClick={()=>void load()}>{page?"Reload tracked issues":"Show tracked issues"}</button>
+      {page?.next && <button type="button" disabled={busy} onClick={()=>void load(page.next!)}>Load more</button>}
+    </div>
+    {note && <p role="alert">{note}</p>}
+    {page && <p role="status">Showing {rows.length} of {page.total} tracked · {withheld} withheld · {page.parked} parked event(s)
+      {page.discovering && " · discovery not complete"}</p>}
+    {rows.length>0 && <table><caption>Tracked issues</caption>
+      <thead><tr><th scope="col">Issue</th><th scope="col">Analysis state</th><th scope="col">Jira status category</th></tr></thead>
+      <tbody>{rows.map(r=><tr key={r.issueId}><th scope="row">{r.issueKey}</th><td>{r.phase}</td><td>{r.statusCategory}</td></tr>)}</tbody>
+    </table>}
+  </section>;
+}
+
 export function ProjectSettings() {
   const {data,busy,run,feedback}=useProject(settings,"settings.view");
   return <>{feedback}{data?.canEdit && <section>
+    {data.status && <AnalysisStatus value={data.status}/>}
     <h3>Project analysis</h3>
-    <p>{!data.enabled?"Off":data.paused?"Paused":"Enabled"} · {data.mode}</p>
+    <p>{!data.enabled?"Off":data.paused?"Paused":"Enabled"} · {data.mode}
+      {data.generation!==undefined && <> · Authorization generation {data.generation}</>}</p>
     <div className="docket-tools">
       <button onClick={()=>void run({action:"settings.update",expectedVersion:data.version,enabled:!data.enabled})}>
         {data.enabled?"Disable analysis":"Enable analysis"}</button>
@@ -176,6 +261,8 @@ export function ProjectSettings() {
       <button onClick={()=>void run({action:"settings.update",expectedVersion:data.version,mode:data.mode==="manual"?"automatic":"manual"})}>
         {data.mode==="manual"?"Use automatic mode":"Use manual mode"}</button>
     </div>
+    <AnalysisScope key={data.version} data={data} run={run}/>
+    {data.enabled && <Inventory/>}
     <h3>Background access</h3>
     <p>Allow Docket to read shared issue content under your account for this project. Reauthorize after a stop or policy change.</p>
     <div className="docket-tools">
