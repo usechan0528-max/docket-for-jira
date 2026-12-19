@@ -18,7 +18,7 @@ const grant=z.strictObject({
   externalTransfer:z.literal("anthropic"),currency:z.literal("USD"),
   model:z.string().regex(/^claude-[a-z0-9-]+$/),inputRate:positive,outputRate:positive,
   maxInputTokens:positive,maxOutputTokens:positive,calls:positive,cost:positive,
-  expiresAt:positive,sourceHashes:z.array(hash).min(1).max(64)
+  taskId:z.string().regex(/^[a-z0-9-]{1,60}$/).optional(),expiresAt:positive,sourceHashes:z.array(hash).min(1).max(64)
 });
 const reject=():never=>{throw Error("PROJECT_MODEL_UNAVAILABLE")};
 const id=z.string().min(1).max(64);
@@ -38,12 +38,19 @@ function evidence(sources:ModelSource[]){
   const users=[...new Set(sources.flatMap(s=>[s.authorId,...s.mentions]))];
   const user=(account:string)=>"u"+users.indexOf(account);
   const rows=sources.map((s,i)=>({id:"s"+i,revision:"r"+i,authorId:user(s.authorId),
-    mentions:s.mentions.map(user),text:s.text}));
+    mentions:s.mentions.map(user),text:s.text.replace(/@\[([^\]]+)\]/g,(token,account:string)=>
+      s.mentions.includes(account) ? "@["+user(account)+"]" : token)}));
   const resolve=(key:string)=>sources[rows.findIndex(r=>r.id===key)] ?? reject();
-  function restore<T extends {sourceId:string;revision:string}>(item:T){
+  function restore<T extends {sourceId:string;revision:string;quote:string}>(item:T){
     const s=resolve(item.sourceId);
     if(!rows.some(row=>row.id===item.sourceId && row.revision===item.revision)) reject();
-    return {...item,sourceId:s.id,revision:s.revision};
+    const row=rows.find(r=>r.id===item.sourceId)!;
+    if(!row.text.includes(item.quote)) return reject();
+    const quote=item.quote.replace(/@\[(u\d+)\]/g,(token,alias:string)=>{
+      const account=s.mentions.find(a=>user(a)===alias);
+      return account ? "@["+account+"]" : token;
+    });
+    return {...item,sourceId:s.id,revision:s.revision,quote};
   }
   return {rows,decode(raw:unknown){
     const parsed=shape.parse(raw);
@@ -90,13 +97,14 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
   const current=()=>process.env.DOCKET_PROJECT_GRANTS===raw && Date.now()<p.expiresAt;
   const binding=evidence(sources);
   const scope={area:"execution" as const,installationId};
-  const root="project:"+projectId+":"+issueId;
+  const issueTask="project:"+projectId+":"+issueId;
+  const root=p.taskId ? issueTask+":"+p.taskId : issueTask;
   const version=digest(JSON.stringify([installationId,projectId,issueId,policy.version,p.model,sources]));
   const callId="interpret:"+version;
   let admittedLocally=false;
   const budget:BudgetPort={
     reserve(request){
-      if(!current() || request.rootTaskId!==root || admittedLocally) return {ok:false,reason:"BUDGET_HELD"};
+      if(!current() || request.rootTaskId!==issueTask || admittedLocally) return {ok:false,reason:"BUDGET_HELD"};
       admittedLocally=true;
       return {ok:true,reservationId:callId};
     },
@@ -119,9 +127,13 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
     const job:Job={rootTaskId:root,taskId:root,runId:callId,agentRunId:callId,skillRunId:callId,
       callId,teamId,inputVersion:version,action:"project:interpret",kind:"model",target:"reviewer",path:["reviewer"],
       sourceRefs:[issueId],stopEpoch:before.safety.stopEpoch,deadline:p.expiresAt};
+    const issueAllowed=(state:Ledger)=>admitted(state,{...job,taskId:issueTask},gate.now,gate.area);
     await store.transition(scope,"ledger",initialLedger(),state=>{
       gate.now=Date.now();
-      if(!current() || state.jobs.some(j=>j.callId===callId)) return reject();
+      if(!current() || !issueAllowed(state) || state.jobs.some(j=>j.callId===callId)) return reject();
+      // Another operator task may start only after the previous authorization has expired.
+      if(state.jobs.some(j=>j.rootTaskId!==root && (j.rootTaskId===issueTask ||
+        j.rootTaskId.startsWith(issueTask+":")) && j.deadline>gate.now)) return reject();
       // Older project jobs recorded the principal only on the matching budget reservation.
       // Backfill closed calls atomically, never reset their history or adopt ambiguous work.
       const calls=state.safety.calls.map(call=>{
@@ -144,7 +156,7 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
       if(!await recheck()) return reject();
       const live=(await store.read<Ledger>(scope,"ledger"))?.value;
       if(!live || !current() || live.safety.stopped || live.safety.stopEpoch!==job.stopEpoch ||
-         !admitted(live,job) || !live.jobs.some(j=>j.callId===callId && j.phase==="running")) return reject();
+         !issueAllowed(live) || !admitted(live,job) || !live.jobs.some(j=>j.callId===callId && j.phase==="running")) return reject();
       sent=true;
       const rawAnswer=await reviewCompletion(selected,"qa",{sources:binding.rows},m=>{meter=m});
       let decoded:Interpretation;
@@ -164,7 +176,7 @@ export function projectInterpreter(store:RevisionStore,accountId:string,facts:Is
           c.relation,c.outcome,c.targetVersion,c.scheduledDate])).sort()
       ])) : undefined;
       const completed=await store.transition(scope,"ledger",initialLedger(),state=>{
-        const allowed=!!answer && current();
+        const allowed=!!answer && current() && issueAllowed(state);
         const next=advanceRun(state,{type:"finish",callId,cost,meter:usage,result:allowed?{
           conclusion:"Interpretation validated "+progress,uncertainty:"Subject to project policy",
           nextAction:"Evaluate evidence",sourceIds:[issueId]}:null},{...gate,now:Date.now(),authorized:allowed});
