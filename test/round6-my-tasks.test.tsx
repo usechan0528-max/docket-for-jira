@@ -5,7 +5,8 @@ import {loadPersonal,submitTask} from "../ui/shell/PersonalPages";
 import {WorkView,workSnapshot} from "../ui/shell/WorkView";
 
 const invoke=vi.hoisted(()=>vi.fn());
-vi.mock("@forge/bridge",()=>({invoke}));
+const getContext=vi.hoisted(()=>vi.fn());
+vi.mock("@forge/bridge",()=>({invoke,view:{getContext}}));
 const row={itemId:"jira:42",kind:"jira",taskId:null,issueKey:"PAY-42",title:"Review <release>",
   status:"in_progress",jiraStatus:{name:"In review"},dueDate:"2026-12-19",due:"today",
   relations:[{type:"assigned"},{type:"promised"}],priority:{score:30,
@@ -38,6 +39,17 @@ test.each(snapshots)("renders the authorized $view snapshot without counting occ
 test("rejects duplicate work and missing projections",()=>{
   expect(workSnapshot.safeParse({...base,view:"board"}).success).toBe(false);
   expect(workSnapshot.safeParse({...base,view:"list",total:2,list:{rows:[row,row]}}).success).toBe(false);
+});
+
+test("only the calendar hint travels from Forge context to time-sensitive workspace calls",async()=>{
+  getContext.mockResolvedValue({timezone:"Asia/Seoul",accountId:"untrusted",cloudId:"other"});
+  invoke.mockResolvedValue({ok:true,data:{items:[]}});
+  await loadPersonal();
+  expect(invoke).toHaveBeenCalledWith("workspace.call",{action:"myTasks",timeZone:"Asia/Seoul",filters:{statuses:["todo","in_progress","done"]}});
+  await submitTask({action:"quickAdd",expectedVersion:0,input:{text:"Review today"}});
+  expect(invoke).toHaveBeenLastCalledWith("workspace.call",{action:"quickAdd",timeZone:"Asia/Seoul",
+    expectedVersion:0,input:{text:"Review today"},idempotencyKey:expect.any(String)});
+  getContext.mockReset();
 });
 
 test("reloads the saved server view and saves changes against the displayed settings version",async()=>{

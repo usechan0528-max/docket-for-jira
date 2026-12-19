@@ -37,8 +37,15 @@ type Mutation=
   | {action:"setAccess";expectedVersion:number;input:{taskId:string;mode:"none"|"teams";teamIds?:string[]}};
 
 async function request(route:"workspace.call"|"approval.call",payload:Record<string,unknown>) {
-  const {invoke}=await import("@forge/bridge");
-  const raw=await invoke<unknown>(route,payload);
+  const bridge=await import("@forge/bridge");
+  let timeZone:string|undefined;
+  if(route==="workspace.call" && ["myTasks","quickAdd","previewMyDay","applyMyDay"].includes(String(payload.action))) {
+    try {
+      const zone=(await bridge.view.getContext()).timezone;
+      if(typeof zone==="string" && zone.trim() && zone.length<=100) timeZone=zone.trim();
+    } catch { /* The workspace displays its UTC fallback when context is unavailable. */ }
+  }
+  const raw=await bridge.invoke<unknown>(route,timeZone ? {...payload,timeZone} : payload);
   const response=raw && typeof raw==="object" && "body" in raw ? raw.body : raw;
   const result=hostResult.parse(response);
   if(!result.ok) throw Error(result.code ?? "NOT_AVAILABLE");

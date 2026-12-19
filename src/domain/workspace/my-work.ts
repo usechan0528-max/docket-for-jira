@@ -16,6 +16,8 @@ import { mergeWorkItems, type JiraWorkItem, type WorkItem } from "./work-items.j
 /** Jira adapter port. Reads run as the viewer (asUser); canRead re-checks current access. */
 export interface JiraWorkPort {
   workItems(ctx: CallerContext): Promise<{ items: JiraWorkItem[]; complete: boolean }>;
+  /** Fresh viewer-scoped rows, including linked targets. Missing IDs are never readable. */
+  recheckWorkItems?(ctx: CallerContext, ids: string[]): Promise<{ items: JiraWorkItem[]; complete: boolean }>;
   canRead(ctx: CallerContext, issueId: string): Promise<boolean>;
 }
 
@@ -125,7 +127,26 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
     const canRead = readerFor(ctx);
     const fetched = await jira.workItems(ctx);
     const jiraItems: JiraWorkItem[] = [];
-    for (const item of fetched.items) if (await canRead(item.issueId)) jiraItems.push(item);
+    const sourceIds = new Set(fetched.items.map(item => item.issueId));
+    const ids = new Set(sourceIds);
+    for (const item of fetched.items) {
+      if (item.assigneeId === ctx.accountId) for (const link of item.links ?? []) ids.add(link.issueId);
+    }
+    const checked = await jira.recheckWorkItems?.(ctx, [...ids]);
+    const current = new Map((checked?.items ?? fetched.items).map(item => [item.issueId, item]));
+    for (const id of sourceIds) {
+      const item = current.get(id);
+      if (!item || prefs.excludedProjectIds.includes(item.projectId) || (!checked && !await canRead(id))) continue;
+      const links: NonNullable<JiraWorkItem["links"]>[number][] = [];
+      for (const link of item.links ?? []) {
+        if (item.assigneeId !== ctx.accountId || link.issueId === id || !ids.has(link.issueId)) continue;
+        const target = current.get(link.issueId);
+        if (target && prefs.excludedProjectIds.includes(target.projectId)) continue;
+        if (checked ? !target : !await canRead(link.issueId)) continue;
+        links.push({...link, assigneeId: target ? target.assigneeId : link.assigneeId ?? null});
+      }
+      jiraItems.push({...item, links});
+    }
     const readableRequests: AssessedRequest[] = [];
     for (const request of await requests.requestsFor(ctx)) if (await canRead(request.issueId)) readableRequests.push(request);
     const owned = (await ownedTasks(scope)).map(rev => rev.value);
@@ -150,7 +171,7 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
     }
     return {
       zone, now, today, settings, prefs, items: merged.items, unresolvedRequests: merged.unresolvedRequests,
-      jiraComplete: fetched.complete, book, candidates, owned
+      jiraComplete: fetched.complete && (checked?.complete ?? true), book, candidates, owned
     };
   }
 

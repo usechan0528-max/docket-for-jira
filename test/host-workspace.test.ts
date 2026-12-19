@@ -22,7 +22,7 @@ const ISSUES = [
     assigneeId: USER, priority: null, dueDate: null }
 ];
 
-function setup() {
+function setup(zone:string|null="Asia/Seoul") {
   const db = new DatabaseSync(":memory:");
   db.exec(schema);
   const revisions = new RevisionStore({
@@ -39,7 +39,7 @@ function setup() {
       async canRead(_ctx, issueId) { return readable(issueId); }
     }),
     requests: { async requestsFor() { return []; } },
-    timeZone: async () => "Asia/Seoul"
+    timeZone: async () => zone ?? undefined
   };
   return {
     db, jiraCalls, host: (payload: unknown, caller: Caller | null = who()) => workspaceHost(deps, caller, payload),
@@ -53,6 +53,21 @@ const data = <T>(result: unknown): T => {
   expect(result, JSON.stringify(result)).toMatchObject({ ok: true });
   return (result as { data: T }).data;
 };
+
+test("viewer calendar hints align Quick add, lists and My Day without changing identity or overriding a profile",async()=>{
+  const env=setup(null);
+  env.advance(15*3600000);
+  const hint={timeZone:"Asia/Seoul"};
+  const task=data<{id:string;dueDate:string}>(await env.host({...hint,action:"quickAdd",idempotencyKey:key(),input:{text:"Call today"}}));
+  expect(task.dueDate).toBe("2026-12-19");
+  expect(await env.host({...hint,action:"myTasks"})).toMatchObject({data:{today:"2026-12-19",assumedUtc:false}});
+  expect(await env.host({...hint,action:"previewMyDay"})).toMatchObject({data:{date:"2026-12-19"}});
+  expect(await env.host({...hint,action:"applyMyDay",expectedVersion:0,idempotencyKey:key(),
+    input:{date:"2026-12-19",itemIds:["task:"+task.id]}})).toMatchObject({ok:true});
+  expect(await env.host({action:"myTasks",timeZone:"Invalid/Place"})).toMatchObject({data:{today:"2026-12-18",assumedUtc:true}});
+  expect(await setup().host({action:"myTasks",timeZone:"America/New_York"})).toMatchObject({data:{timeZone:"Asia/Seoul"}});
+  expect(await env.host({...hint,action:"myTasks",accountId:OTHER})).toMatchObject({ok:false});
+});
 
 test("private task CRUD, checklist, recurrence, time entries and the timer are owner-only", async () => {
   const env = setup();

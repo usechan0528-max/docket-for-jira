@@ -262,41 +262,88 @@ export const forgeCurrentFields: CurrentFieldReader = {
 
 const CATEGORY: Readonly<Record<string, JiraWorkItem["status"]["category"]>> = { new: "new", indeterminate: "indeterminate", done: "done" };
 
-/** My Work items read as the user. canRead re-checks access per issue at query time. */
+function workLinks(raw: unknown): JiraWorkItem["links"] {
+  const links: NonNullable<JiraWorkItem["links"]>[number][] = [];
+  for (const value of Array.isArray(raw) ? raw : []) {
+    const link = obj(value);
+    const type = obj(link?.type);
+    const outward = obj(link?.outwardIssue);
+    const inward = obj(link?.inwardIssue);
+    if (!!outward === !!inward) continue;
+    const issueId = str((outward ?? inward)?.id);
+    if (!issueId || !NUMERIC.test(issueId)) continue;
+    // Jira administrators can rename or reverse link types. Only use known end labels.
+    const label = str(outward ? type?.outward : type?.inward)?.trim().toLowerCase();
+    if (label === "blocks" || label === "is blocked by") {
+      links.push({issueId, type: label === "blocks" ? "blocks" : "is_blocked_by"});
+    }
+  }
+  return links;
+}
+
+async function workPage(accountId: string, jql: string, token?: string) {
+  const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+    method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jql, fields: ["summary", "status", "assignee", "priority", "duedate", "project", "watches", "issuelinks"],
+      maxResults: 100, ...(token ? { nextPageToken: token } : {})
+    })
+  });
+  if (!response.ok) throw Error("NOT_AVAILABLE");
+  const body = obj(await response.json());
+  if (!Array.isArray(body?.issues)) throw Error("NOT_AVAILABLE");
+  const items: JiraWorkItem[] = [];
+  for (const raw of body.issues) {
+    const issue = obj(raw);
+    const fields = obj(issue?.fields);
+    const issueId = str(issue?.id), issueKey = str(issue?.key), projectId = str(obj(fields?.project)?.id);
+    if (!issueId || !NUMERIC.test(issueId) || !issueKey || !projectId || !fields) continue;
+    const status = obj(fields.status);
+    const watching = obj(fields.watches ?? fields.watcher)?.isWatching === true;
+    items.push({
+      issueId, issueKey, projectId, summary: str(fields.summary) ?? issueKey,
+      status: { name: str(status?.name) ?? "", category: CATEGORY[str(obj(status?.statusCategory)?.key) ?? ""] ?? "indeterminate" },
+      assigneeId: str(obj(fields.assignee)?.accountId), priority: str(obj(fields.priority)?.name), dueDate: str(fields.duedate),
+      watcherIds: watching ? [accountId] : [], links: workLinks(fields.issuelinks) ?? []
+    });
+  }
+  const next = str(body.nextPageToken);
+  return {items, next, valid: items.length === body.issues.length && (body.isLast !== false || !!next)};
+}
+
+/** Both passes run as the current user. Never carry a permission result between calls. */
 export function forgeJiraWorkPort(): JiraWorkPort {
   return {
-    async workItems() {
+    async workItems(ctx) {
       const items: JiraWorkItem[] = [];
-      let nextPageToken: string | undefined;
+      let token: string | undefined;
+      let complete = true;
+      const query = "(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND statusCategory != Done ORDER BY updated DESC";
       for (let page = 0; page < 5; page++) {
         try {
-          const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
-            method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" },
-            body: JSON.stringify({
-              jql: "(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser()) AND statusCategory != Done ORDER BY updated DESC",
-              fields: ["summary", "status", "assignee", "priority", "duedate", "project"], maxResults: 100,
-              ...(nextPageToken ? { nextPageToken } : {})
-            })
-          });
-          if (!response.ok) return { items, complete: false };
-          const body = obj(await response.json());
-          for (const raw of Array.isArray(body?.issues) ? body.issues : []) {
-            const issue = obj(raw);
-            const fields = obj(issue?.fields);
-            const issueId = str(issue?.id), issueKey = str(issue?.key), projectId = str(obj(fields?.project)?.id);
-            if (!issueId || !issueKey || !projectId || !fields) continue;
-            const status = obj(fields.status);
-            items.push({
-              issueId, issueKey, projectId, summary: str(fields.summary) ?? issueKey,
-              status: { name: str(status?.name) ?? "", category: CATEGORY[str(obj(status?.statusCategory)?.key) ?? ""] ?? "indeterminate" },
-              assigneeId: str(obj(fields.assignee)?.accountId), priority: str(obj(fields.priority)?.name), dueDate: str(fields.duedate)
-            });
-          }
-          nextPageToken = str(body?.nextPageToken) ?? undefined;
-          if (!nextPageToken) return { items, complete: true };
-        } catch { return { items, complete: false }; }
+          const result = await workPage(ctx.accountId, query, token);
+          items.push(...result.items);
+          complete &&= result.valid;
+          if (!result.next) return {items, complete};
+          token = result.next;
+        } catch { break; }
       }
-      return { items, complete: false };
+      return {items, complete: false};
+    },
+    async recheckWorkItems(ctx, ids) {
+      const items: JiraWorkItem[] = [];
+      // Bound the second pass to ten pages, with primary issues before dependency targets.
+      const batch = [...new Set(ids.filter(id => NUMERIC.test(id)))].slice(0, 1000);
+      let complete = batch.length === ids.length;
+      for (let index = 0; index < batch.length; index += 100) {
+        const group = batch.slice(index, index + 100);
+        try {
+          const result = await workPage(ctx.accountId, "id in (" + group.join(",") + ")");
+          items.push(...result.items.filter(item => group.includes(item.issueId)));
+          if (!result.valid || result.next) complete = false;
+        } catch { return {items, complete: false}; }
+      }
+      return {items, complete};
     },
     async canRead(_ctx, issueId) {
       if (!NUMERIC.test(issueId)) return false;
