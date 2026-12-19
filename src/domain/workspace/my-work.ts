@@ -35,6 +35,11 @@ export interface MyWorkDeps extends PrivateTaskDeps {
 
 export const CANDIDATES = "candidates";
 
+function candidateKey(item:Pick<TaskCandidate,"title"|"evidence"|"suggestedDueDate">){
+  const sources=item.evidence.map(e=>JSON.stringify([e.projectId,e.issueId,e.requestId,e.quote])).sort();
+  return digest([item.title.trim(),item.suggestedDueDate??null,sources]);
+}
+
 const FOLLOW_UP = "request-follow-up:";
 const followUpTitles: Record<AssessedRequest["kind"], string> = {
   approval: "Review an approval request", answer: "Prepare a reply", review: "Prepare review feedback",
@@ -642,9 +647,13 @@ export function createMyWork(deps: MyWorkDeps, tasks: ReturnType<typeof createPr
     for (let attempt = 0; attempt < 5; attempt++) {
       const book = await store.read<CandidateBook>(scope, CANDIDATES);
       const known = new Set((book?.value.items ?? []).map(c => c.id));
+      const discovered = new Set((book?.value.items ?? []).map(candidateKey));
       const now = clock.now();
       const fresh = valid.filter(p => {
         if (known.has(p.id) || p.evidence.some(e => e.requestId && linkedRequests.has(e.requestId))) return false;
+        const key=candidateKey(p);
+        if(discovered.has(key)) return false;
+        discovered.add(key);
         known.add(p.id);
         return true;
       })
