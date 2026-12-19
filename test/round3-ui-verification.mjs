@@ -209,6 +209,26 @@ try {
     if(payload.action==="setAccess") return ws.setTaskAccess(minaCtx,request);
     return {ok:true,data:{items:[]}};
   });
+  let readApproval=true;
+  let approvalDeadline=0;
+  const approvalCalls=[];
+  await page.exposeFunction("readInbox",payload=>{
+    approvalCalls.push(payload);
+    if(!readApproval) return {ok:false,code:"NOT_AVAILABLE"};
+    const item={id:"apr-1",status:"pending",action:"post_comment",risk:"medium",reason:"Review release",
+      target:{projectId:"10",issueKey:"PAY-142"},expiresAt:Date.now()+600000,requesterId:"Mina",
+      executor:{kind:"ai",userId:"Mina",agentId:"Reviewer"},visibility:"private",costEstimate:2,
+      revision:2,version:3,createdAt:Date.now()-1000,evidence:[],claimed:false,
+      history:[{kind:"revised",at:Date.now()-500,revision:2,actorId:"Mina",note:"Verify QA first"}],
+      requirements:[{id:"default",mode:"single",awaiting:["Mina"],approvedBy:[],satisfied:false}],
+      diff:[{field:"comment",before:null,after:"<script>untrusted</script>"}]};
+    if(payload.action==="get") {
+      approvalDeadline ||= Date.now()+1500;
+      const status=Date.now()>=approvalDeadline?"expired":"pending";
+      return {ok:true,data:{...item,expiresAt:approvalDeadline,status,targetChanged:true}};
+    }
+    return {ok:true,data:{items:[item],total:1}};
+  });
   await page.addInitScript(() => {
     window.__bridge = {
       callBridge: async (name, args) => {
@@ -230,7 +250,7 @@ try {
           return window.workspaceCall(args.payload);
         }
         if (name === "invoke" && args.functionKey === "approval.call") {
-          return { ok: true, data: { items: [], total: 0 } };
+          return window.readInbox(args.payload);
         }
         return { ok: false };
       }
@@ -477,6 +497,23 @@ try {
   await button("Back to workspace").click();
   await page.getByRole("heading", { name: "My Workspace" }).waitFor();
 
+  await button("Approval Inbox").click();
+  await page.getByLabel("Show requests").selectOption("awaiting_me");
+  await button("Review changes").click();
+  await page.getByText(/Jira target has changed/).waitFor();
+  assert.deepEqual(approvalCalls.at(-1),{action:"get",requestId:"apr-1"});
+  assert.ok(approvalCalls.some(c=>c.filter==="awaiting_me"));
+  assert.doesNotMatch(await page.locator("body").innerText(),/Waiting on Mina/);
+  await page.getByText("Verify QA first").waitFor();
+  await page.getByText("<script>untrusted</script>",{exact:true}).waitFor();
+  await checkViewports("Approval details");
+  await page.getByText("expired",{exact:true}).waitFor();
+  readApproval=false;
+  await button("Refresh approvals").click();
+  await page.getByRole("alert").waitFor();
+  assert.doesNotMatch(await page.locator("body").textContent(),/Verify QA first|untrusted|Review release/);
+  await button("Back to workspace").click();
+
   // Density Compact/Comfortable + Keyboard dialog Escape focus restoration
   const mainShell = page.getByRole("main");
   assert.equal(await mainShell.getAttribute("data-density"), "comfortable");
@@ -573,6 +610,7 @@ try {
     themesVerified: ["light", "dark"],
     densitiesVerified: ["comfortable", "compact"],
     checksPassed: [
+      "approval_filters_detail_target_change_and_revocation",
       "personal_checklist_manual_time_and_occurrence_history",
       "my_tasks_project_inclusion_importance_and_capacity",
       "verified_request_follow_up_preview_and_accept",

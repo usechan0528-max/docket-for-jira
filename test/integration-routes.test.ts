@@ -26,6 +26,20 @@ function fixture() {
   return {store,call:(module:string,route:string,input:unknown,ctx:unknown=context)=>
     interactive(store,"docket-"+module,ctx,route,input)};
 }
+test("inbox permits only scoped read filters and detail, never decisions or client scopes",async()=>{
+  const {call}=fixture();
+  for(const page of ["global","project"]){
+    for(const filter of ["awaiting_me","requested_by_me","all"]){
+      expect(await call(page,"approval.call",{action:"list",filter})).toMatchObject({ok:true,data:{total:0}});
+    }
+    for(const input of [{action:"list",filter:"other"},{action:"get",scope:{kind:"personal"},requestId:"a"},
+      {action:"decide",decision:"approve",requestId:"a",expectedVersion:1,idempotencyKey:"fake-key-1"},
+      {action:"cancel",requestId:"a",expectedVersion:1,idempotencyKey:"fake-key-2"}]){
+      expect(await call(page,"approval.call",input)).toMatchObject({ok:false});
+    }
+  }
+});
+
 test("routes bind project and issue identity and never expose writes or guardian",async()=>{
   const {call}=fixture();
   expect(await call("global","project.call",{action:"settings.view"})).toMatchObject({ok:false});

@@ -20,6 +20,14 @@ const team = z.object({teamId:z.string(),name:z.string().optional(),
 const approval = z.object({
   id:z.string(), status:z.string(), action:z.string(), risk:z.string(), reason:z.string(),
   target:z.object({projectId:z.string(),issueKey:z.string().optional()}),
+  revision:z.number().int().positive().optional(),version:z.number().int().positive().optional(),
+  requesterId:z.string().optional(),visibility:z.enum(["private","team","project"]).optional(),
+  executor:z.object({kind:z.enum(["user","ai"]),userId:z.string(),agentId:z.string().optional()}).optional(),
+  costEstimate:z.number().nonnegative().nullish(),createdAt:z.number().optional(),
+  targetChanged:z.boolean().optional(),claimed:z.boolean().optional(),
+  evidence:z.array(z.object({sourceId:z.string(),revision:z.string()})).default([]),
+  history:z.array(z.object({actorId:z.string(),kind:z.string(),revision:z.number().int(),at:z.number(),
+    note:z.string().optional(),agentId:z.string().optional()})).default([]),
   expiresAt:z.number(), requirements:z.array(z.object({
     id:z.string(), mode:z.enum(["single","all","any","sequential"]), satisfied:z.boolean(),
     approvedBy:z.array(z.string()), awaiting:z.array(z.string())
@@ -72,8 +80,15 @@ async function loadTaskList() {
 export async function loadTasks() {
   return (await loadTaskList()).items;
 }
-export async function loadApprovals() {
-  return z.object({items:z.array(approval)}).parse(await request("approval.call",{action:"list"})).items;
+type ApprovalFilter="all"|"awaiting_me"|"requested_by_me";
+export async function loadApprovals(filter:ApprovalFilter="all") {
+  const payload=filter==="all"?{action:"list"}:{action:"list",filter};
+  return z.object({items:z.array(approval)}).parse(await request("approval.call",payload)).items;
+}
+async function loadApproval(requestId:string) {
+  const item=approval.extend({targetChanged:z.boolean()}).parse(await request("approval.call",{action:"get",requestId}));
+  if(item.id!==requestId) throw Error("NOT_AVAILABLE");
+  return [item];
 }
 export async function submitTask(input:Mutation) {
   await request("workspace.call",{...input,idempotencyKey:crypto.randomUUID()});
@@ -439,7 +454,33 @@ export function MyTasks() {
 
 const show=(v:unknown)=>v==null?"—":typeof v==="string"?v:JSON.stringify(v);
 const approvalModes={single:"Single",all:"All",any:"Any one",sequential:"In order"};
-export function ApprovalList({items}:{items:Approval[]}) {
+function ApprovalDetails({item}:{item:Approval}) {
+  const executor=item.executor;
+  return <section aria-label="Request details">
+    <p>Request {item.id} · Revision {item.revision} · Version {item.version}</p>
+    <p>Requested by {item.requesterId} · Visibility {item.visibility}</p>
+    {executor && <p>Executor · {executor.kind==="ai" ? "AI "+(executor.agentId ?? "agent")+" for " : ""}{executor.userId}</p>}
+    <p>Estimated cost · {item.costEstimate ?? "Not provided"}</p>
+    {item.createdAt!==undefined && <p>Created {new Date(item.createdAt).toLocaleString("en")}</p>}
+    {item.claimed && <p>Claimed for execution. Completion has not been verified here.</p>}
+    {item.evidence.length>0 && <ul aria-label="Evidence">{item.evidence.map((e,i)=>
+      <li key={i}>{e.sourceId} · Revision {e.revision}</li>)}</ul>}
+    <h3>Proposed changes</h3>
+    {!item.diff.length && <p>No field changes to display.</p>}
+    {item.diff.map((d,i)=><div key={i}>
+      <strong>{d.field}</strong>
+      <dl><dt>Before</dt><dd style={{whiteSpace:"pre-wrap"}}>{show(d.before)}</dd>
+        <dt>After</dt><dd style={{whiteSpace:"pre-wrap"}}>{show(d.after)}</dd></dl>
+    </div>)}
+    {item.history.length>0 && <><h3>Request history</h3>
+      <ol>{item.history.map((h,i)=><li key={i}>
+        {h.kind.replaceAll("_"," ")} · {h.actorId}{h.agentId && " · "+h.agentId} · Revision {h.revision}
+        {" · "}{new Date(h.at).toLocaleString("en")}{h.note && <p>{h.note}</p>}
+      </li>)}</ol></>}
+  </section>;
+}
+
+export function ApprovalList({items,onReview}:{items:Approval[];onReview?:(id:string)=>void}) {
   if(!items.length) return <StatusNote title="No approvals to show">Only requests you can access appear here.</StatusNote>;
   return <ul style={listStyle}>{items.map(item=>{
     return <li key={item.id} style={rowStyle}>
@@ -449,7 +490,8 @@ export function ApprovalList({items}:{items:Approval[]}) {
         <span>{item.risk} risk</span>
       </div>
       <p>{item.reason}</p>
-      {item.status==="pending" && <ul aria-label="Approval requirements" style={listStyle}>
+      {item.targetChanged && <p role="status">The Jira target has changed. These changes describe an earlier version.</p>}
+      {!onReview && !item.targetChanged && item.status==="pending" && <ul aria-label="Approval requirements" style={listStyle}>
         {item.requirements.map(rule=><li key={rule.id} className="docket-fields">
           <strong>{rule.id==="default" ? "Requester confirmation" : approvalModes[rule.mode]+" · "+rule.id}</strong>
           {rule.satisfied && <span className="docket-scope">Satisfied</span>}
@@ -458,18 +500,47 @@ export function ApprovalList({items}:{items:Approval[]}) {
         </li>)}
       </ul>}
       <p>Expires {new Date(item.expiresAt).toLocaleString("en")}</p>
-      <details><summary>Review changes</summary>
-        {item.diff.map((d,i)=><p key={i}><strong>{d.field}</strong> {show(d.before)} → {show(d.after)}</p>)}
-      </details>
+      {onReview ? <button type="button" onClick={()=>onReview(item.id)}>Review changes</button>
+        : <ApprovalDetails item={item}/>}
     </li>;
   })}</ul>;
 }
 export function ApprovalInbox() {
-  const {data,refresh,notice}=usePage(loadApprovals, "approvals");
+  const [filter,setFilter]=useState<ApprovalFilter>("all");
+  const [selected,select]=useState("");
+  return <ApprovalResults key={selected+"-"+filter} filter={filter} setFilter={setFilter} selected={selected} select={select}/>;
+}
+
+function ApprovalResults({selected,select,filter,setFilter}:{
+  selected:string;select:(id:string)=>void;filter:ApprovalFilter;setFilter:(filter:ApprovalFilter)=>void
+}) {
+  const load=useCallback(()=>selected ? loadApproval(selected) : loadApprovals(filter),[selected,filter]);
+  const {data,refresh,notice}=usePage(load, "approvals");
+  useEffect(()=>{
+    if(!data) return;
+    const now=Date.now();
+    let next=Infinity;
+    for(const item of data) {
+      if(!item.claimed && ["pending","changes_requested","approved"].includes(item.status) && item.expiresAt>now)
+        next=Math.min(next,item.expiresAt);
+    }
+    if(!Number.isFinite(next)) return;
+    const timer=setTimeout(()=>void refresh(),Math.min(next-now,2147483647));
+    return ()=>clearTimeout(timer);
+  },[data,refresh]);
   return <>
     <header><h2>Approval Inbox</h2><button type="button" onClick={()=>void refresh()}>Refresh approvals</button></header>
     <p>Read only. Decisions and Jira changes are disabled.</p>
+    {selected ? <button type="button" onClick={()=>select("")}>Back to requests</button> :
+      <label>Show requests<select value={filter} onChange={e=>setFilter(e.target.value as ApprovalFilter)}>
+        <option value="all">All accessible requests</option>
+        <option value="awaiting_me">Awaiting me</option>
+        <option value="requested_by_me">Requested by me</option>
+      </select></label>}
     {notice}
-    {data && <div className="docket-reveal"><ApprovalList items={data}/></div>}
+    {data && <div className="docket-reveal" style={{overflowWrap:"anywhere"}}>
+      {!selected && <p role="status">{data.length} {data.length===1?"request":"requests"}</p>}
+      <ApprovalList items={data} onReview={selected?undefined:select}/>
+    </div>}
   </>;
 }
