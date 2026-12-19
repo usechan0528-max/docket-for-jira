@@ -1,0 +1,169 @@
+{
+  "round": "round-5-live-a",
+  "owner": "Agent A",
+  "branch": "codex/round-5-live-a",
+  "baseCommit": "c76cc5bc26e8413ee4bd80a06a210da75121c2e0",
+  "recordedAt": "2026-12-19T07:25:00Z",
+  "environment": {
+    "name": "r5-live-a",
+    "id": "a7001aee-75b1-4669-9b62-c3813b847f8d",
+    "type": "DEVELOPMENT",
+    "build": "2.2.0",
+    "revision": "f1ed7a1499f65c816eff6e5779bd3ad22d5d9bcb",
+    "deployedAt": "2026-12-19T07:15:04.631Z",
+    "package": "node scripts/forge-package.mjs --openai-trial",
+    "manifestEgress": ["https://api.openai.com"],
+    "scopes": ["read:jira-work", "storage:app"],
+    "variables": { "OPENAI_API_KEY": "encrypted, set by the coordinator, never read or replaced by this worker" },
+    "runtimeGrants": "none set (DOCKET_REVIEW_GRANT, DOCKET_SOL_GRANTS, DOCKET_TEST_CONTROLS, OPENAI_QA_INSTALLATION, DOCKET_SOL_UNTIL all unset)",
+    "installations": {
+      "QA": { "site": "docket-jira-qa-2026.atlassian.net", "project": "DVQ", "installationId": "119b53c3-ebc1-4376-8969-b69ad0da32dc", "majorVersion": 2, "status": "Up-to-date" },
+      "Dev": { "site": "docket-jira-dev-2026.atlassian.net", "project": "DVD", "installationId": "32eac300-4762-4847-99a8-239992a6aa87", "majorVersion": 2, "status": "Up-to-date" }
+    },
+    "earlierDeployments": [
+      { "at": "2026-12-19T06:58:03.875Z", "build": "2.0.0", "revision": "c76cc5bc26e8413ee4bd80a06a210da75121c2e0", "by": "coordinator" },
+      { "at": "2026-12-19T07:06:58.045Z", "build": "2.1.0", "revision": "c76cc5bc26e8413ee4bd80a06a210da75121c2e0", "by": "coordinator (encrypted key applied)" }
+    ]
+  },
+  "budget": { "limitUsd": 8, "priorRound5SpendUsd": 0, "modelCalls": 0, "spentUsd": 0, "reservedUnknownUsd": 0, "remainingUsd": 8,
+    "note": "No model call was made by this worker. The limit is an instruction, not a provider-side cap." },
+  "liveMutations": { "jira": 0, "settings": 0, "grants": 0, "testControls": 0,
+    "note": "No Jira issue, comment, project setting, background grant, role or test control was created or changed on either site." },
+  "sharedWindow": { "status": "released without use", "handoff": ".forge/r5-handoff/A-restored.txt" },
+  "blocker": {
+    "summary": "This worker's browser session is not signed in to Atlassian. Both sites redirect to id.atlassian.com and /rest/api/3/myself returns 401. The worker may not enter credentials.",
+    "observedAt": "2026-12-19T07:16:30Z",
+    "requiredIntervention": "The owner signs in to both test sites in the worker's browser pane (administrator, and a separate member session), or names another signed-in browser for this worker to use."
+  },
+  "localEvidence": {
+    "note": "Fake Jira, fake model and fake clock. This is not live evidence and passes no live case.",
+    "revision": "f1ed7a1499f65c816eff6e5779bd3ad22d5d9bcb",
+    "check": "npm run check: Node 338 pass, Vitest 94 files / 546 tests pass, pytest 70 pass",
+    "integration": "npm run test:integration: pass (local browser harness, liveJiraSiteVerified=false)"
+  },
+  "results": [
+    {
+      "id": "TC-A-M02",
+      "status": "Blocked",
+      "sites": { "QA": "Blocked", "Dev": "Blocked" },
+      "build": "2.2.0",
+      "revision": "f1ed7a1499f65c816eff6e5779bd3ad22d5d9bcb",
+      "role": "none exercised (planned: project administrator as team owner)",
+      "preconditions": "Signed-in owner session, personal Release Review team, R5A issue, review grant bound to installation, owner, team, project, issue and generation with an expiry.",
+      "expected": "팀방 한 개에서 지시 → QA 검토 → PM 종합 → 원문 이동. 작업 중·완료·부분 실패 및 재시도 표시. 결과를 고정 문구로 대체하지 않음",
+      "actual": "Not run on either site. Deployed and installed only.",
+      "executionCounts": { "reviewsStarted": 0, "modelCalls": 0 },
+      "budget": "USD 0 spent",
+      "evidence": "evidence/deployment.txt",
+      "localEvidence": ["test/review-runtime.test.ts", "test/host-release-review.test.ts", "test/release-room.test.tsx", "test/review-grant.test.ts", "test/round5-test-controls.test.ts"],
+      "defectsFixedLocally": [
+        "A review parked without model access, or left working after a delivery ended mid-stage, could never resume (b1f76e1).",
+        "The room showed no stage state, retry, report, source link or call count (b1f76e1).",
+        "A QA retry after a failed model call was refused as a duplicate operation and shown as a usage limit (f1ed7a1).",
+        "The review grant accepted Anthropic only, while this environment permits OpenAI egress only; the grant now names its provider (f1ed7a1)."
+      ],
+      "openFindings": [
+        "The room does not reload a review after the page is reopened; starting the same issue again returns the existing task.",
+        "Opening the Jira source through router.open is untested on a live site."
+      ],
+      "blocker": "No signed-in Jira session for this worker.",
+      "restored": true,
+      "restoration": "Nothing was changed."
+    },
+    {
+      "id": "TC-A-M10",
+      "status": "Blocked",
+      "sites": { "QA": "Blocked", "Dev": "Blocked", "Clean": "Blocked" },
+      "build": "production 2.0.0 (link target, per coordinator)",
+      "revision": "7ab044ce1390b943603723a83a961f5fb299a562 (per .forge/r5-handoff/readiness.md, not verified by this worker)",
+      "role": "none",
+      "preconditions": "Independent human reviewer, uninstalled site docket-r5-clean-2026.atlassian.net, frozen English guide and verified link.",
+      "expected": "심사자 설치 링크와 권한별 영문 안내, 재현할 실제 예시, 새 입력 테스트, 오류 복구 절차를 검증한다",
+      "actual": "Not run. The coordinator owns the single blind reviewer session and asked this worker not to start a second installation. No reviewer record has been received.",
+      "independentTester": false,
+      "cleanInstall": false,
+      "cleanSiteEvidence": "",
+      "evidence": "",
+      "prepared": ["docs/submission/REVIEWER_INSTALL.md (draft with troubleshooting table; the frozen guide given to the reviewer is .forge/r5-handoff/reviewer.md)"],
+      "openFindings": [
+        "The frozen guide and this draft name different menu paths for the project page and settings; neither has been checked on a clean site.",
+        "The frozen guide has no troubleshooting section."
+      ],
+      "blocker": "No independent reviewer record on a clean site.",
+      "restored": true,
+      "restoration": "Nothing was changed. The clean site was not opened."
+    },
+    {
+      "id": "TC-A-T01",
+      "status": "Blocked",
+      "sites": { "QA": "Blocked", "Dev": "Blocked", "Clean": "Blocked" },
+      "build": "production 2.0.0 (link target, per coordinator)",
+      "revision": "7ab044ce1390b943603723a83a961f5fb299a562 (not verified by this worker)",
+      "role": "none",
+      "preconditions": "Same as TC-A-M10. QA and Dev already hold four installations of this app and cannot count as clean.",
+      "expected": "두 번째 테스트 환경에서 안내만으로 설치·연결·이슈 조회 성공. 임의의 프로젝트명과 키로 재현",
+      "actual": "Not run. An added installation on QA or Dev is not a clean installation and is not counted.",
+      "independentTester": false,
+      "cleanInstall": false,
+      "cleanSiteEvidence": "",
+      "evidence": "",
+      "blocker": "No clean-site installation record.",
+      "restored": true,
+      "restoration": "Nothing was changed."
+    },
+    {
+      "id": "TC-A-T03",
+      "status": "Blocked",
+      "sites": { "QA": "Blocked", "Dev": "Blocked" },
+      "build": "2.2.0",
+      "revision": "f1ed7a1499f65c816eff6e5779bd3ad22d5d9bcb",
+      "role": "none exercised",
+      "preconditions": "As TC-A-M02, plus DOCKET_TEST_CONTROLS with a QA fault for attempt 1.",
+      "expected": "QA 결과가 PM 입력에 연결된다. QA 중단 시 PM은 근거를 꾸며내지 않는다. 이중 클릭으로 업무 중복 0건",
+      "actual": "Not run on either site.",
+      "executionCounts": { "reviewsStarted": 0, "qaCalls": 0, "pmCalls": 0, "duplicates": "not measured" },
+      "budget": "USD 0 spent",
+      "evidence": "evidence/deployment.txt",
+      "localEvidence": ["test/round5-test-controls.test.ts (QA fault: 0 provider calls, PM blocked, no QA result; retry: QA 1 call, PM 1 call, ledger unknown/settled/settled)", "test/review-runtime.test.ts"],
+      "blocker": "No signed-in Jira session for this worker.",
+      "restored": true,
+      "restoration": "Nothing was changed."
+    },
+    {
+      "id": "TC-A-T06",
+      "status": "Blocked",
+      "sites": { "QA": "Blocked", "Dev": "Blocked" },
+      "build": "2.2.0",
+      "revision": "f1ed7a1499f65c816eff6e5779bd3ad22d5d9bcb",
+      "role": "none exercised",
+      "preconditions": "At least 25 R5A issues per site including one closed issue, analysis enabled, background reads allowed, DOCKET_TEST_CONTROLS with events for the project.",
+      "expected": "25건 이상, 과거 완료 건, 중복·역순·유실 이벤트, 중지와 재개를 시험한다. 목록 대조 후 누락 0건",
+      "actual": "Not run on either site. No R5A issue was created.",
+      "executionCounts": { "issuesCreated": 0, "deliveriesHeld": 0, "replayed": 0 },
+      "evidence": "evidence/deployment.txt",
+      "localEvidence": ["test/round5-test-controls.test.ts (hold, reversed and doubled replay, discard, reconcile: one result per issue)", "test/host-project-events.test.ts", "test/host-project.test.ts (inventory)"],
+      "openFindings": ["A closed issue cannot be back-dated 60 days through the Jira API; the live fixture can only be a closed issue created during the window."],
+      "blocker": "No signed-in Jira session for this worker.",
+      "restored": true,
+      "restoration": "Nothing was changed."
+    },
+    {
+      "id": "TC-B-M03",
+      "status": "Blocked",
+      "sites": { "QA": "Blocked", "Dev": "Blocked" },
+      "build": "2.2.0",
+      "revision": "f1ed7a1499f65c816eff6e5779bd3ad22d5d9bcb",
+      "role": "none exercised",
+      "preconditions": "As TC-A-T06. Verifying the invocation limit needs more than 50 eligible issues and the delivery log.",
+      "expected": "프로젝트 자동 분석을 활성화하고 탐색 중·최신·실패·한도 보류를 구분. 중지·재개, 변경분 재분석과 단일 이슈 Analyze now 제공",
+      "actual": "Not run on either site. The deployed build contains the c76cc5b invocation-limit fix (source ancestry only); its behaviour was not observed live.",
+      "executionCounts": { "analyses": 0 },
+      "evidence": "evidence/deployment.txt",
+      "localEvidence": ["test/round5-test-controls.test.ts (60 issues: attempts plus retry allowance never above 50 per invocation)", "test/round5-project-status.test.tsx", "test/host-project.test.ts"],
+      "eventReplayForBM07": "Not produced. No delivery was replayed live.",
+      "blocker": "No signed-in Jira session for this worker.",
+      "restored": true,
+      "restoration": "Nothing was changed."
+    }
+  ]
+}

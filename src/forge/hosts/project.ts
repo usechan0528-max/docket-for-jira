@@ -300,6 +300,7 @@ const payload = z.discriminatedUnion("action", [
     reviewers: z.array(accountId).max(50).optional()
   }).strict(),
   z.object({ action: z.literal("analysis.status"), issueId: issueId.optional() }),
+  z.strictObject({ action: z.literal("analysis.inventory"), cursor: z.string().regex(/^\d{1,6}$/).optional() }),
   z.object({ action: z.literal("analysis.analyzeNow"), issueId }),
   z.object({ action: z.literal("waitingOn"), tab: z.enum(["others", "me", "team"]), timeZone: z.string().min(1).max(64).optional() }),
   z.object({ action: z.literal("completionCheck"), issueId: issueId.optional() }),
@@ -431,8 +432,10 @@ async function invoke(deps: ProjectHostDeps, caller: Caller, projectId: string, 
     runtime, access, clock: deps.clock, state, ...(deps.directory ? { directory: deps.directory } : {})
   });
 
-  const result = await act(deps, caller, input, runtime, service, access);
+  let result = await act(deps, caller, input, runtime, service, access, tracking.value.parked.length);
   if (!result.ok) return result;
+  // The stop generation scopes operator grants; only an admin of this project sees it.
+  if (input.action === "settings.view" && admin) result = ok({ ...result.data as object, generation: s.generation });
 
   // Persist: settings (CAS on the loaded revision), shared review state, personal state, tracking, cache.
   const out = service.exportState();
@@ -468,8 +471,10 @@ async function invoke(deps: ProjectHostDeps, caller: Caller, projectId: string, 
   return result;
 }
 
+const INVENTORY_PAGE = 25;
+
 async function act(deps: ProjectHostDeps, caller: Caller, input: Parsed, runtime: ProjectRuntime,
-  service: ProjectReviewService, access: ReviewAccessPort): Promise<HostResult<unknown>> {
+  service: ProjectReviewService, access: ReviewAccessPort, parkedCount = 0): Promise<HostResult<unknown>> {
   const viewer = caller.accountId;
   const admin = await access.isProjectAdmin(viewer);
   // Show totals only when every contributing issue can be revalidated in this invocation.
@@ -511,6 +516,32 @@ async function act(deps: ProjectHostDeps, caller: Caller, input: Parsed, runtime
       // Project-wide counts are admin-only; other viewers see the operating state.
       return ok(await canSeeTotals() ? { ...base, counts: status.counts, targetTotal: status.targetTotal,
         complete: status.complete, lastCheckedAt: status.lastCheckedAt } : base);
+    }
+    case "analysis.inventory": {
+      // Tracked issue ids and phases for an admin to compare with a Jira listing. No content,
+      // requests or counts beyond the page; an issue the admin cannot browse now is withheld.
+      if (!admin) return fail();
+      if (!runtime.settings().enabled) return fail("DISABLED");
+      const tracked = runtime.exportRecord();
+      const all = [...tracked.issues].sort((a, b) => Number(a.issueId) - Number(b.issueId));
+      const offset = Number(input.cursor ?? 0);
+      const page = all.slice(offset, offset + INVENTORY_PAGE);
+      const items: { issueId: string; issueKey: string; phase: IssuePhase; statusCategory: string }[] = [];
+      for (let i = 0; i < page.length; i += 5) {
+        const answers = await Promise.all(page.slice(i, i + 5).map(issue =>
+          deps.permissions.issue(viewer, issue.issueId).catch(() => null)));
+        answers.forEach((permission, index) => {
+          const issue = page[i + index]!;
+          if (permission?.browse && permission.projectId === caller.projectId) {
+            items.push({ issueId: issue.issueId, issueKey: permission.issueKey, phase: issue.phase,
+              statusCategory: issue.statusCategory });
+          }
+        });
+      }
+      const status = runtime.status();
+      return ok({ items, withheld: page.length - items.length, total: all.length,
+        next: offset + INVENTORY_PAGE < all.length ? String(offset + INVENTORY_PAGE) : null,
+        discovering: status.discovering, lastCheckedAt: status.lastCheckedAt, parked: parkedCount });
     }
     case "analysis.analyzeNow": {
       if (!(await access.canReadIssue(viewer, input.issueId))) return fail();
