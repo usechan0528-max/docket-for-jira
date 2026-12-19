@@ -39,14 +39,23 @@ export const rulesOnly:Pick<ProjectHostDeps,"budget"|"interpreter"|"clock">={
   clock:now,interpreter:{role:"reviewer",modelVersion:"disabled",interpret:disabled},
   budget:{reserve:()=>({ok:false,reason:"BUDGET_HELD"}),settle:disabled,release:disabled}
 };
-type Grant={accountId:string;epoch:number;generation:number};
+type Grant={accountId:string;epoch:number|string;generation:number};
 const resource="project:offline-reader";
 const project=(installationId:string,projectId:string)=>({area:"project" as const,installationId,projectId});
-async function epoch(store:RevisionStore,installationId:string,projectId:string) {
+async function projectFence(store:RevisionStore,installationId:string,projectId:string) {
   const row=await store.read<Ledger>({area:"execution",installationId},"ledger");
   const {controls,safety}=row?.value ?? initialLedger();
   if(safety.stopped || (controls && stopCheck(controls)({kind:"project",installationId,projectId}))) return null;
-  return controls?.stopEpoch ?? safety.stopEpoch;
+  const projectKey=scopeKey({kind:"area",area:{kind:"project",installationId,projectId}});
+  const installKey=scopeKey({kind:"installation"});
+  return {
+    legacy:controls?.stopEpoch ?? safety.stopEpoch,
+    scoped:JSON.stringify([safety.stopEpoch,controls?.scopes[installKey]?.version??0,controls?.scopes[projectKey]?.version??0])
+  };
+}
+
+async function epoch(store:RevisionStore,installationId:string,projectId:string) {
+  return (await projectFence(store,installationId,projectId))?.legacy ?? null;
 }
 
 export async function authorizeBackground(store:RevisionStore,context:unknown,enable:boolean) {
@@ -54,11 +63,11 @@ export async function authorizeBackground(store:RevisionStore,context:unknown,en
   if(!caller?.projectId) return false;
   const {installationId,projectId,accountId}=caller;
   if(!(await forgePermissions(accountId).project(accountId,projectId))?.admin) return false;
-  const current=await epoch(store,installationId,projectId);
+  const current=await projectFence(store,installationId,projectId);
   if(enable && current===null) return false;
   const generation=(await new ProjectRecords(store,installationId,projectId).settings(now)).value.generation;
   await store.transition<Grant|null,void>(project(installationId,projectId),resource,null,()=>({
-    state:enable?{accountId,epoch:current!,generation}:null,result:undefined
+    state:enable?{accountId,epoch:current!.scoped,generation}:null,result:undefined
   }));
   return true;
 }
@@ -75,7 +84,9 @@ export async function automaticGrant(store:RevisionStore,installationId:string,p
     stage="generation";
     if(settings.value.generation!==generation) throw Error("STOPPED");
     stage="epoch";
-    if(expected!==await epoch(store,installationId,projectId)) throw Error("STOPPED");
+    const fence=await projectFence(store,installationId,projectId);
+    // Existing grants retain their original global revocation boundary until renewed.
+    if(!fence || expected!==(typeof expected==="number"?fence.legacy:fence.scoped)) throw Error("STOPPED");
     stage="revision";
     if((await store.read(scope,resource))?.version!==saved!.version) throw Error("STOPPED");
     stage="request";

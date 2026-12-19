@@ -357,3 +357,14 @@ test("a project inbox link cannot resolve through a different project or a perso
     expect(await review({...reject,detailProjectId:"22"})).toMatchObject({ok:false});
   }finally{vi.restoreAllMocks();}
 });
+
+test("personal pauses preserve unrelated project grants while a project stop invalidates its own grant",async()=>{
+  const {store,call}=fixture();
+  expect(await authorizeBackground(store,context,true)).toBe(true);
+  for(const module of ["global","project"]){
+    expect(await call(module,"safety.scope",{action:"pause",expectedVersion:0})).toMatchObject({ok:true});
+    expect(!!await automaticGrant(store,"site","22")).toBe(module==="global");
+    expect(await call(module,"safety.scope",{action:"resume",expectedVersion:1})).toMatchObject({ok:true});
+    expect(!!await automaticGrant(store,"site","22")).toBe(module==="global");
+  }
+});
