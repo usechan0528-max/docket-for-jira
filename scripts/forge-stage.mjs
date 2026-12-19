@@ -16,10 +16,12 @@ export function stage(){
   for(const file of readdirSync("src",{recursive:true})){
     if(!file.endsWith(".ts") || file.endsWith(".d.ts")) continue;
     const emitted=file.slice(0,-3)+".js";
-    if(emitted===disabled) continue;
+    if(emitted===disabled || emitted===join("forge","trial-send.disabled.js")) continue;
+    const source=emitted===join("forge","trial-send.js") ? join("forge","trial-send.disabled.js") :
+      emitted===reader ? disabled : emitted;
     const out=join(root,"src",emitted);
     mkdirSync(resolve(out,".."),{recursive:true});
-    copyFileSync(join("dist",emitted===reader?disabled:emitted),out);
+    copyFileSync(join("dist",source),out);
   }
   cpSync("ui/dist",join(root,"ui/dist"),{recursive:true,filter:path=>{
     const item=lstatSync(path);

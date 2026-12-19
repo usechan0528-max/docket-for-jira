@@ -1,3 +1,5 @@
+import {transmit} from "./trial-send.js";
+export {transmit};
 import {z} from "zod";
 import type {ModelSelection} from "./model.js";
 
@@ -12,19 +14,6 @@ const response=z.object({status:z.literal("completed"),usage:z.object({
     z.object({type:z.literal("reasoning")}),
     z.object({type:z.literal("message"),content:z.tuple([z.object({type:z.literal("output_text"),text:z.string().max(64000)})])})
   ]))});
-
-export async function transmit(body:object) {
-  if(!process.env.OPENAI_API_KEY)throw Error("DISABLED");
-  const {fetch}=await import("@forge/api");
-  const res=await fetch("https://api.openai.com/v1/responses",{method:"POST",redirect:"error",
-    signal:AbortSignal.timeout(15000),headers:{"Content-Type":"application/json",
-      Authorization:"Bearer "+process.env.OPENAI_API_KEY},body:JSON.stringify(body)});
-  if(!res.ok){
-    console.warn("Sol HTTP status",res.status);
-    throw Error("NOT_AVAILABLE");
-  }
-  return res.json();
-}
 
 export async function complete(p:ModelSelection,instructions:string,input:string,send:Send){
   const body={model:SOL,store:false,reasoning:{effort:"low"},max_output_tokens:p.maxOutputTokens,
