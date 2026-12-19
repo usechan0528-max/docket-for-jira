@@ -79,8 +79,13 @@ async function currentSources(record:Readonly<ApprovalRecord>,revisions:Revision
   const issue=await jiraEvidence.issue(issueKey);
   const parsed=z.object({id:z.string().regex(/^[1-9]\d*$/),key:z.literal(issueKey)}).safeParse(issue);
   if(!parsed.success) return false;
+  let initial=true;
   const snapshot=await collectEvidence({projectId,issueId:parsed.data.id},
-    {issue:async()=>issue,comments:jiraEvidence.comments});
+    {issue:async()=>{
+      if(!initial) return jiraEvidence.issue(issueKey);
+      initial=false;
+      return issue;
+    },comments:jiraEvidence.comments});
   return snapshot.ok && refs.every(ref=>snapshot.sources.some(source=>
     source.sourceId===ref.sourceId && source.revision===ref.revision));
 }
@@ -114,12 +119,12 @@ export function liveApprovals(revisions:RevisionStore, caller:Caller, reportSink
         return row?.version ?? 0;
       },
       async revalidate(record,op){
-        if(!await currentSources(record,revisions,caller)) return false;
-        if(op==="read") return true;
+        if(op==="read") return currentSources(record,revisions,caller);
         if(["approved","claimed"].includes(record.history.at(-1)?.kind ?? "") &&
           ((record.visibility!=="private" && record.visibility!=="team") || record.executor.userId!==accountId || record.action!=="save_memory" || record.executor.kind!=="user")) return false;
         const version=await forgeTargetVersion(record.target);
-        return version!==null && (record.status==="cancelled" || version===record.target.sourceVersion);
+        return version!==null && (record.status==="cancelled" || version===record.target.sourceVersion) &&
+          currentSources(record,revisions,caller);
       }
     }),
     ports:{

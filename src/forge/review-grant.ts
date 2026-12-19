@@ -5,7 +5,7 @@ import type {ReleaseTask} from "../domain/release-team";
 import {sourceBasis} from "../domain/release-team/qa";
 import type {BudgetLimit,Meter} from "../domain/budget";
 import {priceDate,activeModels,reviewCompletion,selectModel} from "./model";
-import {backgroundProjectAccess,reader} from "./jira-evidence";
+import {backgroundProjectAccess} from "./jira-evidence";
 import {ProjectRecords,runtimeSettings} from "./hosts/project";
 import {projectEvidence} from "./project-evidence";
 import type {ReviewGrant} from "./review-runtime";
@@ -37,7 +37,7 @@ export async function approvedReview(store:RevisionStore,task:ReleaseTask):Promi
      accountId!==p.accountId || teamId!==p.teamId || issueId!==p.issueId) return null;
   const records=new ProjectRecords(store,installationId,projectId);
   const user=()=>api.asUser(accountId);
-  const jira=projectEvidence({installationId,projectId},undefined,user,reader(user));
+  const jira=projectEvidence({installationId,projectId},undefined,user);
   const browse=async(owner:string,site:string,project:string)=>current() && owner===accountId &&
     site===installationId && project===projectId && await backgroundProjectAccess({accountId,installationId,projectId});
   async function load(){

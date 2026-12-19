@@ -26,7 +26,6 @@ import {ReleaseTeamStore} from "./release-store";
 import {releaseJira} from "./release-jira";
 import {forgePermissions} from "./permissions";
 import {projectEvidence} from "./project-evidence";
-import {reader} from "./jira-evidence";
 import {studioTeamDirectory} from "./studio-feed";
 import type {RevisionStore} from "./storage";
 import type {Ledger} from "../domain/runs";
@@ -103,7 +102,7 @@ export async function automaticGrant(store:RevisionStore,installationId:string,p
     if(process.env.DOCKET_PROJECT_GRANTS) console.warn("Docket project background permission unavailable",stage,status);
     return null;
   }
-  const source=projectEvidence(scope,undefined,user,reader(user));
+  const source=projectEvidence(scope,undefined,user);
   const validate=async()=>{
     await check();
     if(!integrationEnabled(installationId))throw Error("DISABLED");
