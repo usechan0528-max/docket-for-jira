@@ -1,3 +1,4 @@
+import {validCommandInput} from "../domain/messenger";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { ChatStore, chatRequest, type RoomGrant, type RoomProvider } from "./chat";
@@ -44,9 +45,10 @@ export async function routeChat(store:RevisionStore,provider:RoomProvider,actor:
     const message=draft.parse(action.message);
     const [command,...args]=message.text.split(/\s+/);
     if (!grant.canSend || (command!.startsWith("/") && !grant.allowedCommands.some(c=>c===command))) return denied;
+    if (!validCommandInput(message.text,message.threadId,message.sendAt!==undefined)) return denied;
     if (message.sendAt!==undefined) {
       if (command==="/schedule") message.text=message.text.slice(command.length).trim();
-      if (!message.text || (command==="/schedule" && message.text.startsWith("/")) || !grant.guard) return denied;
+      if (!grant.guard) return denied;
       const safety=await control(grant);
       if (safety.stopped) return denied;
       const scheduled=new ChatStore(store,async (subject,id)=>{
@@ -62,10 +64,9 @@ export async function routeChat(store:RevisionStore,provider:RoomProvider,actor:
         return {ok:true,intent:"/schedule"};
       } catch { return {ok:true,refreshRequired:true}; }
     }
-    if (command==="/schedule") return denied;
     if (command==="/status" || command==="/stop") {
       const messageId=message.threadId ?? args[0];
-      if (!messageId || args.length>(message.threadId ? 0 : 1)) return denied;
+      if (!messageId) return denied;
       const target={scopeKey,roomId,messageId};
       const bound=command==="/status" ? await runtime?.(actor,target) : null;
       const service=bound ? new MessengerWorkflow(store,provider,Date.now,bound) : workflow;
@@ -76,7 +77,6 @@ export async function routeChat(store:RevisionStore,provider:RoomProvider,actor:
       return {ok:true,intent:command,page:command==="/skill"?"Skills":command==="/remember"?"Knowledge":"Approval Inbox"};
     }
     if (command==="/summary" || command==="/help") return {ok:true,intent:command};
-    if (command!.startsWith("/") && !args.length) return denied;
   }
   const result=await chat.apply(actor,parsed.data);
   if (!result.ok || !result.intent) return result;

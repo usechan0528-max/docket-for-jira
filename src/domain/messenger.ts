@@ -6,6 +6,23 @@ export const MESSENGER_COMMANDS = [
 ] as const;
 export type MessengerCommand = typeof MESSENGER_COMMANDS[number];
 
+/** Room permissions are checked separately. Scheduled slash text is never executed. */
+export function validCommandInput(text:string,threadId?:string,scheduled=false){
+  if(!text.startsWith("/")) return true;
+  const [command,...args]=text.trim().split(/\s+/);
+  if(command==="/schedule") return scheduled && args.length>0 && !args[0]!.startsWith("/");
+  if(scheduled) return true;
+  switch(command){
+    case "/help": case "/summary": case "/skill": case "/remember": case "/approval":
+      return args.length===0;
+    case "/status": case "/stop":
+      return args.length===(threadId?0:1);
+    case "/task": case "/assign": case "/meeting": case "/review": case "/report":
+      return args.length>0;
+    default: return false;
+  }
+}
+
 const id = z.string().min(1).max(255);
 const draft = z.strictObject({
   text: z.string().trim().min(1).max(12000),
