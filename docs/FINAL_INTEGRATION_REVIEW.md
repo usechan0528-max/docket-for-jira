@@ -1,5 +1,7 @@
 # 전체 통합 후 PRD 재검토
 
+> 후속 통합의 최신 검증 결과와 남은 항목은 [최종 실행 연결 라운드 검수](CLOSURE_INTEGRATION_REVIEW.md)를 참조한다.
+
 코드 기준 `ee0e83a` · [PRD](PRD.md) · [인수 기준](DELIVERY.md) · [A01–A37](ACCEPTANCE.md) · [통합 전 검토표](FINAL_PRD_AUDIT.md)
 
 ## 통합 및 회귀 결과
