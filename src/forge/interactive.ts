@@ -1,5 +1,5 @@
 import {snapshotGrant,revision,consentResource,type Snapshots} from "./snapshot-grant";
-import {activation} from "./activation";
+import {activation,globalWriteGrant} from "./activation";
 import {contentHash} from "../domain/actions";
 import {guardianPreferences} from "./hosts/guardian-preferences";
 import {judgeModel} from "./judge-model";
@@ -195,7 +195,8 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
     }
     if(routeName==="workspace.call" && global)
       return workspaceHost(workspaceDeps(store,caller),caller,input);
-    const enabled=activation(installationId,projectId);
+    const enabled=global && routeName==="jira.actions" && !projectId
+      ? globalWriteGrant(installationId) : activation(installationId,projectId);
     const jiraDeps=():JiraActionsHostDeps=>({
       gates:{...FIRST_INTEGRATION_GATES,jiraWrites:!!enabled?.writes},revisions:store,jira:forgeJiraGateway(caller),
       resolver:forgeTargetResolver(caller),fields:forgeCurrentFields,createMeta:forgeCreateMeta,

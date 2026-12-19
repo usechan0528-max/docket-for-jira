@@ -1,21 +1,25 @@
+import {writeEnvironment} from "./write-build";
 import {getAppContext} from "@forge/api";
 import {z} from "zod";
 import {FIRST_INTEGRATION_LAYER,type PolicyLayer} from "../domain/policy";
 
 const grants=z.array(z.strictObject({
-  installationId:z.string().min(1),projectId:z.string().regex(/^[1-9]\d*$/),key:z.enum(["DVD","DVQ"]),
+  installationId:z.string().min(1),projectId:z.string().regex(/^[1-9]\d*$/),key:z.enum(["DVD","DVQ","PAY"]),
   expires:z.number().int().positive(),writes:z.number().int().min(0).max(20),guardian:z.boolean()
-})).max(2);
+}).refine(g=>g.key!=="PAY" || !g.guardian)).max(2);
 
 const judging=z.strictObject({
   installationId:z.string().min(1),projectId:z.string().regex(/^[1-9]\d*$/),key:z.string().regex(/^[A-Z][A-Z0-9_]*$/),
+  writes:z.number().int().min(0).max(20).default(0),
   submittedAt:z.number().int().positive(),expires:z.number().int().positive()
 });
 export function submission(raw:string,site:string,project:string|undefined,now:number){
   try{
     const entry=judging.parse(JSON.parse(raw));
     if(entry.installationId!==site || entry.projectId!==project || now<entry.submittedAt || now>=entry.expires) return null;
-    return {...entry,judging:true as const,writes:0,guardian:true,reviews:true};
+    const readOnly=process.env.DOCKET_READ_ONLY_REVIEW==="true";
+    const writes=writeEnvironment==="PRODUCTION" && !readOnly ? entry.writes : 0;
+    return {...entry,judging:true as const,writes,guardian:!readOnly,reviews:true};
   }catch{return null;}
 }
 
@@ -32,10 +36,21 @@ export function activation(installationId:string,projectId?:string,environment?:
     if(matches.length!==1 || !g || g.expires<=now || (projectId && projectId!==g.projectId)) return null;
     const readOnly=process.env.DOCKET_READ_ONLY_REVIEW==="true";
     return {...g,judging:false as const,reviews:g.guardian,
-      guardian:!readOnly && g.guardian,writes:readOnly?0:g.writes};
+      guardian:!readOnly && g.guardian,writes:!readOnly && writeEnvironment==="DEVELOPMENT"?g.writes:0};
   }catch{return null;}
 }
 export type Activation=NonNullable<ReturnType<typeof activation>>;
+
+// Global Jira actions have no project context. Resolve only the server-configured
+// project and leave other routes subject to the original project check.
+export function globalWriteGrant(installationId:string,environment?:string,now=Date.now()){
+  try {
+    const env=(environment ?? getAppContext().environmentType).toUpperCase();
+    const project=env==="PRODUCTION" ? judging.parse(JSON.parse(process.env.DOCKET_JUDGING ?? "null")).projectId : undefined;
+    const grant=activation(installationId,project,env,now);
+    return grant?.writes ? grant : null;
+  } catch { return null; }
+}
 
 export function judgingLimit(grant:Activation|null){
   return grant?.judging?[{scope:"installation",period:"lifetime" as const,cost:80000000}]:[];

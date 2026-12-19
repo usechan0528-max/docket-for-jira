@@ -19,7 +19,7 @@ import type { JiraWorkItem, JiraWorkPort } from "../../domain/workspace/index.js
 import type { Caller } from "./common.js";
 import type { CurrentFieldReader } from "./jira-actions.js";
 
-import {activation} from "../activation";
+import {activation,globalWriteGrant} from "../activation";
 
 export const DISPATCH_PROPERTY = "docket.dispatch";
 const NUMERIC = /^[1-9]\d{0,17}$/;
@@ -135,7 +135,7 @@ function client(accountId: string, installationId: string): JiraUserClient {
     },
     async write(payload, marker): Promise<WriteResult> {
       if (!DISPATCH_ID.test(marker.dispatchId)) return { status: "failed", code: "INVALID_MARKER" };
-      const grant=activation(installationId);
+      const grant=globalWriteGrant(installationId);
       if(!grant?.writes) return {status:"failed",code:"DISABLED"};
       if(grant){
         const project=payload.kind==="create_issue" ?
@@ -150,6 +150,9 @@ function client(accountId: string, installationId: string): JiraUserClient {
           return { status: "failed", code: "INVALID_FIELDS" };
         }
       }
+      const current=activation(installationId,grant.projectId);
+      if(!current?.writes || current.key!==grant.key || current.writes!==grant.writes || current.expires!==grant.expires)
+        return {status:"failed",code:"DISABLED"};
       const { path, method, body } = request(payload, marker.dispatchId, meta);
       let response;
       try {

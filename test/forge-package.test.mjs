@@ -14,15 +14,27 @@ test("judging packages only allow the two providers and the pinned Forge hub ori
   assert.deepEqual(manifest.permissions.external.fetch.backend.map(x=>x.address),
     ["https://api.anthropic.com","https://api.openai.com",origin]);
   assert.equal(manifest.permissions.scopes["write:jira-work"],undefined);
-  assert.throws(()=>stage(false,false,true,origin),/INVALID_JUDGE_ORIGIN/);
+  assert.throws(()=>stage(false,false,true,"bootstrap"),/INVALID_JUDGE_ORIGIN/);
+  const combined=stage(false,false,true,origin);
+  const live=parse(readFileSync(join(combined,"manifest.yml"),"utf8"));
+  assert.deepEqual(live.permissions.scopes["write:jira-work"],{});
+  assert.deepEqual(live.modules.webtrigger,manifest.modules.webtrigger);
+  assert.deepEqual(live.permissions.external,manifest.permissions.external);
+  assert.equal(live.modules["jira:entityProperty"][0].propertyKey,"docket.dispatch");
+  const mode=async root=>(await import(pathToFileURL(join(root,"src/forge/write-build.js")).href)).writeEnvironment;
+  assert.equal(await mode(dir),"disabled");
+  assert.equal(await mode(combined),"PRODUCTION");
+  assert.equal(await mode(stage(false,false,true)),"DEVELOPMENT");
   assert.throws(()=>stage(false,false,origin),/INVALID/);
   assert.equal(manifest.modules.webtrigger[0].function,"judge-budget");
   assert.ok(existsSync(join(dir,"src/judge.js")));
   const {validate}=await import("@forge/manifest");
   const previous=process.cwd();
   try {
-    process.chdir(dir);
-    assert.equal((await validate()).success,true);
+    for(const root of [dir,combined]){
+      process.chdir(root);
+      assert.equal((await validate()).success,true);
+    }
   } finally {process.chdir(previous);}
   assert.throws(()=>stage(false,false,false,"https://other.example.com"));
   assert.throws(()=>stage(true,false,false,origin));

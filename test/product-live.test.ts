@@ -1,6 +1,7 @@
-import {expect,test} from "vitest";
+import {expect,test,vi} from "vitest";
 import {activation,writeLayer} from "../src/forge/activation";
 
+vi.mock("../src/forge/write-build",()=>({writeEnvironment:"DEVELOPMENT"}));
 const config=JSON.stringify([{installationId:"dev",projectId:"22",key:"DVD",expires:2000,writes:5,guardian:true}]);
 test("development grants are bound to the installation, project and expiry",()=>{
   const read=(site="dev",project="22",time=1000,environment="DEVELOPMENT")=>activation(site,project,environment,time,config);
@@ -95,4 +96,12 @@ test("development read-only verification keeps analysis consent without Guardian
     if(prior===undefined)delete process.env.DOCKET_READ_ONLY_REVIEW;
     else process.env.DOCKET_READ_ONLY_REVIEW=prior;
   }
+});
+
+test("the PAY demo is write-only with no Guardian or model review grant",()=>{
+  const demo={installationId:"demo",projectId:"55",key:"PAY",expires:2000,writes:6,guardian:false};
+  const read=(value:unknown)=>activation("demo","55","DEVELOPMENT",1000,JSON.stringify([value]));
+  expect(read(demo)).toMatchObject({writes:6,guardian:false,reviews:false});
+  expect(read({...demo,guardian:true})).toBeNull();
+  expect(read({...demo,key:"OTHER"})).toBeNull();
 });
