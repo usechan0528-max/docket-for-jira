@@ -157,7 +157,17 @@ export async function definitionJourney(host: TrackCPersistentHost, scope: Libra
     case "studio.remove": {
       const a = z.strictObject(target).parse(fields);
       const active = (await host.deployments.listDeployments(actor, scope)).map(row => row.deployment).filter(d => d.status === "Active");
-      const removed = await host.changeDefinitions(scope, state => {
+      // Memory goes first. If a later step fails, no private text is left behind for an agent that is gone.
+      const before = find(await host.definitionState(scope), a.definitionId, a.expectedVersion);
+      const blocked = before.kind === "team"
+        ? active.some(d => d.teamDefinitionId === before.definitionId)
+        : active.some(d => d.members.some(m => m.agentId === before.definitionId)) ||
+          (await host.listDefinitions(scope)).some(item => item.kind === "team" && (item.leaderAgentId === before.definitionId ||
+            item.members.some(m => m.agentId === before.definitionId)));
+      if (blocked) deny();
+      if (before.kind === "agent" && scope.scopeType === "personal")
+        await host.knowledgeMemory.forgetAgent(scope, before.definitionId);
+      await host.changeDefinitions(scope, state => {
         const current = find(state, a.definitionId, a.expectedVersion);
         const inUse = current.kind === "team"
           ? active.some(d => d.teamDefinitionId === current.definitionId)
@@ -171,22 +181,23 @@ export async function definitionJourney(host: TrackCPersistentHost, scope: Libra
           // The saved copy in an old request receipt goes too.
           receipts: state.receipts?.filter(receipt => receipt.result.definitionId !== current.definitionId) }, result: current };
       });
-      if (removed.kind === "agent" && scope.scopeType === "personal")
-        await host.knowledgeMemory.forgetAgent(scope, removed.definitionId);
       return null;
     }
     default: {
       const a = z.strictObject({ deploymentId: id, expectedVersion }).parse(fields);
-      const previous = (await host.deployments.listDeployments(actor, scope)).map(row => row.deployment)
-        .find(d => d.deploymentId === a.deploymentId && d.deploymentVersion === a.expectedVersion && d.status === "Active");
-      if (!previous) deny();
+      const row = (await host.deployments.listDeployments(actor, scope)).find(r => r.deployment.deploymentId === a.deploymentId &&
+        r.deployment.deploymentVersion === a.expectedVersion && r.deployment.status === "Active");
+      if (!row) deny();
+      const previous = row.deployment;
       const team = (await host.listDefinitions(scope)).find(d => d.definitionId === previous.teamDefinitionId);
       // Only a published version that differs from the running one is deployed.
       if (!team || team.kind !== "team" || team.status !== "Active" || team.publishedVersion !== team.version ||
           team.version === previous.definitionVersion) deny();
       for (const projectId of previous.connectedProjectIds) if (!await browse(projectId)) deny();
       return (await host.deployments.redeploy(actor, scope, team, previous.deploymentId,
-        { overrides: { projectIds: [...previous.connectedProjectIds] } })).deployment;
+        // The people already in the team keep their channel grants. Leadership follows the published team.
+        { overrides: { projectIds: [...previous.connectedProjectIds] }, humans: row.humans,
+          expectedPreviousVersion: a.expectedVersion })).deployment;
     }
   }
 }

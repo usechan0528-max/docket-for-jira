@@ -188,3 +188,26 @@ test("removing an agent also deletes the memory kept for it", async () => {
   await expect(call("memory.list", { agentId: mine.definitionId })).rejects.toThrow();
   expect((await call("memory.list", {})).proposals).toEqual([]);
 });
+
+test("redeploy keeps the people already in a shared team and refuses a deployment that changed meanwhile", async () => {
+  const { as, team, host, shared } = world();
+  const admin = as(shared, true);
+  const squad = await team(shared, "Project team");
+  const first = await admin("studio.deploy", { teamDefinitionId: squad.definitionId, projectIds: ["43"] });
+  const people = [{ id: "mina", name: "Mina", canSend: true, canPin: true }, { id: "jin", name: "Jin", canSend: true, canPin: false }];
+  const withPeople = await admin("studio.participants", { deploymentId: first.deploymentId, expectedVersion: first.deploymentVersion, humans: people });
+  await admin("studio.edit", { definitionId: squad.definitionId, expectedVersion: 1, patch: { purpose: "December" } });
+  const published = await host().publishDefinition(shared, squad.definitionId, 2);
+
+  // The store itself refuses a stale version, so a revoke that lands first is not undone.
+  const actor = { accountId: "mina", installationId: "inst", canManageProject: true };
+  await expect(host().deployments.redeploy(actor, shared, published as never, first.deploymentId,
+    { expectedPreviousVersion: first.deploymentVersion })).rejects.toThrow();
+
+  const next = await admin("studio.redeploy", { deploymentId: first.deploymentId, expectedVersion: withPeople.deploymentVersion });
+  expect(await admin("studio.participants.list", { deploymentId: next.deploymentId, expectedVersion: next.deploymentVersion }))
+    .toEqual(people);
+  const revoked = await admin("studio.revoke", { deploymentId: next.deploymentId, expectedVersion: next.deploymentVersion });
+  await expect(host().deployments.redeploy(actor, shared, published as never, next.deploymentId,
+    { expectedPreviousVersion: revoked.deploymentVersion })).rejects.toThrow();
+});

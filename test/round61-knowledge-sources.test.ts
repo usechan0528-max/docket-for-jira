@@ -137,3 +137,16 @@ test("instructions inside a connected source stay quoted data", async () => {
   expect(await call("memory.list", {})).toMatchObject({ proposals: [], memories: [] });
   expect(await call("skills.list")).toEqual([]);
 });
+
+test("a source removed while it is being refreshed does not come back", async () => {
+  const { call, connect, find, remote, raw } = world();
+  const issue = await connect("jira_issue", "PAY-1", "Live");
+  remote["jira_issue:PAY-1"] = { revision: "i2", text: "ISSUE_MARK changed", readable: true };
+  // The owner disconnects while the list is still reading the new revision.
+  const listing = call("knowledge.list");
+  await call("knowledge.disconnect", { sourceId: issue.sourceId, revoke: false });
+  await listing.catch(() => null);
+  expect(await call("knowledge.list")).toEqual([]);
+  expect(await find("ISSUE_MARK")).toEqual([]);
+  expect(raw()).not.toContain("ISSUE_MARK");
+});

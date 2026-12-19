@@ -274,3 +274,18 @@ test("skill journeys stay inside the personal workspace", async () => {
     await expect(liveOperation(mina.host(), shared, { accountId: "mina", installationId: "inst", canManageProject: true },
       name, {}, async () => true)).rejects.toThrow();
 });
+
+test("a bare skill ID that two owners share is not resolved to either of them", async () => {
+  const { user } = world();
+  const mina = user("mina"), kim = user("kim"), jin = user("jin");
+  const a = await published(mina.call, "Mina check");
+  const b = await published(kim.call, "Kim check");
+  expect(a.skillId).toBe(b.skillId);
+  for (const owner of [mina, kim])
+    await owner.call("skills.share", { skillId: a.skillId, visibility: "specific_users", accountIds: ["jin"], permissions: ["use"] });
+  const offers = (await jin.call("skills.shared", {})).items;
+  expect(offers).toHaveLength(2);
+  // The opaque share ID is exact. The bare ID is ambiguous and refused.
+  await expect(jin.host().skills.subscribeSkill(jin.scope, a.skillId, { pinnedVersion: 1 })).rejects.toThrow();
+  expect(await jin.host().skills.subscribeSkill(jin.scope, offers[0].shareId, { pinnedVersion: 1 })).toMatchObject({ shareId: offers[0].shareId });
+});
