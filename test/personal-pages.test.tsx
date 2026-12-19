@@ -105,3 +105,18 @@ test("failure envelopes preserve safe host codes without successful response dat
   invoke.mockResolvedValueOnce({ok:true});
   await expect(hostCall("project.call",{action:"settings.view"})).rejects.toThrow();
 });
+
+test("personal controls distinguish manual entries, timers and occurrence history without showing notes",async()=>{
+  const task={id:"mine",version:2,title:"Daily review",dueDate:null,status:"open",trackedMinutes:60,
+    timer:null,access:{mode:"none",teamIds:[]},notes:"Private body",recurrence:{freq:"daily",interval:1},
+    occurrences:{"2026-12-16":"skipped"},checklist:[{id:"c",text:"<evidence>",done:true}],
+    timeEntries:["manual","timer"].map(source=>({source,id:source,start:"2026-12-16T01:00:00Z",end:"2026-12-16T01:30:00Z"}))};
+  invoke.mockResolvedValueOnce({ok:true,data:{items:[task]}});
+  const tasks=await loadTasks();
+  const html=renderToStaticMarkup(<TaskList tasks={tasks} teams={[]} onSave={()=>{}}/>);
+  for(const label of ["Checklist · 1 of 1","&lt;evidence&gt;","Manual · 30 min","Timer · 30 min",
+    "2026-12-16 · skipped","Reopen occurrence","Complete series"]) expect(html).toContain(label);
+  expect(html).toContain("Confirm deletion");
+  expect(html).not.toContain("Private body");
+  expect(html).not.toContain("Mark done");
+});

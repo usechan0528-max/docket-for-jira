@@ -140,15 +140,15 @@ export function WorkView({work,filter,onView,onPlan,onSort,personal,filtered=fal
   onSort?:(change:OrderChange)=>void;
   filtered?:boolean;
   onPlan:(ids:string[])=>void;
-  work:Snapshot;filter:string;onView:(layout:TaskLayout)=>void;personal:(taskId:string)=>React.ReactNode
+  work:Snapshot;filter:string;onView:(layout:TaskLayout)=>void;personal:(taskId:string,date?:string|undefined)=>React.ReactNode
 }) {
   const rows=work.list.rows.filter(r=>filter==="all" || (filter==="done" ? r.status==="done" : r.status!=="done"));
   const byId=new Map(rows.map(r=>[r.itemId,r]));
-  const card=(key:string)=>{
+  const card=(key:string,date?:string)=>{
     const item=byId.get(key);
     if(!item) return null;
     const conflicts=work.conflicts.filter(c=>c.itemId===key || c.itemIds?.includes(key));
-    const controls=item.kind==="personal" && item.taskId ? personal(item.taskId) : null;
+    const controls=item.kind==="personal" && item.taskId ? personal(item.taskId,date) : null;
     return <article className="work-card" key={key}>
       {controls || <>
         <strong>{item.issueKey && <span>{item.issueKey} · </span>}{item.title}</strong>
@@ -167,10 +167,10 @@ export function WorkView({work,filter,onView,onPlan,onSort,personal,filtered=fal
       </details>
     </article>;
   };
-  const group=(title:string,ids:string[],always=false)=>{
+  const group=(title:string,ids:string[],always=false,date?:string)=>{
     const visible=ids.filter(key=>byId.has(key));
     if(!always && !visible.length) return null;
-    return <section key={title}><h3>{title} · {visible.length}</h3>{visible.map(card)}</section>;
+    return <section key={title}><h3>{title} · {visible.length}</h3>{visible.map(key=>card(key,date))}</section>;
   };
   function layout(){
     if(!rows.length) return <p role="status">{work.total?"No tasks match this filter.":"No tasks yet."}</p>;
@@ -178,7 +178,7 @@ export function WorkView({work,filter,onView,onPlan,onSort,personal,filtered=fal
       {work.board.columns.map(c=>group(labels[c.id],c.itemIds,true))}
     </div>;
     if(work.view==="calendar") return <>
-      <div className="work-columns">{work.calendar.days.map(d=>group(d.date,d.entries.map(e=>e.itemId),true))}</div>
+      <div className="work-columns">{work.calendar.days.map(d=>group(d.date,d.entries.map(e=>e.itemId),true,d.date))}</div>
       {group("Outside this week",work.calendar.outside)}
       {group("Unscheduled",work.calendar.unscheduled)}
     </>;
@@ -204,9 +204,11 @@ export function WorkView({work,filter,onView,onPlan,onSort,personal,filtered=fal
         </button>)}
       <span role="status">{rows.length} of {work.total}</span>
     </div>
-    <div>Today · {work.today} · {work.assumedUtc?"UTC (fallback)":work.timeZone} · My Day {work.myDay.length}
-      {" · Due today "}{work.list.rows.filter(r=>r.due==="today").length}
-      {" · Overdue "}{work.list.rows.filter(r=>r.due==="overdue").length}</div>
+    <div>Today · {work.today} · {work.assumedUtc?"UTC (fallback)":work.timeZone} · My Day {work.myDay.filter(id=>byId.has(id)).length}
+      {" · Due today "}{rows.filter(r=>r.due==="today").length}
+      {" · Overdue "}{rows.filter(r=>r.due==="overdue").length}
+      {" · Waiting on others "}{rows.filter(r=>r.relations.some(rel=>rel.type==="waiting")).length}
+      {" · Needs review "}{rows.filter(r=>r.relations.some(rel=>rel.type==="needs_review")).length}</div>
     {!work.coverage.jiraComplete && <p role="status">Jira results may be incomplete. Refresh tasks to check again.</p>}
     {!filtered && <DayPlanner work={work} onPlan={onPlan}/>}
     {onSort && work.view==="list" && !filtered && filter==="all" && work.coverage.jiraComplete &&

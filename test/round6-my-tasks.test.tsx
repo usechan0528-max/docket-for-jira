@@ -76,3 +76,12 @@ test("reloads the saved server view and saves changes against the displayed sett
     {ok:true,data:{items:[],defaults:{teamId:"personal",version:8}}});
   expect(await loadPersonal()).toMatchObject({work:null,defaults:{teamId:"personal",version:8}});
 });
+
+test("relationship counts include each visible work item once",()=>{
+  const relations=[{type:"waiting"},{type:"waiting"},{type:"needs_review"}];
+  const work=workSnapshot.parse({...base,view:"list",list:{rows:[{...row,relations}]}});
+  const display=(filter:string)=>renderToStaticMarkup(<WorkView work={work} filter={filter}
+    onView={()=>{}} onPlan={()=>{}} personal={()=>null}/>);
+  expect(display("all")).toContain("Waiting on others 1 · Needs review 1");
+  expect(display("done")).toContain("Waiting on others 0 · Needs review 0");
+});

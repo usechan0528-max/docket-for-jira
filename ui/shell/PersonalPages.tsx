@@ -4,8 +4,10 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MessengerAssignments } from "../messenger/Assignment";
 import { z } from "zod";
 import { Confirmation, StatusNote } from "../components/Workspace";
+import {TaskActivity,activityFields} from "./TaskActivity";
 
 const task = z.object({
+  ...activityFields,
   id:z.string(), version:z.number().int().positive(), title:z.string(), dueDate:z.string().nullable(),
   status:z.enum(["open","done"]), trackedMinutes:z.number().nonnegative(),
   timer:z.object({startedAt:z.string()}).nullable(),
@@ -177,7 +179,8 @@ function AgentAccess({item,teams,onSave}:{item:Task;teams:Team[];onSave:(input:M
   </fieldset>;
 }
 
-export function TaskList({tasks,teams,onSave}:{
+export function TaskList({tasks,teams,onSave,date}:{
+  date?:string|undefined;
   tasks:Task[];teams:Team[];onSave:(input:Mutation)=>void
 }) {
   if(!tasks.length) return <StatusNote title="No personal tasks yet">Add your first task above.</StatusNote>;
@@ -193,7 +196,10 @@ export function TaskList({tasks,teams,onSave}:{
         <span>{item.trackedMinutes} min tracked</span>
       </div>
       <div className="docket-fields">
-        <button type="button" onClick={()=>command(active?"complete":"reopen")}>{active?"Mark done":"Reopen"}</button>
+        {active && item.recurrence
+          ? <Confirmation title="Complete the whole series?" trigger="Complete series" confirm="Complete series"
+              onConfirm={()=>command("complete")}><p>This closes all remaining occurrences of {item.title}.</p></Confirmation>
+          : <button type="button" onClick={()=>command(active?"complete":"reopen")}>{active?"Mark done":"Reopen"}</button>}
         {(active || item.timer) && <button type="button" onClick={()=>command(item.timer?"timer.stop":"timer.start")}>
           {item.timer?"Stop timer":"Start timer"}</button>}
         <span>{item.access.mode==="none"?"AI access off":item.access.mode==="agents"?
@@ -203,6 +209,7 @@ export function TaskList({tasks,teams,onSave}:{
         {item.access.mode!=="none" && <button type="button" onClick={()=>
           onSave({action:"setAccess",expectedVersion,input:{taskId,mode:"none"}})}>Revoke AI access</button>}
       </div>
+      <TaskActivity item={item} command={command} date={date}/>
       <details>
         <summary>Edit task and access</summary>
         <form className="docket-fields" onSubmit={e=>{
@@ -221,6 +228,12 @@ export function TaskList({tasks,teams,onSave}:{
             <p>Only {t.name ?? t.teamId} will have AI access to {item.title}. Notes and attachments stay private.</p>
           </Confirmation>)}</div>
         <AgentAccess item={item} teams={teams} onSave={onSave}/>
+        <Confirmation title="Delete this personal task?" trigger="Delete task" confirm="Confirm deletion"
+          onConfirm={()=>command("delete")}>
+          <p>{item.title}</p>
+          <p>{item.recurrence && "This removes the entire series. "}AI access and active work on this task will stop.
+            This action cannot be undone in My Tasks. Jira issues stay unchanged.</p>
+        </Confirmation>
       </details>
     </li>;
   })}</ul>;
@@ -404,9 +417,9 @@ export function MyTasks() {
         onPlan={itemIds=>void refresh({action:"applyMyDay",expectedVersion:data.work!.versions.settings,
           input:{date:data.work!.today,itemIds}})}
         onView={lastView=>void refresh({action:"savePreferences",expectedVersion:data.work!.versions.settings,input:{lastView}})}
-        personal={id=>{
+        personal={(id,date)=>{
           const item=data.tasks.find(t=>t.id===id);
-          return item ? <TaskList tasks={[item]} teams={data.teams} onSave={refresh}/> : null;
+          return item ? <TaskList date={date} tasks={[item]} teams={data.teams} onSave={refresh}/> : null;
         }}/> : smart ? <p role="status">This saved list is unavailable.</p> : <>
         <p role="status">Combined view unavailable. Showing personal tasks only.</p>
         {!visible.length && filter !== "all"

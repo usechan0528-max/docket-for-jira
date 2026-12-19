@@ -190,6 +190,9 @@ try {
   await page.exposeFunction("workspaceCall",async payload=>{
     const request={...payload,requestId:"browser"};
     if(payload.action==="decideCandidate") return ws.decideCandidate(minaCtx,request);
+    if(payload.action==="command") return ws.taskCommand(minaCtx,{...request,input:{
+      taskId:payload.taskId,command:payload.command
+    }});
     if(payload.action==="myTasks") return ws.listMyTasks(minaCtx,request);
     if(payload.action==="list") return ws.listTasks(minaCtx,request);
     if(payload.action==="savePreferences") return ws.savePreferences(minaCtx,request);
@@ -393,6 +396,51 @@ try {
   await page.getByRole("dialog").getByRole("button",{name:"Create task"}).click();
   await tasks.getByText("4 of 4").waitFor();
   assert.equal(await suggestions.count(),0);
+  await notes.getByText("Checklist · 0 of 0").click();
+  await notes.getByLabel("New checklist item").fill("Check delivery");
+  await notes.getByRole("button",{name:"Add item"}).click();
+  await notes.getByText("Checklist · 0 of 1").click();
+  await notes.getByLabel("Check delivery").check();
+  await notes.getByText("Checklist · 1 of 1").click();
+  await notes.getByRole("button",{name:"Remove item"}).click();
+  await confirm.getByRole("button",{name:"Remove item"}).click();
+  await notes.getByText("Checklist · 0 of 0").waitFor();
+  await notes.getByText("Time log · 0").click();
+  await notes.getByLabel("Start time").fill("2026-12-17T14:00");
+  await notes.getByLabel("Duration (minutes)").fill("45");
+  await checkViewports("Manual time entry");
+  await notes.getByRole("button",{name:"Log time"}).click();
+  await notes.getByText("45 min tracked").waitFor();
+  await notes.getByText("Time log · 1").click();
+  await notes.getByText("Manual · 45 min",{exact:true}).waitFor();
+  await notes.getByRole("button",{name:"Remove entry"}).click();
+  await confirm.getByRole("button",{name:"Remove entry"}).click();
+  await notes.getByText("0 min tracked").waitFor();
+  await page.getByLabel("New task",{exact:true}).fill("Daily follow-up daily");
+  await button("Quick add").click();
+  await tasks.getByText("5 of 5").waitFor();
+  await tasks.getByRole("button",{name:"Calendar",exact:true}).click();
+  const series=tasks.locator("article").filter({hasText:"Daily follow-up"});
+  await series.first().getByRole("button",{name:"Complete occurrence"}).click();
+  await series.first().getByText("Occurrence history · 1").click();
+  assert.equal(await series.count(),6);
+  await series.first().getByRole("button",{name:"Reopen occurrence"}).click();
+  await series.first().getByText("Occurrence history · 0").waitFor();
+  assert.equal(await series.count(),7);
+  await series.first().getByRole("button",{name:"Skip occurrence"}).click();
+  await series.first().getByText("Occurrence history · 1").click();
+  await series.first().getByText("2026-12-18 · skipped").waitFor();
+  assert.equal(await series.count(),6);
+  await tasks.getByRole("button",{name:"Timeline",exact:true}).click();
+  await tasks.getByRole("button",{name:"Timeline",pressed:true}).waitFor();
+  await series.getByText("Edit task and access").click();
+  await series.getByRole("button",{name:"Delete task"}).click();
+  assert.match(await confirm.textContent(),/Daily follow-up/);
+  await confirm.getByRole("button",{name:"Cancel"}).click();
+  await series.getByRole("button",{name:"Delete task"}).click();
+  await confirm.getByRole("button",{name:"Confirm deletion"}).click();
+  await tasks.getByText("4 of 4").waitFor();
+  assert.equal(await series.count(),0);
   const panel=page.getByRole("region",{name:"Messenger assignments"});
   await panel.getByRole("button",{name:"Check assignments"}).click();
   const selectTask=panel.getByRole("button",{name:/Check readiness/});
@@ -511,6 +559,7 @@ try {
     themesVerified: ["light", "dark"],
     densitiesVerified: ["comfortable", "compact"],
     checksPassed: [
+      "personal_checklist_manual_time_and_occurrence_history",
       "my_tasks_project_inclusion_importance_and_capacity",
       "my_tasks_candidate_merge_ignore_accept_and_revocation",
       "my_tasks_four_views_my_day_smart_list_revocation",
