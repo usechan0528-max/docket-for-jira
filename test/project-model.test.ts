@@ -98,8 +98,9 @@ test("transport loss retains the reservation and blocks automatic retries",async
 test.each(["manual","event"])("%s project path binds the real adapter and reuses the committed assessment",async mode=>{
   const {projectHost}=await import("../src/forge/hosts/project");
   const {projectEventHandler}=await import("../src/forge/hosts/project-events");
-  const {store,ledger}=fixture();
-  const jira={getIssue:async()=>({kind:"facts" as const,facts,labels:[]}),
+  const {store,ledger,result}=fixture();
+  const live=structuredClone({...facts,sources:[...facts.sources]});
+  const jira={getIssue:async()=>({kind:"facts" as const,facts:live,labels:[]}),
     listIssues:async()=>({issues:[],next:null})};
   const caller={accountId:"private-user",installationId:"site",projectId:"10",cloudId:"c",moduleKey:"docket-settings"};
   const deps={revisions:store,clock:()=>new Date().toISOString(),defaultPolicy:policy,
@@ -111,12 +112,26 @@ test.each(["manual","event"])("%s project path binds the real adapter and reuses
   expect(await call({action:"settings.update",enabled:true,expectedVersion:1})).toMatchObject({ok:true});
   const analyze=()=>mode==="manual"?call({action:"analysis.analyzeNow",issueId:"11"}):
     projectEventHandler({...deps,installationId:"site",backgroundGrant:async()=>({jira,accountId:caller.accountId})},
-      {eventType:"avi:jira:commented:issue",issue:{id:"11",fields:{project:{id:"10"}}},timestamp:1});
+      {eventType:"avi:jira:commented:issue",issue:{id:"11",fields:{project:{id:"10"}}},timestamp:live.sourceVersion});
   await analyze();
   await analyze();
   expect(await call({action:"completionCheck",issueId:"11"})).toMatchObject({ok:true,data:{tally:{total:1,review:1}}});
   expect(sdk.chat).toHaveBeenCalledTimes(1);
   expect((await ledger())?.budget.calls).toHaveLength(1);
+
+  // A new public comment must still link to the exact definitions from the committed SQL row.
+  live.sourceVersion=2;
+  live.sources.push({...live.sources[0]!,id:"follow-up",createdAt:"2026-01-02T00:00:00Z",
+    blocks:[{kind:"text",text:"No change."}]});
+  enable({sourceHashes:[hash(text+" No change.")]});
+  result.candidates=[];
+  await analyze();
+  await analyze();
+  expect(sdk.chat).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(sdk.chat.mock.calls[1]![0].messages[1].content).sources[0].fixedRequests)
+    .toEqual([{unit:0,quote:text,kind:"review"}]);
+  expect(await call({action:"completionCheck",issueId:"11"})).toMatchObject({ok:true,data:{tally:{total:1,review:1}}});
+  expect((await ledger())?.budget.calls).toHaveLength(2);
 });
 test("single-source extraction forbids same-document response links",async()=>{
   await fixture().run();
