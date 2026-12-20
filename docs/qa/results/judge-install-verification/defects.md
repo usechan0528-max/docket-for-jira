@@ -30,6 +30,8 @@
   2. 모델 지시에만 의존하지 않도록 `extractShared`의 claim 검증에 결정적 규칙을 넣는다. 인용문이 부정형 미제공 표현(`no … (is|are) provided`, `not provided`, `missing`, `unavailable`, `아직 … 못`)이면 `fulfillment`를 `acknowledgement`로 낮춘다.
   3. 두 경로가 지시문을 공유하도록 상수를 하나로 합친다.
 - 회귀 테스트(로컬): `test/judge-non-delivery-reply.test.ts`. 현재 **실패**한다(지시문에 규칙이 없음을 확인). 기존 `test/non-delivery-reply.test.ts`는 통과한다.
+- 수정 상태(브랜치 `codex/fix-judge-non-delivery`, 로컬 검증만): 수정안 1과 2를 구현했다. 지시문에 규칙을 추가했고, 승인이 아닌 요청에서 참조(첨부·링크) 없이 미제공을 알리는 문장을 모델이 `fulfillment`로 주장하면 `acknowledgement`로 기록한다. 회귀 테스트 13건과 `lint`, `build`, `test`, `harness:test`가 통과한다. **Production에는 배포하지 않았으므로 실환경 재검증이 남아 있다.** 수정안 3(지시문 상수 통합)은 하지 않았다.
+- 수정의 한계: 결정적 규칙은 영어와 한국어의 대표 표현만 잡는다. 다른 표현이나 언어는 지시문에 의존한다. 지시문이 약 115바이트 늘어 Claude 요청의 4096바이트 한도 안에서 보낼 수 있는 이슈 본문이 그만큼 줄어든다.
 
 ## D-02 (P1) 분석 이슈가 늘면 패널이 열리지 않음
 
