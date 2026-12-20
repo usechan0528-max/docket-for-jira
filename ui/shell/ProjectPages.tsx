@@ -10,9 +10,10 @@ const request=z.object({id:z.string(),kind:z.string(),deliverable:z.string(),res
   issueKey:z.string().optional(),due:z.object({date:z.string(),kind:z.literal("explicit")}).nullish(),
   bucket:z.enum(["overdue","today","future","none"]).optional(),assumedUtc:z.boolean().optional(),
   state:z.string(),reasons:z.array(z.string()).optional(),replyLinked:z.boolean(),
+  names:z.record(z.string(),z.string()).optional(),
   evidence:z.array(z.object({quote:z.string(),authorId:z.string().optional(),createdAt:z.string().optional(),
-    relation:z.string().optional()})).optional()});
-const check=z.object({providers:z.array(z.enum(["openai","claude"])).optional(),trial:z.boolean().optional(),label:z.string().optional(),phase:z.string().nullable().optional(),
+    relation:z.string().optional(),sourceId:z.string().optional()})).optional()});
+const check=z.object({providers:z.array(z.enum(["openai","claude"])).optional(),trial:z.boolean().optional(),label:z.string().optional(),model:z.string().optional(),issueKey:z.string().optional(),phase:z.string().nullable().optional(),
   jiraStatus:z.object({name:z.string()}).optional(),sections:z.record(z.string(),z.array(request)).nullable().optional()});
 const counts=z.object({pending:z.number(),current:z.number(),stale:z.number(),held:z.number(),failed:z.number(),excluded:z.number()});
 const status=z.object({state:z.string(),reasons:z.array(z.string()),discovering:z.boolean().optional(),counts:counts.optional(),
@@ -24,14 +25,16 @@ const settings=z.object({roles:z.array(z.string()).optional(),enabled:z.boolean(
   reviewProject:z.string().optional(),judging:z.boolean().optional(),testControls:z.boolean().optional()});
 const inventory=z.object({items:z.array(z.object({issueId:z.string(),issueKey:z.string(),phase:z.string(),statusCategory:z.string()})),
   total:z.number(),next:z.string().nullable(),discovering:z.boolean(),parked:z.number()});
-const activityRow=z.object({id:z.string().optional(),issueId:z.string().optional(),change:z.string(),requestId:z.string(),at:z.string(),
+const activityRow=z.object({id:z.string().optional(),issueId:z.string().optional(),issueKey:z.string().optional(),deliverable:z.string().optional(),change:z.string(),requestId:z.string(),at:z.string(),
   from:z.string(),to:z.string(),policyVersion:z.string(),resultVersion:z.number().int().positive().optional(),
   actor:z.string().optional(),reason:z.string().optional()});
 const activity=z.object({items:z.array(activityRow),nextCursor:z.string().nullable().optional(),
   emptyState:z.string().nullable().optional(),canClearFilters:z.boolean().optional()});
-const waiting=z.array(z.object({accountId:z.string().optional(),requests:z.array(request)}));
+const waiting=z.array(z.object({accountId:z.string().optional(),displayName:z.string().optional(),requests:z.array(request)}));
 const messages:Record<string,string>={STOPPED:"Execution is stopped.",BUDGET_HELD:"Waiting for a model budget or authorization.",
-  DISABLED:"Project analysis is off.",VERSION_CONFLICT:"Settings changed. Refresh before trying again."};
+  DISABLED:"Project analysis is off.",VERSION_CONFLICT:"Settings changed. Refresh before trying again.",
+  CONFIRMATION_REQUIRED:"Choose a model to analyze this issue.",TIMED_OUT:"Docket took too long to respond. Try again."};
+const ANALYSIS_FAILED="The analysis did not finish, so nothing changed. Try again or choose the other model.";
 
 export async function hostCall(route:string,payload:Record<string,unknown>) {
   const {invoke}=await import("@forge/bridge");
@@ -62,8 +65,11 @@ function useProject<T>(schema:z.ZodType<T>,action:string,layout:ProjectLayout,ke
     [action,key,tab,zone,extra]);
   const run=useCallback(async (mutation?:Record<string,unknown>)=>{
     const current=++ticket.current;
-    setData(undefined);setError("");setNotice("");
-    setPhase(mutation?.action === "analysis.analyzeNow" ? "analysis" : "loading");
+    const analysis=mutation?.action === "analysis.analyzeNow";
+    // Keep the result and the model choices on screen while an analysis runs, and if it fails.
+    if(!analysis) setData(undefined);
+    setError("");setNotice("");
+    setPhase(analysis ? "analysis" : "loading");
     try {
       if(mutation) {
         await hostCall("project.call",mutation);
@@ -76,9 +82,10 @@ function useProject<T>(schema:z.ZodType<T>,action:string,layout:ProjectLayout,ke
         if(mutation?.action==="background.set") setNotice(mutation.enabled?"Background access granted.":"Background access withdrawn.");
       }
     } catch(e) {
-      if(current===ticket.current && key && !mutation) return revoke();
-      if(current===ticket.current) setError(e instanceof Error && Object.hasOwn(messages,e.message)?
-        messages[e.message]!:UNAVAILABLE);
+      const code=e instanceof Error?e.message:"";
+      // A slow answer is not a refusal: say so instead of the access error.
+      if(current===ticket.current && key && !mutation && code!=="TIMED_OUT") return revoke();
+      if(current===ticket.current) setError(Object.hasOwn(messages,code)?messages[code]!:analysis?ANALYSIS_FAILED:UNAVAILABLE);
     } finally {if(current===ticket.current) setPhase("idle");}
   },[schema,query,revoke,key]);
   useEffect(()=>{void run();return ()=>{ticket.current++;};},[run]);
@@ -100,7 +107,31 @@ function useProject<T>(schema:z.ZodType<T>,action:string,layout:ProjectLayout,ke
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}</>};
 }
 
-export function Requests({rows,mine=false,onOpen}:{rows:z.infer<typeof request>[];mine?:boolean;onOpen?:(requestId:string)=>void}) {
+/** Plain wording for the reasons a request is not fulfilled. Unknown codes fall back to their words. */
+const REQUEST_REASONS:Record<string,string>={responder_unknown:"No responder could be identified",role_unresolved:"The role has no confirmed person",
+  shared_assignment:"Asked of several people",acknowledged:"Reply acknowledges the request but does not complete it",
+  promised:"Reply promises it later",conditional:"Reply depends on a condition",rejected:"Reply declines the request",
+  version_mismatch:"Reply does not confirm the requested version",missing_reference:"Reply does not include the requested item",
+  third_party_claim:"Reported by someone other than the responder",approval_withdrawn:"Approval was withdrawn",
+  conflicting_evidence:"Replies contradict each other",reapproved:"Approved again after a withdrawal",
+  decision_conflict:"A reviewer decision no longer matches the evidence",reviewer_restored:"A reviewer set this back to waiting"};
+export const reasonText=(reason:string)=>REQUEST_REASONS[reason] ?? reason.replaceAll("_"," ");
+type Named={names?:Record<string,string>|undefined};
+/** The name Jira showed this reader, else the account id. */
+export const person=(r:Named,id:string)=>r.names?.[id] ?? id;
+const MODELS:Record<string,string>={"gpt-6.2-sol":"OpenAI GPT-6.2 Sol","claude-opus-5-5":"Claude Opus 5.5 (Anthropic)"};
+export const modelText=(version:string)=>MODELS[version.split(":")[0]!] ?? version.split(":")[0]!;
+export const ruleText=(policyVersion:string)=>"Rules "+policyVersion.replace(/^policy-/,"v");
+/** Opens the quoted Jira comment. Only a plain issue key and numeric comment id are ever sent to the router. */
+export function SourceLink({issueKey,sourceId}:{issueKey?:string|undefined;sourceId?:string|undefined}) {
+  const comment=sourceId?.match(/^comment:([1-9]\d*)$/)?.[1];
+  if(!issueKey || !/^[A-Z][A-Z0-9_]*-[1-9]\d*$/.test(issueKey) || (!comment && !sourceId?.startsWith("description:"))) return null;
+  const link="/browse/"+issueKey+(comment?"?focusedCommentId="+comment:"");
+  return <button type="button" className="docket-link" onClick={()=>void import("@forge/bridge").then(({router})=>router.open(link)).catch(()=>undefined)}>
+    {comment?"Open comment in Jira":"Open issue in Jira"}</button>;
+}
+
+export function Requests({rows,mine=false,onOpen,issueKey}:{rows:z.infer<typeof request>[];mine?:boolean;onOpen?:(requestId:string)=>void;issueKey?:string|undefined}) {
   return <ul className="docket-list">{rows.map(r=><li key={r.id}>
     <strong>{r.issueKey && r.issueKey+" · "}{r.deliverable}</strong>
     {r.due && <p>{r.bucket==="overdue"?"Overdue · ":r.bucket==="today"?"Due today · ":"Due "}
@@ -113,11 +144,12 @@ export function Requests({rows,mine=false,onOpen}:{rows:z.infer<typeof request>[
       <p>Approval withdrawn. Request a new review before proceeding.</p>}
     {!!r.reasons?.filter(reason=>!(r.kind==="approval" && r.state==="needs_review" && reason==="approval_withdrawn")).length &&
       <p>Reason · {r.reasons.filter(reason=>!(r.kind==="approval" && r.state==="needs_review" && reason==="approval_withdrawn"))
-        .map(reason=>reason.replaceAll("_"," ")).join(", ")}</p>}
-    <p>Responders · {r.responderIds.join(", ") || "Unconfirmed"}</p>
+        .map(reasonText).join(", ")}</p>}
+    <p>Responders · {r.responderIds.map(id=>person(r,id)).join(", ") || "Unconfirmed"}</p>
     {!!r.evidence?.length && <details><summary>Evidence ({r.evidence.length})</summary>
       {r.evidence.map((e,i)=><blockquote key={i}>{e.quote}
-        {e.authorId && <footer>{e.authorId} {e.createdAt && <time dateTime={e.createdAt}>{e.createdAt}</time>}</footer>}
+        {e.authorId && <footer>{person(r,e.authorId)} {e.createdAt && <time dateTime={e.createdAt}>{e.createdAt}</time>}</footer>}
+        <SourceLink issueKey={r.issueKey ?? issueKey} sourceId={e.sourceId}/>
       </blockquote>)}
     </details>}
     {mine && r.state==="waiting" && r.responderIds.length===1 && <FollowUp requestId={r.id} call={hostCall}/>}
@@ -156,8 +188,9 @@ export function IssueResult({issueKey}:{issueKey:string}) {
     {data && <div className="check-summary">
       {data.jiraStatus && <div><span>Jira status</span><strong>{data.jiraStatus.name}</strong></div>}
       <div><span>Docket assessment</span><strong>{data.label ?? data.phase ?? "No current assessment"}</strong></div>
+      {data.model && data.label && <div><span>Analyzed with</span><strong>{modelText(data.model)}</strong></div>}
     </div>}
-    {rows.length > 0 && <Requests rows={rows}/>}
+    {rows.length > 0 && <Requests rows={rows} issueKey={data?.issueKey ?? issueKey}/>}
     {data?.providers?.length ? <>
       <p>By choosing a model, you agree to send shared issue text, unrestricted comments and project instructions to that provider for analysis. Results are shared with authorized project members.</p>
       <div style={{display:"flex",flexWrap:"wrap",gap:8}}>
@@ -384,8 +417,7 @@ export function ProjectSettings() {
   return <>{feedback}{data?.canEdit && <section className="docket-fade">
     {data.status && <AnalysisStatus value={data.status}/>}
     <h3>Project analysis</h3>
-    <p>{!data.enabled?"Off":data.paused?"Paused":"Enabled"} · {data.mode}
-      {data.generation!==undefined && <> · Authorization generation {data.generation}</>}</p>
+    <p>{!data.enabled?"Off":data.paused?"Paused":"Enabled"} · {data.mode}</p>
     <div className="docket-tools">
       <button onClick={()=>void run({action:"settings.update",expectedVersion:data.version,enabled:!data.enabled})}>
         {data.enabled?"Disable analysis":"Enable analysis"}</button>
@@ -465,29 +497,30 @@ export function WaitingDetailView({value,onAction,followUp}:{value:WaitingDetail
       <div><dt>Reply</dt><dd>{!value.reply.linked?"No linked reply":value.reply.acknowledgedOnly?
         "Reply linked · not a fulfilment":"Reply linked"}</dd></div>
       <div><dt>Docket assessment</dt><dd>{words(value.fulfilment.state)}
-        {value.fulfilment.fulfilledBy && " · by "+value.fulfilment.fulfilledBy}</dd></div>
+        {value.fulfilment.fulfilledBy && " · by "+person(r,value.fulfilment.fulfilledBy)}</dd></div>
     </dl>
     {value.jiraStatus.category==="done" && value.fulfilment.state!=="fulfilled" && value.fulfilment.state!=="excluded" &&
       <p role="note">Jira shows this issue as done, but this request is not fulfilled.</p>}
     {r.kind==="approval" && r.reasons?.includes("approval_withdrawn") &&
       <p role="note">The approval was withdrawn. The earlier approval no longer counts.</p>}
-    <p>{r.kind} · Responders · {r.responderIds.join(", ") || "Unconfirmed"}
+    <p>{r.kind} · Responders · {r.responderIds.map(id=>person(r,id)).join(", ") || "Unconfirmed"}
       {r.due && <> · Due <time dateTime={r.due.date}>{r.due.date}</time>{r.assumedUtc && " (UTC)"}</>}</p>
-    {!!r.reasons?.length && <p>Reason · {r.reasons.map(words).join(", ")}</p>}
+    {!!r.reasons?.length && <p>Reason · {r.reasons.map(reasonText).join(", ")}</p>}
     {value.viewer.hidden && <p role="status">Hidden from your personal tabs.</p>}
     <h4>Evidence</h4>
     {r.evidence?.length?r.evidence.map((e,i)=><blockquote key={i}>{e.quote}
-      <footer>{e.relation && words(e.relation)+" · "}{e.authorId} {e.createdAt && <time dateTime={e.createdAt}>{e.createdAt}</time>}</footer>
+      <footer>{e.relation && words(e.relation)+" · "}{e.authorId && person(r,e.authorId)} {e.createdAt && <time dateTime={e.createdAt}>{e.createdAt}</time>}</footer>
+      <SourceLink issueKey={r.issueKey} sourceId={e.sourceId}/>
     </blockquote>):<p>No shared evidence.</p>}
     {followUp}
     <h4>History</h4>
     {value.activity.length===0 && value.decisions.length===0 && <p>No recorded changes.</p>}
     <ul className="docket-list">
       {value.decisions.map(d=><li key={"d"+d.version}><strong>Reviewer · {words(d.action)}</strong>
-        <p>{d.reason}</p><p>{d.reviewerId} · <time dateTime={d.at}>{d.at}</time></p></li>)}
+        <p>{d.reason}</p><p>{person(r,d.reviewerId)} · <time dateTime={d.at}>{d.at}</time></p></li>)}
       {value.activity.map((row,i)=><li key={row.id ?? i}><strong>{words(row.change)}</strong>
         <p>{words(row.from)} → {words(row.to)}</p>
-        <p><time dateTime={row.at}>{row.at}</time> · Rule {row.policyVersion}{row.resultVersion!==undefined && ` · Result v${row.resultVersion}`}</p></li>)}
+        <p><time dateTime={row.at}>{row.at}</time> · {ruleText(row.policyVersion)}{row.resultVersion!==undefined && ` · Result v${row.resultVersion}`}</p></li>)}
     </ul>
     {onAction && <div className="docket-tools">{actionsFor(value).map(action=>
       <button key={action} type="button" onClick={()=>onAction(action)}>{DETAIL_ACTIONS[action].label}</button>)}</div>}
@@ -582,7 +615,7 @@ export function WaitingOn() {
     <button disabled={busy} onClick={()=>void run()}>Refresh requests</button></div>
     <DeadlineZone zone={zone} change={setZone}/>
     {feedback}{data && <div className="docket-reveal">{data.length?data.map(group=><section key={tab+group.accountId}>
-      {group.accountId && <h3>{tab==="me"?"Requested by":"Waiting on"} {group.accountId}</h3>}
+      {group.accountId && <h3>{tab==="me"?"Requested by":"Waiting on"} {group.displayName ?? group.accountId}</h3>}
       <Requests rows={group.requests} mine={tab==="others"} onOpen={setOpen}/>
     </section>):<StatusNote title="No visible requests">Check another tab or refresh after analysis.</StatusNote>}</div>}</>}
   </main>;
@@ -597,10 +630,10 @@ export function ActivityRows({rows,now,onCompare,onIssue}:{rows:ActivityRowData[
   return <ul className="docket-list">{rows.map((event,i)=>{
     const current=event.id?now?.[event.id]:undefined;
     return <li key={event.id ?? i}>
-      <strong>{words(event.change)}</strong> · {event.requestId}{event.actor==="reviewer" && " · Reviewer"}
+      <strong>{words(event.change)}</strong> · {event.issueKey || event.deliverable?[event.issueKey,event.deliverable].filter(Boolean).join(" · "):event.requestId}{event.actor==="reviewer" && " · Reviewer"}
       <p>Then · {words(event.from)} → {words(event.to)}</p>
       {event.reason && <p>Reason · {event.reason}</p>}
-      <p><time dateTime={event.at}>{event.at}</time> · Rule {event.policyVersion}{event.resultVersion!==undefined && ` · Result v${event.resultVersion}`}</p>
+      <p><time dateTime={event.at}>{event.at}</time> · {ruleText(event.policyVersion)}{event.resultVersion!==undefined && ` · Result v${event.resultVersion}`}</p>
       {current!==undefined && <p role="status">Now · {current==="unavailable"?"No longer available":
         current===null?"The request is no longer tracked":words(current.state)}</p>}
       <div className="docket-tools">

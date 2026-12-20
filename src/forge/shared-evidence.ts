@@ -22,6 +22,11 @@ const str=z.string().min(1).max(2048);
 const tuple=z.array(z.union([index,str,z.array(index),z.null()])).max(9);
 const shape=z.strictObject({candidates:z.array(tuple).max(128),claims:z.array(tuple).max(256)});
 const fail=():never=>{throw Error("INVALID_EVIDENCE");};
+// Models sometimes wrap the object in a code fence or a lead-in sentence. The shape check still applies.
+function readObject(text:string):unknown{
+  const from=text.indexOf("{"),to=text.lastIndexOf("}");
+  try{return JSON.parse(from>=0 && to>from?text.slice(from,to+1):text);}catch{throw Error("INVALID_JSON");}
+}
 const optional=(s:unknown)=>s==null?undefined:str.parse(s);
 const explicit=/^(?:(?:issue resolved|confirmed|yes)[,:]\s*)?(?:i (?:hereby )?(?:re-?)?approve|(?:re-?)?approved|i give my approval)(?: (?:this|the))?(?: (?:release|deployment|change|request|build))?(?: v?\d+(?:\.\d+)*)?[.!]?$/i;
 const correction=/^approved[.!]\s*(?:correction:\s*)?(?:i reject(?: (?:this|the) release)?|rejected)[.!]?$/i;
@@ -53,7 +58,7 @@ export async function extractShared(input:InterpretationInput,generate:(system:s
   const rows=sources.map((s,i)=>({i,author:alias(s.authorId),mentions:s.mentions.map(alias),
     text:s.text.replace(/@\[([^\]]+)\]/g,(_m,id:string)=>s.mentions.includes(id)?"@["+alias(id)+"]":"@[unknown]"),
     ...(s.references.length?{refs:s.references}:{}),...(s.id==="title"?{title:true}:{})}));
-  const parsed=shape.parse(JSON.parse(await generate(instructions,JSON.stringify({sources:rows,instructions:input.instructions}))));
+  const parsed=shape.parse(readObject(await generate(instructions,JSON.stringify({sources:rows,instructions:input.instructions}))));
   function evidence(i:number,value:unknown){
     const s=sources[i]??fail(), row=rows[i]??fail();
     const q=str.parse(value);

@@ -96,3 +96,20 @@
 - 설치 후 앱으로 가는 안내가 없다. 패널은 이슈마다 앱 버튼에서 열어야 한다.
 - 패널이 열린 직후 누른 모델 버튼이 반응하지 않을 때가 있다(DJV-11, DJV-13).
 - `docs/submission/REVIEWER_INSTALL.md`에 `[PENDING]`이 남아 있고 실제와 다른 단계("Allow access", "Enable analysis")가 적혀 있다.
+
+## 수정 상태 (브랜치 `codex/fix-judge-verification-defects`)
+
+아래 수정은 모두 로컬 테스트로만 확인했다. **Production에는 배포하지 않았다. 실환경 재검증은 하지 않았다.** `lint`, `build`, `test`, `harness:test`가 통과한다. `forge-pins --check`는 실행하지 않았다.
+
+| ID | 상태 | 한 일 | 남은 것 |
+| --- | --- | --- | --- |
+| D-01 | 수정 | 위 D-01 절 참고 (`codex/fix-judge-non-delivery`) | 실환경 재검증 |
+| D-02 | 수정 | 패널은 대상 이슈의 판정과 권한만 읽는다. 목록 화면은 권한 확인을 5개씩 동시에 한다. 시간 초과는 접근 오류 대신 "Docket took too long to respond. Try again."로 보인다 | 목록 화면의 페이지 분할은 하지 않았다. 이슈가 수백 개인 프로젝트에서의 시간은 재지 않았다 |
+| D-03 | 일부 수정 | 실패 사유 코드(`http_529`, `empty_reply`, `reply_shape`, `invalid_json`, `invalid_evidence`, `timeout` 등)만 로그에 남긴다. 요청·응답 본문은 남기지 않는다. 코드 펜스나 앞 문장으로 감싼 JSON도 읽는다 | 실패의 실제 원인은 아직 모른다. 배포 후 로그로 확인해야 한다. `max_tokens`, effort, 예산, 재시도는 바꾸지 않았다(재시도는 호출당 예약액을 한 번 더 쓴다) |
+| D-04 | 수정 | 같은 원문에 대한 정상 결과가 있으면 실패한 실행이 그 결과를 숨기지 않는다. 원문이 바뀐 뒤의 실패는 전처럼 옛 결과를 보여 주지 않는다 | 실패한 실행은 활동 기록에 남지 않는다 |
+| D-05 | 수정 | 분석 중과 실패 뒤에도 결과와 두 모델 버튼이 남는다. 문구: "The analysis did not finish, so nothing changed. Try again or choose the other model." | — |
+| D-06 | 일부 수정 | 사유를 문장으로 보여 준다. `version_mismatch`는 "Reply does not confirm the requested version" | 버전을 밝히지 않은 승인을 인정하지 않는 판정 규칙은 그대로 뒀다(설계 의도로 판단). 인정된 적 없는 승인의 철회는 여전히 따로 표시되지 않는다 |
+| D-07 | 일부 수정 | Overview 읽기에 25초 제한을 걸어 무한 로딩 대신 재시도 화면이 나온다. D-02의 병렬화로 서버 쪽 조회도 줄었다 | Global Overview는 여전히 프로젝트마다 호스트를 두 번 돈다. 실제 소요 시간은 재지 않았다 |
+| D-08 | 일부 수정 | 현재 사용자가 읽은 이슈·댓글(제한 댓글 제외)에서 얻은 표시 이름을 계정 ID 대신 보여 준다. Overview와 Agent Activity는 이슈 키와 요청 내용을 보여 준다. "Rule policy-1" → "Rules v1", "Authorization generation" 삭제, Safety Center 문구 정리와 심사 호출이 집계되지 않는다는 안내 추가 | 이름을 읽지 못한 계정은 여전히 ID로 나온다(`read:jira-user` 권한이 없다). Safety Center는 심사 호출 사용량을 여전히 집계하지 않는다. Studio의 숫자 프로젝트 ID 입력은 그대로다 |
+| D-09 | 일부 수정 | 근거마다 "Open comment in Jira" 링크. 패널에 "Analyzed with" 모델 이름 표시 | 두 번째 모델 결과가 첫 번째를 덮어쓰는 동작은 그대로다 |
+| D-10 | 일부 수정 | `docs/submission/REVIEWER_INSTALL.md`를 실제 설치·사용 흐름으로 고치고 `[PENDING]`을 없앴다 | 설치 화면 이름 "Docket Review Desk"는 개발자 콘솔 설정이라 코드에서 바꿀 수 없다. 패널을 이슈마다 열어야 하는 것과 첫 클릭 무반응은 손대지 않았다 |

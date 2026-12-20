@@ -114,7 +114,7 @@ export function OverviewView({
             <span className="docket-scope">
               {overview.scope.scopeType === "personal"
                 ? "Personal"
-                : `Project · ${overview.scope.projectId}`}
+                : "Project overview"}
             </span>
           </div>
           <div className="overview-actions">

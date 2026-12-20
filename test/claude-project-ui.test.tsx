@@ -33,7 +33,7 @@ test("P14: the detail shows Jira status, reply and Docket assessment as three se
   // Quotes keep their original language; product text is English.
   expect(html).toContain("금요일 오전에 검토할게요");
   expect(html).toContain("Based on shared issue content");
-  expect(html).toContain("Rule policy-1 · Result v1");
+  expect(html).toContain("Rules v1 · Result v1");
   // A requester may hide and report; reviewer-only corrections are not offered.
   expect(html).toContain("Hide for me");
   expect(html).toContain("Report a wrong result");
