@@ -14,6 +14,7 @@ const instructions=[
   "Each claim: [laterSourceIndex,quote,candidateArrayIndex,relation,outcome,referenceIndex,version,scheduledDate].",
   "relation: fulfillment,acknowledgement,promise,rejection,conditional,withdrawal,third_party_claim. outcome: approved,rejected,pass,fail,provided,answered.",
   "Include all later replies, including separate decisions in a correction. A future review is only a promise. Never infer approval.",
+  "A reply saying the item is not provided, missing or unavailable is acknowledgement, never fulfillment or rejection.",
   "For a report include its actual zero-based index in that reply's refs. Omit trailing optional fields and use null for gaps."
 ].join(" ");
 const index=z.number().int().nonnegative();
@@ -24,6 +25,19 @@ const fail=():never=>{throw Error("INVALID_EVIDENCE");};
 const optional=(s:unknown)=>s==null?undefined:str.parse(s);
 const explicit=/^(?:(?:issue resolved|confirmed|yes)[,:]\s*)?(?:i (?:hereby )?(?:re-?)?approve|(?:re-?)?approved|i give my approval)(?: (?:this|the))?(?: (?:release|deployment|change|request|build))?(?: v?\d+(?:\.\d+)*)?[.!]?$/i;
 const correction=/^approved[.!]\s*(?:correction:\s*)?(?:i reject(?: (?:this|the) release)?|rejected)[.!]?$/i;
+// A reply that only reports the requested item as absent delivers nothing, whatever the model claims.
+const nonDelivery=[
+  /\bno\b[^.!?;,:\n]{0,60}?\b(?:is|are|was|were|has been|have been)\s+(?:provided|available|attached|shared|delivered|ready)\b/i,
+  /\b(?:is|are|was|were|has|have)(?:n['’]t|\s+not)\s+(?:yet\s+)?(?:been\s+)?(?:provided|available|attached|shared|delivered|ready)\b/i,
+  /(?<!\b(?:nothing|none)\s)\b(?:is|are)\s+(?:still\s+)?(?:missing|unavailable)\b/i,
+  /\b(?:do|does|did)(?:n['’]t|\s+not)\s+have\b/i,
+  /(?:받지|하지|되지)\s*(?:못|않)/
+];
+function reportsAbsence(text:string,quote:string){
+  const at=text.indexOf(quote), after=text.slice(at+quote.length).search(/[.!?\n]/);
+  const sentence=text.slice(Math.max(text.slice(0,at).search(/[^.!?\n]*$/),0),after<0?text.length:at+quote.length+after+1);
+  return nonDelivery.some(pattern=>pattern.test(sentence));
+}
 
 export async function interpretShared(input:InterpretationInput,send:Send):Promise<Interpretation>{
   return extractShared(input,async (system,data)=>{
@@ -83,6 +97,10 @@ export async function extractShared(input:InterpretationInput,generate:(system:s
         if(/\b(if|unless|provided|subject to)\b/i.test(text))claims.push({...origin,request,relation:"conditional"});
         continue;
       }
+    }
+    if(relation==="fulfillment" && candidate.kind!=="approval" && ref==null && reportsAbsence(s.text,origin.quote)){
+      claims.push({...origin,request,relation:"acknowledgement"});
+      continue;
     }
     const reference=ref==null?undefined:s.references[index.parse(ref)]??fail();
     claims.push({...origin,request,relation,...(outcome?{outcome}:{}),...(reference?{reference}:{}),
