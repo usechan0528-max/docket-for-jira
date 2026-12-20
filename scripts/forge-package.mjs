@@ -5,13 +5,15 @@ import { stage as stageJira } from "./forge-stage.mjs";
 
 export function stage(openAITrial=false,confluence=false,confirmedWrites=false,judgeOrigin="") {
   if(typeof confirmedWrites!=="boolean")throw Error("INVALID_CONFIRMED_WRITES");
-  if(judgeOrigin && (confirmedWrites || openAITrial || confluence || (judgeOrigin!=="bootstrap" &&
+  if(judgeOrigin && ((confirmedWrites && judgeOrigin==="bootstrap") || openAITrial || confluence || (judgeOrigin!=="bootstrap" &&
     !/^https:\/\/[a-z0-9-]+\.hello\.atlassian-dev\.net$/.test(judgeOrigin))))throw Error("INVALID_JUDGE_ORIGIN");
   const dir = stageJira();
   if (openAITrial || confluence || confirmedWrites || judgeOrigin) {
     const path = resolve(dir,"manifest.yml");
     const manifest = parse(readFileSync(path,"utf8"));
     if (confirmedWrites) {
+      const environment=judgeOrigin?"PRODUCTION":"DEVELOPMENT";
+      writeFileSync(resolve(dir,"src","forge","write-build.js"),`exports.writeEnvironment = "${environment}";\n`);
       manifest.permissions.scopes["write:jira-work"] = {};
       manifest.modules["jira:entityProperty"]=[{key:"docket-dispatch-property",entityType:"issue",
         propertyKey:"docket.dispatch",values:[{path:"dispatchId",type:"string"}]}];

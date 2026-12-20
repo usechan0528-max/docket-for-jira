@@ -1,6 +1,7 @@
 import {expect,test,vi} from "vitest";
 import {activation,modelBudget,writeLayer} from "../src/forge/activation";
 
+vi.mock("../src/forge/write-build",()=>({writeEnvironment:"DEVELOPMENT"}));
 const config=JSON.stringify([{installationId:"dev",projectId:"22",key:"DVD",expires:2000,writes:5,guardian:true}]);
 test("development removes call quotas while preserving model and Guardian spend limits",()=>{
   expect(modelBudget(false)).toEqual({cost:4000000});
@@ -148,4 +149,14 @@ test("development read-only verification keeps analysis consent without Guardian
     if(prior===undefined)delete process.env.DOCKET_READ_ONLY_REVIEW;
     else process.env.DOCKET_READ_ONLY_REVIEW=prior;
   }
+});
+
+test("the PAY demo is write-only with no Guardian or model review grant",()=>{
+  const demo={installationId:"demo",projectId:"55",key:"PAY",expires:2000,writes:6,guardian:false};
+  const read=(value:unknown)=>activation("demo","55","DEVELOPMENT",1000,JSON.stringify([value]));
+  expect(read({...demo,expires:1000})).toBeNull();
+  expect(read({...demo,expires:undefined})).toBeNull();
+  expect(read(demo)).toMatchObject({writes:6,guardian:false,reviews:false});
+  expect(read({...demo,guardian:true})).toBeNull();
+  expect(read({...demo,key:"OTHER"})).toBeNull();
 });

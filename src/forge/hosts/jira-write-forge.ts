@@ -19,7 +19,7 @@ import type { JiraWorkItem, JiraWorkPort } from "../../domain/workspace/index.js
 import type { Caller } from "./common.js";
 import type { CurrentFieldReader } from "./jira-actions.js";
 
-import {activation} from "../activation";
+import {activation,globalWriteGrant} from "../activation";
 
 export const DISPATCH_PROPERTY = "docket.dispatch";
 const NUMERIC = /^[1-9]\d{0,17}$/;
@@ -135,7 +135,7 @@ function client(accountId: string, installationId: string): JiraUserClient {
     },
     async write(payload, marker): Promise<WriteResult> {
       if (!DISPATCH_ID.test(marker.dispatchId)) return { status: "failed", code: "INVALID_MARKER" };
-      const grant=activation(installationId);
+      const grant=globalWriteGrant(installationId);
       if(!grant?.writes) return {status:"failed",code:"DISABLED"};
       if(grant){
         const project=payload.kind==="create_issue" ?
@@ -150,6 +150,9 @@ function client(accountId: string, installationId: string): JiraUserClient {
           return { status: "failed", code: "INVALID_FIELDS" };
         }
       }
+      const current=activation(installationId,grant.projectId);
+      if(!current?.writes || current.key!==grant.key || current.writes!==grant.writes || current.expires!==grant.expires)
+        return {status:"failed",code:"DISABLED"};
       const { path, method, body } = request(payload, marker.dispatchId, meta);
       let response;
       try {
@@ -387,4 +390,29 @@ export function forgeJiraWorkPort(): JiraWorkPort {
       return (await getJson(route`/rest/api/3/issue/${issueId}?fields=id`)) !== null;
     }
   };
+}
+
+/** Resolve user-visible options without exposing the rest of Jira's edit metadata. */
+export async function jiraChoices(issueId:string,kind:"priority"|"transition",projectId:string,key:string){
+  if(!NUMERIC.test(issueId)) return null;
+  const issue=await getJson(route`/rest/api/3/issue/${issueId}?fields=project`);
+  const project=obj(obj(issue?.fields)?.project);
+  if(project?.id!==projectId || project.key!==key) return null;
+  let raw:unknown=kind==="priority"
+    ? obj(obj((await getJson(route`/rest/api/3/issue/${issueId}/editmeta`))?.fields)?.priority)?.allowedValues
+    : (await getJson(route`/rest/api/3/issue/${issueId}/transitions`))?.transitions;
+  // Some team-managed projects omit priority from edit metadata. Display the
+  // site catalog as a reference only. Jira still enforces edits on this issue.
+  if(kind==="priority" && raw===undefined){
+    const response=await api.asUser().requestJira(route`/rest/api/3/priority`,{headers:{Accept:"application/json"}});
+    if(!response.ok) return null;
+    raw=await response.json();
+  }
+  if(!Array.isArray(raw)) return null;
+  return raw.slice(0,100).flatMap(value=>{
+    const item=obj(value);
+    const id=str(item?.id),name=str(item?.name),to=str(obj(item?.to)?.name);
+    if(!id || !NUMERIC.test(id) || !name || item?.isAvailable===false) return [];
+    return [{id,name:(to && name!==to ? name+" → "+to : name).slice(0,512)}];
+  });
 }

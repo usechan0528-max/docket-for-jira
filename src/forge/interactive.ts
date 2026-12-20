@@ -1,5 +1,5 @@
 import {snapshotGrant,revision,consentResource,type Snapshots} from "./snapshot-grant";
-import {activation} from "./activation";
+import {activation,globalWriteGrant} from "./activation";
 import {contentHash} from "../domain/actions";
 import {guardianPreferences} from "./hosts/guardian-preferences";
 import {judgeModel} from "./judge-model";
@@ -24,7 +24,7 @@ import {actionIdFor,jiraActionsHost,type JiraActionsHostDeps} from "./hosts/jira
 import {FIRST_INTEGRATION_GATES} from "./hosts/common";
 import {revisionControlStore} from "./hosts/safety";
 import {approvalsHost,type ApprovalReportSink} from "./hosts/approvals";
-import {forgeJiraWorkPort,forgeJiraGateway,forgeTargetResolver,forgeCurrentFields,forgeCreateMeta} from "./hosts/jira-write-forge";
+import {jiraChoices,forgeJiraWorkPort,forgeJiraGateway,forgeTargetResolver,forgeCurrentFields,forgeCreateMeta} from "./hosts/jira-write-forge";
 import {reviewQueue} from "./review-runtime";
 import {authorizeRelease} from "./review-grant";
 import {releaseReviewHost} from "./hosts/release-review";
@@ -195,7 +195,8 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
     }
     if(routeName==="workspace.call" && global)
       return workspaceHost(workspaceDeps(store,caller),caller,input);
-    const enabled=activation(installationId,projectId);
+    const enabled=global && routeName==="jira.actions" && !projectId
+      ? globalWriteGrant(installationId) : activation(installationId,projectId);
     const jiraDeps=():JiraActionsHostDeps=>({
       gates:{...FIRST_INTEGRATION_GATES,jiraWrites:!!enabled?.writes},revisions:store,jira:forgeJiraGateway(caller),
       resolver:forgeTargetResolver(caller),fields:forgeCurrentFields,createMeta:forgeCreateMeta,
@@ -203,6 +204,13 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       tasks:owner=>workspaceFor(workspaceDeps(store,owner),owner)
     });
     if(routeName==="jira.actions" && global) {
+      if(action==="choices"){
+        if(!enabled?.writes) return fail("DISABLED");
+        const cmd=z.strictObject({action:z.literal("choices"),issueId:z.string().regex(/^[1-9]\d{0,17}$/),
+          kind:z.enum(["priority","transition"])}).parse(input);
+        const choices=await jiraChoices(cmd.issueId,cmd.kind,enabled.projectId,enabled.key);
+        return choices?ok(choices):fail("NOT_AVAILABLE");
+      }
       const review=["pending","draft","get","preview","reconcile","convertPreview","convertReconcile"];
       const gated=["confirm","convertConfirm","convertRequestApproval","requestApproval"];
       if(!review.includes(action) && !(enabled?.writes && gated.includes(action)))

@@ -106,3 +106,10 @@ DVD와 DVQ에서는 저장된 프로젝트 일일 분석 횟수를 적용하지 
 - QA 운영 설치의 Forge SQL 행 judge-budget-v1에서 모든 사이트의 요청을 직렬화한다. 관리 설치를 제거하거나 교체하면 원장이 유실될 수 있다. 복구 전에는 유료 호출을 중단하고 기존 예약을 대조한다. 서명된 요청에는 사이트 해시, 공급자, 시각, 일회용 식별자만 포함한다. 원문과 사용자 식별자는 보내지 않는다.
 - OpenAI GPT-6.2 Sol과 Anthropic Claude Opus 5.5에 각각 누적 US$80, 사이트당 두 공급자 합산 US$3를 적용한다. 표준 가격으로 입력 8,192토큰과 최대 출력량을 선예약한다. OpenAI는 캐시 쓰기까지 고려해 회당 US$0.04864, Claude는 US$0.073728을 차감한다. 실패·시간 초과도 환급하지 않는다. 실제 청구액보다 먼저 중단될 수 있다. 가격 변경 시 재검토한다. 동일 키를 쓰는 다른 앱, 개발 환경, 세금은 이 한도 밖이다.
 - 심사 패키지는 외부 전송을 사용하며 Runs on Atlassian 대상에서 제외된다. 관리자 설치 동의와 사용자의 모델 선택이 필요하다. 심사 링크 배포 전 별도 사이트에서 실제 설치 및 모델 응답을 검증한다.
+
+## 사용자 확인 후 Jira 변경
+
+- 기본 빌드와 단독 `--judging` 빌드는 읽기 전용이다. 개발용은 `npm run build` 후 `node scripts/forge-package.mjs --confirmed-writes`로 준비한다. 설치 시 사용자 컨텍스트의 `write:jira-work`와 중복 대조용 `docket.dispatch` 속성 색인을 확인한다.
+- 개발 환경의 `DOCKET_ACTIVATION`은 설치별 객체 배열이다. 각 객체에 `installationId`, 숫자 문자열 `projectId`, 프로젝트 키 `key`, `writes`(0~20), `guardian`을 설정한다. DVD와 DVQ에는 위의 철회 기준을 적용한다. 시연 프로젝트 PAY는 guardian이 false이고 만료 시각 `expires`(Unix 밀리초)이 남아 있을 때만 허용하며 writes를 시간당 상한으로 사용한다. 개발 환경에서만 유효하며 별도 시연 환경을 사용한다.
+- 심사용 쓰기 빌드는 기존 예산 허브의 `DOCKET_JUDGE_ORIGIN`을 지정하고 `node scripts/forge-package.mjs --judging --confirmed-writes`로 생성한다. 초기 허브 준비 단계에는 쓰기를 허용하지 않는다. 운영 환경의 `DOCKET_JUDGING` 단일 객체에 `installationId`, `projectId`, `key`, `submittedAt`, `expires`와 선택적인 시간당 상한 `writes`를 지정한다. 상한 기본값은 0이다. 기존 분석 및 Guardian 설정도 적용되므로 심사 대상 설치에서만 사용한다.
+- 설정 적용 후 해당 환경을 다시 배포한다. `DOCKET_READ_ONLY_REVIEW=true`는 쓰기를 막는다. Jira 권한과 정책 승인, 최신 초안 확인을 거쳐 실행하고 결과가 불분명하면 재전송 없이 기존 결과를 대조한다.

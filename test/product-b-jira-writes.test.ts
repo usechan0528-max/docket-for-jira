@@ -1,7 +1,7 @@
 import {expect,test} from "vitest";
 import {actionCode} from "../src/forge/hosts/jira-actions";
 import {fail} from "../src/forge/hosts/common";
-import {approvalRequestFailure,confirmFailure} from "../ui/shell/PersonalPages";
+import {approvalRequestFailure,blockedNotice,confirmFailure,postingStatus} from "../ui/shell/PersonalPages";
 import {createFields} from "../src/forge/hosts/jira-write-forge";
 
 test("converted issues send user fields as account references and keep project and type fixed",()=>{
@@ -30,4 +30,18 @@ test("the Jira change panel keeps the draft after a refusal and reconciles only 
   expect(confirmFailure("confirm","APPROVAL_REQUIRED")).toBe("approval");
   expect(confirmFailure("confirm","RESULT_UNKNOWN")).toBe("unknown");
   expect(confirmFailure("confirm","Network error")).toBe("unknown");
+});
+
+test("a held change and a disabled preview tell the user why nothing was sent",()=>{
+  expect(blockedNotice("BUDGET_HELD")).toMatch(/limit/i);
+  expect(blockedNotice("BUDGET_HELD")).toMatch(/nothing was sent/i);
+  expect(blockedNotice("STALE_DRAFT")).toMatch(/access/i);
+  expect(confirmFailure("confirm","DUPLICATE")).toBe("blocked");
+  expect(blockedNotice("DUPLICATE")).toMatch(/pending changes/i);
+  const base={writesEnabled:true,stale:false,permitted:true,canConfirm:false,limitReached:false};
+  expect(postingStatus({...base,limitReached:true})).toMatch(/limit/i);
+  expect(postingStatus({...base,writesEnabled:false})).toMatch(/not enabled/i);
+  expect(postingStatus({...base,stale:true})).toMatch(/changed/i);
+  expect(postingStatus({...base,permitted:false})).toMatch(/permission/i);
+  expect(postingStatus(base)).toMatch(/disabled/i);
 });

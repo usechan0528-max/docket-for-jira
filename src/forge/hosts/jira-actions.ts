@@ -168,6 +168,17 @@ function remember(deps:JiraActionsHostDeps,caller:Caller,d:StoredDraft,remove=fa
   }));
 }
 
+// A reloaded page starts a new draft for the same change. Hold it while an earlier identical send is unverified.
+async function unverifiedTwin(deps:JiraActionsHostDeps,caller:Caller,d:StoredDraft){
+  const items=(await deps.revisions.read<PendingAction[]>(personal(caller),pendingKey))?.value ?? [];
+  for(const item of items){
+    if(item.actionId===d.actionId || item.payloadHash!==d.payloadHash) continue;
+    const sent=await dispatchOf(deps,caller,item.actionId,item.draftVersion);
+    if(sent && ["unknown","sending"].includes(sent.status)) return true;
+  }
+  return false;
+}
+
 async function canRecover(deps:JiraActionsHostDeps,caller:Caller,d:StoredDraft){
   const client=deps.jira.asUser({installationId:caller.installationId,accountId:caller.accountId});
   const target=targetOf(d.payload);
@@ -323,6 +334,15 @@ async function actionDeps(deps: JiraActionsHostDeps, caller: Caller, target: Tar
   };
 }
 
+/**
+ * A policy that counts the window denies a full window before the volume gate reserves. Report that
+ * denial as a held change, so the user knows nothing was sent and can try again after the window.
+ */
+async function deniedCode(deps: JiraActionsHostDeps, caller: Caller, target: TargetRef, code: ActionErrorCode): Promise<HostCode> {
+  if (code === "NOT_PERMITTED" && await limitReached(deps, caller, target).catch(() => false)) return "BUDGET_HELD";
+  return actionCode(code);
+}
+
 /** Whether the project's change window is already full for this user (preview only; the gate reserves). */
 async function limitReached(deps: JiraActionsHostDeps, caller: Caller, target: TargetRef): Promise<boolean> {
   const resolved = await deps.resolver.resolve(caller.installationId, target);
@@ -443,6 +463,7 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
         if (c.draftVersion !== d.draftVersion || c.payloadHash !== d.payloadHash) return fail("STALE_DRAFT");
         if (c.confirmed !== true) return fail("CONFIRMATION_REQUIRED");
         if (d.followUpKey !== originKey(deps) || (deps.followUp && !await deps.followUp.current())) return fail("STALE_DRAFT");
+        if (await unverifiedTwin(deps, caller, d)) return fail("DUPLICATE");
         // Lock the draft version before dispatch so an edit cannot start a second write for the same change.
         const lockedAt = new Date(deps.approvals.ports.clock.now()).toISOString();
         if ((d.inFlight !== d.draftVersion || !lockHeld(deps,d)) &&
@@ -474,7 +495,7 @@ export async function jiraActionsHost(deps: JiraActionsHostDeps, caller: Caller 
         if (!result.ok) await releaseLock(deps, caller, d);
         const sent=await dispatchOf(deps,caller,d.actionId,d.draftVersion);
         if(!sent || !["unknown","sending"].includes(sent.status)) await remember(deps,caller,d,true);
-        return result.ok ? ok(result.data) : fail(actionCode(result.code));
+        return result.ok ? ok(result.data) : fail(await deniedCode(deps, caller, targetOf(d.payload), result.code));
       }
       case "reconcile": {
         const d = await readDraft(deps.revisions, caller, c.actionId);
@@ -707,5 +728,6 @@ async function conversion(deps: JiraActionsHostDeps, caller: Caller,
   const result = await confirmConversion({
     ...request, expectedVersion: c.expectedVersion, previewHash: c.previewHash, confirmed: c.confirmed, idempotencyKey: c.idempotencyKey
   }, cdeps);
-  return result.ok ? ok(result.data) : fail(actionCode(result.code));
+  return result.ok ? ok(result.data)
+    : fail(await deniedCode(deps, caller, { type: "project", projectId: c.projectId }, result.code));
 }
