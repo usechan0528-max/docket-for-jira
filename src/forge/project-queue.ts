@@ -16,14 +16,13 @@ export async function pushProject(body:unknown) {
   }
 }
 
-/** What a rejected push may log: the platform's own code and detail, and the body's shape. Never ids or text. */
+// Platform errors can echo the rejected payload. Keep only known codes and counts.
+const queueCodes=new Set(["BAD_REQUEST","INTERNAL_SERVER_ERROR","TOO_MANY_REQUESTS","PAYLOAD_TOO_LARGE"]);
 export function pushFailure(error:unknown,body:unknown) {
-  const e=(error ?? {}) as {name?:unknown;message?:unknown;code?:unknown;details?:unknown};
-  const text=(value:unknown)=>typeof value==="string" || typeof value==="number" ? String(value).slice(0,200) : null;
-  const shape=body && typeof body==="object" && !Array.isArray(body) ? Object.keys(body).sort().join(",") : typeof body;
-  return JSON.stringify({name:text(e.name),message:text(e.message),code:text(e.code),
-    details:text(typeof e.details==="object" && e.details ? JSON.stringify(e.details) : e.details),
-    shape:shape.slice(0,120),bytes:Buffer.byteLength(JSON.stringify(body ?? null))});
+  const code=(error as {code?:unknown}|null)?.code;
+  const fields=body && typeof body==="object" && !Array.isArray(body) ? Object.keys(body).length : 0;
+  return JSON.stringify({code:typeof code==="string" && queueCodes.has(code)?code:null,
+    fields,bytes:Buffer.byteLength(JSON.stringify(body ?? null))});
 }
 
 type Run=Parameters<NonNullable<ProjectEventDeps["observe"]>>[0];

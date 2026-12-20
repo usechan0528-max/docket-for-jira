@@ -1,17 +1,15 @@
 import {expect,test} from "vitest";
 import {pushFailure} from "../src/forge/project-queue";
 
-test("a rejected push logs the platform code and the body shape without its values",()=>{
-  const error=Object.assign(new Error("400 Bad Request: invalid concurrency"),{name:"InternalServerError",code:"BAD_REQUEST",
-    details:{field:"concurrency"}});
+test("a rejected push logs only known platform codes and structural counts",()=>{
+  const error=Object.assign(new Error("400 Bad Request: synthetic issue text"),{
+    name:"InternalServerError",code:"BAD_REQUEST",details:{field:"synthetic issue text"}});
   const logged=JSON.parse(pushFailure(error,{type:"reconcile",projectId:"10001",hop:3}));
-  expect(logged).toEqual({name:"InternalServerError",message:"400 Bad Request: invalid concurrency",code:"BAD_REQUEST",
-    details:'{"field":"concurrency"}',shape:"hop,projectId,type",bytes:48});
-  expect(JSON.stringify(logged)).not.toContain("10001");
+  expect(logged).toEqual({code:"BAD_REQUEST",fields:3,bytes:48});
 });
 
-test("an unknown rejection still produces a bounded record",()=>{
-  const logged=JSON.parse(pushFailure("x".repeat(500),null));
-  expect(logged).toEqual({name:null,message:null,code:null,details:null,shape:"object",bytes:4});
-  expect(JSON.parse(pushFailure({message:"m".repeat(500)},[1])).message).toHaveLength(200);
+test("unknown errors, nested details and caller-defined field names stay out of logs",()=>{
+  const error={name:"SyntheticUser",message:"Synthetic body",code:"SYNTHETIC_SECRET",details:{id:"10001"}};
+  expect(JSON.parse(pushFailure(error,{"synthetic field":0}))).toEqual({code:null,fields:1,bytes:21});
+  expect(JSON.parse(pushFailure(null,null))).toEqual({code:null,fields:0,bytes:4});
 });
