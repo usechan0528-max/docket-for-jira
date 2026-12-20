@@ -68,7 +68,26 @@ export function judgingLimit(grant:Activation|null){
   return grant?.judging?[{scope:"installation",period:"lifetime" as const,cost:80000000}]:[];
 }
 
-export function writeLayer(grant:Activation|null):PolicyLayer{
+// This gate exposes user-confirmed actions only. It never grants model or Guardian access.
+export function writeAccess(installationId:string,projectId?:string){
+  if(!installationId) return null;
+  if(writeEnvironment==="PRODUCTION" && process.env.DOCKET_JUDGING===undefined){
+    try{
+      const start=Number(process.env.DOCKET_JUDGE_START);
+      const expires=start+60*86400000;
+      const now=Date.now();
+      const limit=process.env.DOCKET_JUDGE_WRITES;
+      if(getAppContext().environmentType.toUpperCase()!=="PRODUCTION" ||
+        process.env.DOCKET_READ_ONLY_REVIEW==="true" || !Number.isSafeInteger(start) || start<=0 ||
+        now<start || now>=expires || !limit || !/^(?:[1-9]|1[0-9]|20)$/.test(limit)) return null;
+      return {reviewer:true as const,installationId,projectId,key:undefined,writes:Number(limit),expires};
+    }catch{return null;}
+  }
+  const scoped=projectId ? activation(installationId,projectId) : globalWriteGrant(installationId);
+  return scoped?.writes ? {...scoped,reviewer:false as const} : null;
+}
+
+export function writeLayer(grant:{writes:number}|null):PolicyLayer{
   if(!grant?.writes) return FIRST_INTEGRATION_LAYER;
   return {...FIRST_INTEGRATION_LAYER,id:"confirmed-jira",modes:{...FIRST_INTEGRATION_LAYER.modes,
     post_comment:"require_approval",create_issue:"require_approval",convert_private_task:"require_approval",

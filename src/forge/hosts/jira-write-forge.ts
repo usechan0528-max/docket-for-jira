@@ -19,7 +19,8 @@ import type { JiraWorkItem, JiraWorkPort } from "../../domain/workspace/index.js
 import type { Caller } from "./common.js";
 import type { CurrentFieldReader } from "./jira-actions.js";
 
-import {activation,globalWriteGrant} from "../activation";
+import {writeAccess} from "../activation";
+import {forgePermissions} from "../permissions";
 
 export const DISPATCH_PROPERTY = "docket.dispatch";
 const NUMERIC = /^[1-9]\d{0,17}$/;
@@ -135,13 +136,17 @@ function client(accountId: string, installationId: string): JiraUserClient {
     },
     async write(payload, marker): Promise<WriteResult> {
       if (!DISPATCH_ID.test(marker.dispatchId)) return { status: "failed", code: "INVALID_MARKER" };
-      const grant=globalWriteGrant(installationId);
+      const grant=writeAccess(installationId);
       if(!grant?.writes) return {status:"failed",code:"DISABLED"};
-      if(grant){
+      let targetProject:string;
+      {
         const project=payload.kind==="create_issue" ?
           await getJson(route`/rest/api/3/project/${payload.projectId}`) :
           obj(obj((await getJson(route`/rest/api/3/issue/${payload.issueId}?fields=project`))?.fields)?.project);
-        if(project?.id!==grant.projectId || project.key!==grant.key) return {status:"failed",code:"NOT_AVAILABLE"};
+        const id=str(project?.id);
+        if(!id || !NUMERIC.test(id) || (payload.kind==="create_issue" && payload.projectId!==id) ||
+          (!grant.reviewer && (id!==grant.projectId || project?.key!==grant.key))) return {status:"failed",code:"NOT_AVAILABLE"};
+        targetProject=id;
       }
       let meta: readonly CreateField[] = [];
       if (payload.kind === "create_issue" && Object.keys(payload.fields).some(id => id.startsWith("customfield_"))) {
@@ -150,7 +155,9 @@ function client(accountId: string, installationId: string): JiraUserClient {
           return { status: "failed", code: "INVALID_FIELDS" };
         }
       }
-      const current=activation(installationId,grant.projectId);
+      if(grant.reviewer && !(await forgePermissions(accountId).project(accountId,targetProject))?.admin)
+        return {status:"failed",code:"NOT_AVAILABLE"};
+      const current=writeAccess(installationId,targetProject);
       if(!current?.writes || current.key!==grant.key || current.writes!==grant.writes || current.expires!==grant.expires)
         return {status:"failed",code:"DISABLED"};
       const { path, method, body } = request(payload, marker.dispatchId, meta);
@@ -393,11 +400,13 @@ export function forgeJiraWorkPort(): JiraWorkPort {
 }
 
 /** Resolve user-visible options without exposing the rest of Jira's edit metadata. */
-export async function jiraChoices(issueId:string,kind:"priority"|"transition",projectId:string,key:string){
+export async function jiraChoices(issueId:string,kind:"priority"|"transition",projectId:string|undefined,key:string|undefined,accountId?:string){
   if(!NUMERIC.test(issueId)) return null;
   const issue=await getJson(route`/rest/api/3/issue/${issueId}?fields=project`);
   const project=obj(obj(issue?.fields)?.project);
-  if(project?.id!==projectId || project.key!==key) return null;
+  const id=str(project?.id);
+  if(!id || (projectId && projectId!==id)) return null;
+  if(key ? project?.key!==key : !accountId || !(await forgePermissions(accountId).project(accountId,id))?.admin) return null;
   let raw:unknown=kind==="priority"
     ? obj(obj((await getJson(route`/rest/api/3/issue/${issueId}/editmeta`))?.fields)?.priority)?.allowedValues
     : (await getJson(route`/rest/api/3/issue/${issueId}/transitions`))?.transitions;

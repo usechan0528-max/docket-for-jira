@@ -10,7 +10,7 @@ Docket brings that question into Jira Cloud. **Completion Check** shows the Jira
 
 ## Try it in Jira
 
-The Codegeist reviewer build appears as **Docket Review Desk** on the Atlassian installation page. Use a test site and synthetic issues. The reviewer build reads Jira data and stores assessments in Forge. It cannot post comments, edit issues, or change their status.
+The Codegeist reviewer build appears as **Docket Review Desk** on the Atlassian installation page. Use a test site and synthetic issues. The reviewer build reads Jira data and stores assessments in Forge. During the judging window, project administrators can preview and confirm Jira changes. Each change runs with the administrator's own Jira permissions.
 
 1. **Install the app.** As a Jira Cloud site admin, open the installation link supplied with the submission. Choose **Get app**, select the test site, and review the requested permissions and external domains before installing. The reviewer build uses operator-managed model credentials. Reviewers do not need the Forge CLI or an API key.
 2. **Create a test issue.** Give it the summary `Verify checkout retries for release 2.8`. In a comment, use Jira’s mention picker to select a teammate and ask, “Please share the QA results for checkout retries in 2.8.”
@@ -57,7 +57,7 @@ Project analysis shares a versioned result across team views. Forge SQL stores s
 - Choosing a model authorizes sending shared issue text, unrestricted comments, and project instructions to that provider. Authorized project members can see the resulting assessment. Restricted comments are excluded from shared analysis.
 - The reviewer package supports OpenAI GPT-6.2 Sol and Anthropic Claude Opus 5.5. A Forge budget service checks usage across installations. It receives accounting metadata, not the issue text.
 - The review window and spending limits can stop new calls. Docket does not silently switch providers. This build uses external processing and is ineligible for Runs on Atlassian.
-- Personal work and project work have separate access boundaries. A model cannot publish a reply. The repository also contains approval-gated Jira changes for separately configured builds. Those actions are disabled in the reviewer package.
+- Personal work and project work have separate access boundaries. A model cannot publish a reply. In **Approval Inbox → Prepare a Jira change**, an administrator can confirm a comment, assignee, priority, due date, or workflow transition. **My Tasks → Convert to Jira** previews the public fields before creating an issue. The reviewer limit is six changes per project per hour.
 
 ## Run locally
 

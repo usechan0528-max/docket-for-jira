@@ -11,7 +11,7 @@ import { reader } from "./jira-evidence";
 import type { ApprovalRecord } from "../domain/approvals";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import {activation,writeLayer} from "./activation";
+import {writeAccess,writeLayer} from "./activation";
 import type { ApprovalsHostDeps } from "./hosts/approvals";
 import type { Caller } from "./hosts/common";
 import { JIRA_WRITE_WINDOW_MS, RevisionWriteVolume } from "./hosts/jira-actions";
@@ -26,7 +26,7 @@ const cap = z.strictObject({
 
 // A configured window is a ceiling, never a grant. The installation layer still denies writes.
 function ceiling(installationId:string, projectId:string) {
-  const grant=activation(installationId,projectId);
+  const grant=writeAccess(installationId,projectId);
   if(grant) return grant.writes;
   try {
     const limit=cap.parse(JSON.parse(process.env.DOCKET_JIRA_WRITE_LIMIT ?? "null"));
@@ -183,7 +183,7 @@ export function liveApprovals(revisions:RevisionStore, caller:Caller, reportSink
         async jiraPermission(id,action,target){
           if(id!==accountId || !await forgeTargetVersion(target)) return "denied";
           if(action==="save_memory") return "granted";
-          const active=activation(caller.installationId,target.projectId);
+          const active=writeAccess(caller.installationId,target.projectId);
           if(!active || writeLayer(active).modes[action]!=="require_approval") return "denied";
           return (await forgePermissions(id).project(id,target.projectId))?.admin===true?"granted":"denied";
         },
@@ -198,7 +198,7 @@ export function liveApprovals(revisions:RevisionStore, caller:Caller, reportSink
           !(await forgePermissions(accountId).project(accountId,projectId))?.browse) throw Error("NOT_AVAILABLE");
         const jiraWritesInWindow=await volume.count(installationId,projectId,Date.now(),JIRA_WRITE_WINDOW_MS);
         return {
-          policy:{layers:[writeLayer(activation(installationId,projectId))],rules:[],limits:{
+          policy:{layers:[writeLayer(writeAccess(installationId,projectId))],rules:[],limits:{
             maxJiraWritesPerWindow:ceiling(installationId,projectId),maxNotificationsPerWindow:0
           }},
           usage:{jiraWritesInWindow,notificationsInWindow:0,ruleRuns:{}}

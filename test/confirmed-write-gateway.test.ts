@@ -61,3 +61,41 @@ test("choice lookup only returns named values for the current project and issue"
   expect(await jiraChoices("42","transition","33","REL")).toEqual([{id:"31",name:"Start → In progress"}]);
   expect(requestJira.mock.calls.every(call=>!call[1].method)).toBe(true);
 });
+
+test("fresh judging installations require current project admin rights and an active write window",async()=>{
+  const {writeAccess}=await import("../src/forge/activation");
+  const caller={installationId:"fresh",accountId:"admin"};
+  const user=forgeJiraGateway(caller).asUser(caller)!;
+  const payload={kind:"comment" as const,issueId:"42",body:"Review"};
+  const marker={dispatchId:"dsp-"+"b".repeat(32)};
+  const reply=(data:unknown)=>({ok:true,status:200,json:async()=>data});
+  const target=reply({fields:{project:{id:"33",key:"NEW"}}});
+  const rights=(admin:boolean,browse=true)=>reply({permissions:{
+    ADMINISTER_PROJECTS:{havePermission:admin},BROWSE_PROJECTS:{havePermission:browse}}});
+  vi.useFakeTimers();
+  try{
+    vi.setSystemTime(2000);
+    vi.stubEnv("DOCKET_JUDGING",undefined);
+    vi.stubEnv("DOCKET_JUDGE_START","1000");
+    vi.stubEnv("DOCKET_JUDGE_WRITES","6");
+    expect(writeAccess("fresh","33")?.writes).toBe(6);
+    expect(writeAccess("another","44")?.writes).toBe(6);
+    for(const permission of [rights(false),rights(true,false)]){
+      requestJira.mockReset().mockResolvedValueOnce(target).mockResolvedValueOnce(permission);
+      expect(await user.write(payload,marker)).toMatchObject({status:"failed"});
+      expect(requestJira.mock.calls.some(c=>c[1].method)).toBe(false);
+    }
+    requestJira.mockReset().mockResolvedValueOnce(target).mockResolvedValueOnce(rights(true)).mockResolvedValueOnce(reply({id:"99"}));
+    expect(await user.write(payload,marker)).toMatchObject({status:"succeeded"});
+    expect(requestJira.mock.calls[1]![0]).toContain("projectId=33");
+    expect(requestJira.mock.calls[2]![1].method).toBe("POST");
+    vi.stubEnv("DOCKET_READ_ONLY_REVIEW","true");
+    expect(writeAccess("fresh","33")).toBeNull();
+    vi.stubEnv("DOCKET_READ_ONLY_REVIEW",undefined);
+    vi.stubEnv("DOCKET_JUDGING","{}");
+    expect(writeAccess("fresh","33")).toBeNull();
+    vi.stubEnv("DOCKET_JUDGING",undefined);
+    vi.setSystemTime(1000+60*86400000);
+    expect(writeAccess("fresh","33")).toBeNull();
+  }finally{vi.useRealTimers();vi.unstubAllEnvs();}
+});

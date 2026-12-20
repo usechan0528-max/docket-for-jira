@@ -91,7 +91,7 @@ We used OpenAI Codex, Anthropic Claude, and Gemini under human direction for arc
 
 ### Technical disclosure and verification notes
 
-- The reviewer build requests `read:jira-work` and `storage:app`. It has no Jira write scope. The signed installation link belongs in the submission form only.
+- The reviewer build requests `read:jira-work`, `storage:app`, and `write:jira-work`. Project administrators must confirm each Jira change with their own permissions. The signed installation link belongs in the submission form only.
 - Forge stores the operator’s `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` as encrypted variables. Model traffic goes to `https://api.openai.com` or `https://api.anthropic.com` with no silent provider fallback. The Forge budget service receives accounting metadata. External processing makes the app ineligible for Runs on Atlassian.
 - Development build 3.19.0 predates this reviewer package. Its results cannot establish that a fresh installation works. The five-person usability study (T09) is excluded. Do not claim measured time savings.
 - **Forge feedback.** During development, a rejected queue push was difficult to diagnose without exposing issue content. A stable error code and the name of the invalid field would make it easier to diagnose delivery failures safely.

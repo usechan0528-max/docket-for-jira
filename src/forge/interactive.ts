@@ -1,5 +1,5 @@
 import {snapshotGrant,revision,consentResource,type Snapshots} from "./snapshot-grant";
-import {activation,globalWriteGrant} from "./activation";
+import {activation,writeAccess} from "./activation";
 import {contentHash} from "../domain/actions";
 import {guardianPreferences} from "./hosts/guardian-preferences";
 import {judgeModel} from "./judge-model";
@@ -195,25 +195,30 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
     }
     if(routeName==="workspace.call" && global)
       return workspaceHost(workspaceDeps(store,caller),caller,input);
-    const enabled=global && routeName==="jira.actions" && !projectId
-      ? globalWriteGrant(installationId) : activation(installationId,projectId);
+    const enabled=activation(installationId,projectId);
+    const access=writeAccess(installationId,projectId);
+    let canWrite=!!access?.writes;
+    if(access?.reviewer && routeName==="jira.actions" && global && action.startsWith("convert") && action!=="convertReconcile"){
+      const target=z.object({projectId:z.string().regex(/^[1-9]\d{0,17}$/)}).parse(input);
+      canWrite=(await forgePermissions(accountId).project(accountId,target.projectId))?.admin===true;
+    }
     const jiraDeps=():JiraActionsHostDeps=>({
-      gates:{...FIRST_INTEGRATION_GATES,jiraWrites:!!enabled?.writes},revisions:store,jira:forgeJiraGateway(caller),
+      gates:{...FIRST_INTEGRATION_GATES,jiraWrites:canWrite},revisions:store,jira:forgeJiraGateway(caller),
       resolver:forgeTargetResolver(caller),fields:forgeCurrentFields,createMeta:forgeCreateMeta,
       controls:revisionControlStore(store),approvals:liveApprovals(store,caller,reportSink),
       tasks:owner=>workspaceFor(workspaceDeps(store,owner),owner)
     });
     if(routeName==="jira.actions" && global) {
       if(action==="choices"){
-        if(!enabled?.writes) return fail("DISABLED");
+        if(!access) return fail("DISABLED");
         const cmd=z.strictObject({action:z.literal("choices"),issueId:z.string().regex(/^[1-9]\d{0,17}$/),
           kind:z.enum(["priority","transition"])}).parse(input);
-        const choices=await jiraChoices(cmd.issueId,cmd.kind,enabled.projectId,enabled.key);
+        const choices=await jiraChoices(cmd.issueId,cmd.kind,access.projectId,access.key,accountId);
         return choices?ok(choices):fail("NOT_AVAILABLE");
       }
       const review=["pending","draft","get","preview","reconcile","convertPreview","convertReconcile"];
       const gated=["confirm","convertConfirm","convertRequestApproval","requestApproval"];
-      if(!review.includes(action) && !(enabled?.writes && gated.includes(action)))
+      if(!review.includes(action) && !(canWrite && gated.includes(action)))
         return fail("DISABLED");
       return jiraActionsHost(jiraDeps(),caller,input);
     }
@@ -272,7 +277,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
         dispatch:z.object({status:z.string()}).nullable()}).parse(result.data);
       return ok({status:saved.dispatch?.status??"unknown"});
     }
-    if(enabled?.writes && moduleKey==="docket-project" && (action==="followUp.preview" || action==="followUp.post")){
+    if(canWrite && moduleKey==="docket-project" && (action==="followUp.preview" || action==="followUp.post")){
       const base={requestId:z.string().trim().min(1).max(256)};
       const cmd=z.discriminatedUnion("action",[
         z.strictObject({...base,action:z.literal("followUp.preview")}),
@@ -292,7 +297,7 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
       const idempotencyKey="follow-"+contentHash([projectId,cmd.requestId,resultVersion]);
       const deps={...jiraDeps(),followUp:{requestId:cmd.requestId,resultVersion,projectId,async current(){
         const updated=await refresh(resultVersion);
-        return updated.ok && (updated.data as {text:string}).text===text && !!activation(installationId,projectId)?.writes;
+        return updated.ok && (updated.data as {text:string}).text===text && !!writeAccess(installationId,projectId)?.writes;
       }}};
       if(cmd.action==="followUp.post"){
         if(cmd.actionId!==actionIdFor(caller,idempotencyKey) || contentHash(payload)!==cmd.payloadHash) return fail("STALE_DRAFT");

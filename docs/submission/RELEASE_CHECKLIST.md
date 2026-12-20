@@ -6,7 +6,7 @@ Verified against actual repository build (`manifest.yml`, `package.json`, `docs/
 
 - [x] Registered Forge App ID present in `manifest.yml` (`ari:cloud:ecosystem::app/60fb820c-42f0-4d80-81e2-486a7f08744f`, `nodejs26.x`).
 - [x] Four required Jira modules present in `manifest.yml`: `jira:globalPage` (`docket-global`), `jira:projectPage` (`docket-project`), `jira:projectSettingsPage` (`docket-settings`), `jira:issuePanel` (`docket-issue`).
-- [x] Read-only scope discipline enforced in current manifest (`read:jira-work` with `allowImpersonation: true`, `storage:app`; `write:jira-work` and Guardian remain disabled pending read-only gate).
+- [x] The base manifest remains read-only. The reviewer build adds interactive `write:jira-work` and the dispatch index. Existing sites require an administrator to approve the upgrade.
 - [x] Zero leaked secrets, `ANTHROPIC_API_KEY` values, API tokens, or wireframe-only demo buttons across `src/`, `ui/`, and `docs/submission/` (`test/submission.test.ts` & `test/round4-submission-check.test.ts`).
 - [x] `npm run check` and `npm run test:integration` passing (Node, Vitest, Python harness, and 6 local Chromium bridge checks including Round 4 `test/round4-ui-verification.mjs` across 4 surfaces, 5 widths, Light/Dark, Compact/Comfortable, loading/empty/unavailable/stale/denied states, long Korean/English input, keyboard focus, and accessible chart table).
 - [x] `T09` five-user usability study explicitly **Excluded for Codegeist 2026** (`commit 7f23e6c`); zero fabricated participant results.
