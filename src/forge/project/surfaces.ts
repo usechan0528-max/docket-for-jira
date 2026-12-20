@@ -57,7 +57,7 @@ export interface ReviewerActivityRow {
   reason: string;
 }
 
-export type ActivityItem = (ActivityRow | ReviewerActivityRow) & { seq: number };
+export type ActivityItem = (ActivityRow | ReviewerActivityRow) & { seq: number; issueKey?: string; deliverable?: string };
 
 /** Contract of the `waitingOn.detail` host action (data of a successful result). */
 export interface WaitingDetail {
@@ -204,8 +204,11 @@ export class ProjectReviewService {
   private async visibleAssessments(viewer: AccountId): Promise<IssueAssessment[]> {
     const { current } = await this.options.runtime.results();
     const visible: IssueAssessment[] = [];
-    for (const assessment of current) {
-      if (await this.options.access.canReadIssue(viewer, assessment.issueId)) visible.push(this.overlay(assessment));
+    // Each check costs Jira reads. Run a few at a time so a project's list stays inside the read deadline.
+    for (let offset = 0; offset < current.length; offset += 5) {
+      const batch = current.slice(offset, offset + 5);
+      const grants = await Promise.all(batch.map(a => this.options.access.canReadIssue(viewer, a.issueId)));
+      batch.forEach((assessment, i) => { if (grants[i]) visible.push(this.overlay(assessment)); });
     }
     return visible;
   }
@@ -327,12 +330,14 @@ export class ProjectReviewService {
 
   async completionCheck(viewer: AccountId, issueId: string): Promise<
     | { ok: true; issueKey: string; jiraStatus: IssueAssessment["jiraStatus"]; label: string; tally: IssueTally;
-        sections: Record<"review" | "waiting" | "fulfilled" | "excluded", AssessedRequest[]>; basedOn: string }
+        sections: Record<"review" | "waiting" | "fulfilled" | "excluded", AssessedRequest[]>; basedOn: string; model: string }
     | Failure<"NOT_AVAILABLE">
   > {
     if (!(await this.options.access.canReadIssue(viewer, issueId))) return { ok: false, code: "NOT_AVAILABLE" };
-    const assessment = (await this.visibleAssessments(viewer)).find(a => a.issueId === issueId);
-    if (!assessment) return { ok: false, code: "NOT_AVAILABLE" };
+    // Access to this issue was checked above. Other stored issues are not needed to show one issue.
+    const stored = (await this.options.runtime.results()).current.find(a => a.issueId === issueId);
+    if (!stored) return { ok: false, code: "NOT_AVAILABLE" };
+    const assessment = this.overlay(stored);
     const tally = issueTally(assessment);
     const pick = (state: AssessedRequest["state"]) => assessment.requests.filter(r => r.state === state);
     const done = assessment.jiraStatus.category === "done";
@@ -343,7 +348,7 @@ export class ProjectReviewService {
     return {
       ok: true, issueKey: assessment.issueKey, jiraStatus: assessment.jiraStatus, label, tally,
       sections: { review: pick("needs_review"), waiting: pick("waiting"), fulfilled: pick("fulfilled"), excluded: pick("excluded") },
-      basedOn: "Based on shared issue content"
+      basedOn: "Based on shared issue content", model: assessment.interpreter.modelVersion
     };
   }
 
@@ -410,6 +415,8 @@ export class ProjectReviewService {
     // Retain the history of still-visible requests, including prior approvals and withdrawals.
     const { current } = await this.options.runtime.results();
     const requests = new Map(current.map(a => [a.issueId, new Set(a.requests.map(r => r.id))]));
+    // People read issue keys and request text, not internal ids.
+    const named = new Map(current.map(a => [a.issueId, { issueKey: a.issueKey, text: new Map(a.requests.map(r => [r.id, r.deliverable])) }]));
     const all: ActivityItem[] = [
       ...agentRows.map((row, i) => ({ ...row, seq: i })),
       ...this.reviewerRows.map((row, i) => ({ ...row, seq: 1_000_000 + i }))
@@ -420,7 +427,10 @@ export class ProjectReviewService {
     for (const row of all) {
       if (!requests.get(row.issueId)?.has(row.requestId)) continue;
       if (!readable.has(row.issueId)) readable.set(row.issueId, await this.options.access.canReadIssue(viewer, row.issueId));
-      if (readable.get(row.issueId)) visible.push({ ...row, seq: visible.length });
+      if (!readable.get(row.issueId)) continue;
+      const label = named.get(row.issueId);
+      const deliverable = label?.text.get(row.requestId);
+      visible.push({ ...row, ...(label ? { issueKey: label.issueKey } : {}), ...(deliverable ? { deliverable } : {}), seq: visible.length });
     }
     visible.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : b.seq - a.seq));
     const filtered = visible.filter(row =>

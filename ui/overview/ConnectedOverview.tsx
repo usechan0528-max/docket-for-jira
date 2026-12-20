@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import { DEFAULT_PERSONAL_WIDGET_ORDER, type OverviewViewModel } from "../../src/domain/overview/index";
 import { AccessError, StatusNote } from "../components/Workspace";
 import { OverviewView } from "./OverviewView";
+import { boundedRead } from "../shell/access";
 import type { TrackCBridgeClient } from "../studio/trackCClient";
 
 export interface ConnectedOverviewProps {
@@ -25,7 +26,8 @@ export function ConnectedOverview({
   async function refresh() {
     setStatus("loading");
     try {
-      const vm = await client.getOverview(scope);
+      // Without a deadline a call that never settles leaves the skeleton up for good.
+      const vm = await boundedRead(client.getOverview(scope), 25_000);
       setOverview(vm);
       setStatus("ready");
     } catch {

@@ -3,6 +3,7 @@ import api, { route } from "@forge/api";
 import { z } from "zod";
 import { collectIssueFacts } from "./issue-facts.js";
 import { reader } from "./jira-evidence.js";
+import { collectPeople } from "./people.js";
 import type { ProjectJiraPort } from "./project/types.js";
 
 const jiraId = z.string().regex(/^[1-9]\d*$/);
@@ -40,7 +41,9 @@ async function issueWithLabels(id: string, user: () => ReturnType<typeof api.asU
 export function projectEvidence(
   scope: { installationId: string; projectId: string },
   dispatches?: (issueId: string) => ReadonlyMap<string, string>,
-  offlineUser?: () => ReturnType<typeof api.asUser>
+  offlineUser?: () => ReturnType<typeof api.asUser>,
+  /** Filled with display names from what this reader was shown. For labels only, never for decisions. */
+  people?: Map<string, string>
 ): ProjectJiraPort {
   const user = offlineUser ?? (() => api.asUser());
   const evidence = reader(user, !!offlineUser);
@@ -76,6 +79,7 @@ export function projectEvidence(
       if (!jiraId.safeParse(issueId).success) return { kind: "unavailable" };
       const first = await issueWithLabels(issueId,user,!!offlineUser);
       if (!first) return { kind: "unavailable" };
+      if (people) collectPeople(first.data, people);
       const { project, labels, updated } = first.fields;
       if (project.id !== projectId) return { kind: "moved", projectId: project.id };
       let initial = true;
@@ -102,6 +106,7 @@ export function projectEvidence(
         async comments(id, startAt) {
           const page = await evidence.comments(id, startAt);
           if (page === null) revoked = true;
+          else if (people) collectPeople(page, people);
           return page;
         }
       }, dispatches?.(issueId));

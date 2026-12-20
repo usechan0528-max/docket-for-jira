@@ -32,6 +32,7 @@ import {ReleaseTeamStore} from "./release-store";
 import {releaseJira} from "./release-jira";
 import {forgePermissions} from "./permissions";
 import {projectEvidence} from "./project-evidence";
+import {withNames} from "./people";
 import {studioTeamDirectory} from "./studio-feed";
 import type {RevisionStore} from "./storage";
 import type {Ledger} from "../domain/runs";
@@ -426,11 +427,14 @@ export function interactive(store:RevisionStore,moduleKey:string,context:unknown
     }
     const manual=!judge && action==="analysis.analyzeNow" && (integrationEnabled(installationId) || process.env.DOCKET_SOL_PROJECT_GRANT)?await automaticGrant(store,installationId,projectId):null;
     const scopedModel=judge??(manual?.accountId===accountId?manual?.model:undefined);
-    const result=await projectHost({...rulesOnly,...scopedModel,useProjectModel:!scopedModel,
+    const people=new Map<string,string>();
+    const answered=await projectHost({...rulesOnly,...scopedModel,useProjectModel:!scopedModel,
       revisions:store,permissions:forgePermissions(accountId),
-      jira:()=>projectEvidence({installationId,projectId})},caller,command);
+      jira:()=>projectEvidence({installationId,projectId},undefined,undefined,people)},caller,command);
     if(judge?.held())return fail("BUDGET_HELD");
-    if(judge && result.ok && (result.data as {outcome:string}).outcome==="failed")return fail();
+    if(judge && answered.ok && (answered.data as {outcome:string}).outcome==="failed")return fail();
+    // Label the account ids already in the answer with the names this reader was shown.
+    const result=answered.ok?{...answered,data:withNames(answered.data,people)}:answered;
     if(moduleKey==="docket-issue" && action==="completionCheck" && result.ok && choices.length)
       return ok({...result.data as object,providers:choices});
     if(action==="settings.view" && result.ok && enabled?.reviews && moduleKey==="docket-project" && (result.data as {canEdit?:boolean}).canEdit)

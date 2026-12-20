@@ -106,7 +106,8 @@ export function SafetyCenter(){
           {calls.guardian>0 && <p>Guardian share included above · {guardian.estimated} estimated · {guardian.reserved} reserved</p>}
         </section>;
       })}
-      <p>Amounts in ledger micro-units · Currency {status.currency} · Unit prices unavailable</p>
+      <p>Amounts are usage units, not prices{status.currency!=="unknown" && <> · Currency {status.currency}</>}</p>
+      <p>Reviewer-trial calls started with “Analyze with…” on an issue have their own shared allowance and are not counted here.</p>
       <p>Estimated month-end cost · {status.monthEnd??"Unavailable"}</p>
     </>}
   </section>;

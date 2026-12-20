@@ -365,28 +365,39 @@ export async function buildProjectOverviewFromReviewService(
     reviewService.visibleIssueIds(viewerAccountId)
   ]);
 
+  // Show Jira issue keys, not internal ids. Every row here is already filtered to issues the viewer can read.
+  const shownKeys = new Set<string>();
+  const key = (row: { issueId: string; issueKey?: string }): string => {
+    if (!row.issueKey || !visible.has(row.issueId)) return row.issueId;
+    shownKeys.add(row.issueKey);
+    return row.issueKey;
+  };
+
   const waitingItems = waitingGroups.flatMap((group) =>
     group.requests.map((entry) => ({
       requestId: entry.id,
-      issueKey: entry.issueId,
+      issueKey: key(entry),
+      title: entry.deliverable,
       route: `/project/${scope.projectId}/waiting/${entry.id}`
     }))
   );
 
   const riskItems = reviewInbox.requests.map((req) => ({
     riskId: req.id,
-    issueKey: req.issueId,
-    severity: "High"
+    issueKey: key(req),
+    title: req.deliverable,
+    severity: "Needs review"
   }));
 
   const activityItems = activityPage.items.map((row) => ({
     activityId: row.id,
-    issueKey: row.issueId,
-    change: row.change
+    issueKey: key(row),
+    ...(row.deliverable ? { title: row.deliverable } : {}),
+    change: row.change.replaceAll("_", " ")
   }));
 
   return buildOverview(
-    { accountId: viewerAccountId, hasResourceAccess: id => visible.has(id) },
+    { accountId: viewerAccountId, hasResourceAccess: id => visible.has(id) || shownKeys.has(id) },
     scope,
     preferences,
     {

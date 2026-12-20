@@ -3,11 +3,12 @@ import { createContext, useEffect } from "react";
 export const RevokeAccess = createContext<() => void>(() => {});
 export const REVALIDATE_MS = 60_000;
 
-export async function boundedRead<T>(read: Promise<T>): Promise<T> {
+/** A read that got no answer in time rejects with TIMED_OUT, so callers can tell it from a refusal. */
+export async function boundedRead<T>(read: Promise<T>, ms = 10_000): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([read, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(Error("NOT_AVAILABLE")), 10_000);
+      timer = setTimeout(() => reject(Error("TIMED_OUT")), ms);
     })]);
   } finally {
     clearTimeout(timer);

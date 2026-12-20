@@ -473,6 +473,12 @@ export class ProjectRuntime {
 
     if (!this.live(generation, issueId)) return "discarded";
     if (result.assessment.status === "held") {
+      // A failed re-run with another model must not hide a result that is still valid for these sources.
+      if (result.assessment.heldReason !== "budget_unavailable" && tracked.phase === "current" && stored
+          && stored.assessment.status === "current" && matchesIssue(stored.assessment)
+          && stored.assessment.fingerprint === issueFingerprint(facts, this.policy.version, stored.assessment.interpreter)) {
+        return "failed";
+      }
       tracked.phase = result.assessment.heldReason === "budget_unavailable" ? "held" : "failed";
       if (tracked.phase === "failed") tracked.failures++;
       return tracked.phase === "held" ? "held" : "failed";
