@@ -1,54 +1,93 @@
 # Docket for Jira
 
-개인과 프로젝트가 독립된 AI 팀을 운영하는 Jira용 Forge 앱을 개발한다. 네 진입점의 접근 검사, 개인 Studio와 릴리스 팀 대화, 메신저가 공통 셸에 연결되어 있다. [Track A 인계 문서](docs/handoff/track-a.md)에서 실제 연결 범위와 미검증 항목을 확인한다.
+**Which requests are still open on a Jira issue marked Done?**
 
-| 문서 | 용도 |
-|---|---|
-| [공식 제품 명세](docs/SPEC.md) | P01–P19별 동작·인수 기준과 기술·디자인 계약의 출발점 |
-| [전체 제품 PRD](docs/PRD.md) | Codegeist 전체 개발 목표와 사용자 여정, 기능 P01–P19, 데이터와 권한 경계 |
-| [Codegeist MVP PRD](docs/MVP_PRD.md) | 첫 통합 검증 M01–M10과 보너스 B01 |
-| [3인 트랙 분담표](docs/TRACKS.md) | 담당자별 작업 링크, 동시 착수와 인계 조건, 07 단계의 순차 실행 |
-| [전체 실행 계획](docs/DELIVERY.md) | 7개 단계·41개 작업의 인수 기준과 제출 전 검증 |
-| [기존 v0.2 기획안](PRODUCT_PLAN.md) | 기존 자산 및 프로젝트 분석 기능의 상세 참고 자료 |
+A release manager asks for the checkout test results. The QA engineer replies, “I’ll send them tomorrow.” The issue moves to Done. At the release meeting, someone still has to ask where the results are.
 
-[v0.2 클릭형 와이어프레임](wireframes/index.html) · [화면별 UX와 체험 순서](docs/WIREFRAMES.md) · [대회 제출 체크리스트](docs/CODEGEIST.md)
+Docket brings that question into Jira Cloud. **Completion Check** shows the Jira status beside a separate assessment of each request. Expand **Evidence** to read the words behind a decision. Open **Waiting On** to see which requests need a follow-up across the project.
 
-## 개발 환경
+[Try it in Jira](#try-it-in-jira) · [How it works](#how-it-works) · [Run locally](#run-locally) · [Submission notes](docs/submission/DEVPOST_SUBMISSION.md)
 
-Node 버전은 .nvmrc, Python은 3.10 이상을 사용한다. Windows PowerShell에서 npm 실행 정책이 적용되면 npm.cmd를 쓴다.
+## Try it in Jira
 
-~~~sh
+The Codegeist reviewer build appears as **Docket Review Desk** on the Atlassian installation page. Use a test site and synthetic issues. The reviewer build reads Jira data and stores assessments in Forge. It cannot post comments, edit issues, or change their status.
+
+1. **Install the app.** As a Jira Cloud site admin, open the installation link supplied with the submission. Choose **Get app**, select the test site, and review the requested permissions and external domains before installing. The reviewer build uses operator-managed model credentials. Reviewers do not need the Forge CLI or an API key.
+2. **Create a test issue.** Give it the summary `Verify checkout retries for release 2.8`. In a comment, use Jira’s mention picker to select a teammate and ask, “Please share the QA results for checkout retries in 2.8.”
+3. **Add a promise.** Have the mentioned teammate reply, “I’ll send them tomorrow.” Move the issue to **Done** using Jira’s own controls.
+4. **Run the check.** Open **Completion Check** on the issue. Read the transfer notice, then choose **Analyze with OpenAI** or **Analyze with Claude (Anthropic)**. Selecting a provider sends content for analysis. See [Data and permissions](#data-and-permissions) before continuing.
+5. **Inspect the result.** Compare **Jira status** with **Docket assessment**. Expand **Evidence** under the request. Look for **Reply linked** alongside **waiting**. The teammate answered, but the results are still due.
+6. **Change the evidence.** Have the same teammate add “Checkout retries for 2.8 passed all 12 tests, with no duplicate charges.” Analyze again. Check whether Docket now identifies the results as delivered. Jira should still say Done.
+
+### What to look for
+
+| What the teammate says | What the reviewer should check |
+| --- | --- |
+| “I’ll send them tomorrow.” | The reply is a promise. The results are still outstanding. |
+| “No QA results are provided.” | The teammate explicitly says the requested item is missing. The request should stay open. |
+| “Checkout retries for 2.8 passed all 12 tests, with no duplicate charges.” | The reply supplies the requested result. It does not grant release approval. |
+
+For a separate approval request, try an explicit approval followed by “I withdraw my approval.” Look for a request to review the decision again. These are expected outcomes for the exercise. Model interpretations can vary, so compare the quoted evidence with the original thread.
+
+### Where to go next
+
+| In Jira | Use Docket to |
+| --- | --- |
+| Issue → **Completion Check** | Inspect one request, its responder, and the supporting quotes. |
+| Project → **Docket** | Find outstanding requests in **Waiting On** and review changes in **Agent Activity**. |
+| Apps → **Docket** | Review personal work in **My Tasks** and **Approval Inbox**. Explore team roles in **Studio**. |
+| Project settings → **Docket** | As a project admin, review analysis scope, pause processing, or withdraw background access. |
+
+New reviewer projects start with manual analysis. If the model buttons are missing, check the installed build and the operator’s review window. If analysis is unavailable, check issue access, project settings, and the remaining review budget. A missing assessment is never evidence of approval.
+
+## How it works
+
+Docket tracks three questions independently. What is the Jira workflow status? Did someone reply to this request? Does the reply actually supply what was requested?
+
+The React Custom UI calls TypeScript resolvers through Forge Bridge. The server reads authorized Jira content and asks the selected model to identify requests and candidate evidence. Domain code checks the cited source, revision, and responder before applying the request rules. A withdrawn approval or conflicting evidence can send an item back for review.
+
+Project analysis shares a versioned result across team views. Forge SQL stores state. Async Events and scheduled triggers support background work where authorized. Each view checks the reader’s access before returning evidence, summaries, or counts.
+
+- [Request assessment rules](src/domain/requests/) and [regression cases](test/request-engine.test.mjs)
+- [Forge modules and permissions](manifest.yml) and [reviewer packaging](scripts/forge-package.mjs)
+- [Architecture](docs/ARCHITECTURE.md), [product specification](docs/SPEC.md), and [acceptance criteria](docs/ACCEPTANCE.md)
+
+## Data and permissions
+
+- Choosing a model authorizes sending shared issue text, unrestricted comments, and project instructions to that provider. Authorized project members can see the resulting assessment. Restricted comments are excluded from shared analysis.
+- The reviewer package supports OpenAI GPT-6.2 Sol and Anthropic Claude Opus 5.5. A Forge budget service checks usage across installations. It receives accounting metadata, not the issue text.
+- The review window and spending limits can stop new calls. Docket does not silently switch providers. This build uses external processing and is ineligible for Runs on Atlassian.
+- Personal work and project work have separate access boundaries. A model cannot publish a reply. The repository also contains approval-gated Jira changes for separately configured builds. Those actions are disabled in the reviewer package.
+
+## Run locally
+
+Use Node.js [26.13.0](.nvmrc), Python 3.10 or newer, and Chrome for the browser checks. On Windows, use `npm.cmd` if PowerShell blocks `npm`.
+
+```sh
 python -m pip install -r requirements-dev.txt
 npm ci
-npm run setup:skills
 npm run check
-npm run forge -- --version
-~~~
+```
 
-setup:skills는 저장소의 디자인·보안 스킬을 Codex 프로젝트 경로에 복사한다. Claude는 .claude/skills를 직접 사용한다. ai-memory의 여섯 스킬과 지침이 양쪽 경로에 있다. 각 PC의 MCP와 생명주기 훅은 사용자 설정이며 인증 정보는 저장소에 포함하지 않는다. 프로젝트 좌표는 default/usechan0528-max-docket-for-jira다.
+For the full local suite, run `npm run test:integration`. It includes `npm run check` and the browser scenarios. For a shorter check of the four Jira surfaces, run `npm run test:surfaces`. These tests use fixtures and a simulated Forge Bridge. They do not install the app or call paid models.
 
-## Codex, Claude Code, Antigravity 협업
+For live setup, see [Forge setup](docs/FORGE_SETUP.md). The checked-in manifest is the base configuration. The reviewer package adds the provider and budget-service domains during packaging.
 
-Antigravity 앱에서 이 저장소 루트를 프로젝트로 연다. 앱은 AGENTS.md와 .agents/skills를 Codex와 공유한다. 새 환경에서는 위의 npm run setup:skills로 디자인·보안 스킬을 준비한다. 앱의 프로젝트 설정에서 Customizations를 열어 docket-phase를 확인한다. ai-memory MCP와 훅은 앱별로 따로 설정한다.
+<details>
+<summary>Contributor workflow and project history</summary>
 
-Antigravity에 작업을 맡길 때는 단계와 역할을 지정한다. 예를 들어 “docket-phase로 01-foundation의 step0을 읽기 전용으로 검토해 줘”라고 요청한다. 구현을 맡기면 앱이 직접 편집하므로 아래 실행기를 동시에 시작하지 않는다.
+Read the [repository rules](AGENTS.md), [delivery plan](docs/DELIVERY.md), [track dependencies](docs/TRACKS.md), and [phase index](phases/index.json). The [full PRD](docs/PRD.md) covers P01–P19. The [first integration plan](docs/MVP_PRD.md), [earlier concept](PRODUCT_PLAN.md), and [wireframes](wireframes/index.html) document earlier design decisions.
 
-1. [공통 규칙](AGENTS.md), [전체 실행 계획](docs/DELIVERY.md)과 [활성 단계](phases/index.json)를 확인한다. [트랙별 선행 조건](docs/TRACKS.md)에 따라 필요한 변경을 병합한다. 07-release는 담당자가 바뀌므로 일괄 실행하지 않는다.
-2. Codex 또는 Claude Code로 자동 실행할 때는 아래 명령 중 하나만 실행한다. 실행기는 해당 단계 묶음의 남은 작업을 순서대로 수행하고 codex/브랜치에 커밋한다. 기본으로 원격에 푸시하지 않는다.
-3. 상대 도구는 [리뷰 기준](.claude/commands/review.md)으로 변경을 검토한다. 교대할 때 브랜치, 커밋, 마지막 통과 명령, 미해결 사항을 남긴다. 판단이 다르면 테스트와 기획안의 인수 조건을 기준으로 조정한다.
+Run `npm run setup:skills` if you need local design and security skills for Codex or Antigravity. Claude reads `.claude/skills` directly. Configure authentication and memory hooks locally. Check the [review guide](.claude/commands/review.md) before handing off changes.
 
-~~~sh
+Start a phase from a clean worktree using one of the commands below. Coordinate across worktrees first. The local `.harness.lock` only protects one directory. Check the recorded process before recovering a stale lock.
+
+```sh
 python scripts/execute.py 01-foundation --agent codex
-# 또는
+# Alternatively, use Claude as the phase runner.
 python scripts/execute.py 01-foundation --agent claude
-~~~
+```
 
-실행기는 깨끗한 작업 폴더에서만 시작한다. .harness.lock은 같은 폴더의 두 실행기를 차단한다. 직접 편집이나 별도 클론에는 적용되지 않는다. 비정상 종료 시 기록된 PID가 종료됐는지 먼저 확인한다. Claude CLI는 PATH를 우선 사용하고 Windows에서는 VS Code 공식 확장의 실행 파일도 찾는다.
+The postinstall script applies pinned dependency fixes to the Forge CLI. Review those pins when upgrading the CLI. See the [Codegeist checklist](docs/CODEGEIST.md) for submission requirements.
 
-## 검증 범위
-
-[Forge 개발 사이트 검증](docs/FORGE_SETUP.md)에서 앱 등록과 설치 절차를 확인한다. 매니페스트의 앱 ID는 등록 전 자리표시자다. 통합 검사에는 로컬 Chrome과 `npm run test:track-a`를 사용한다. 로컬 Chrome이 있으면 `npm run test:surfaces`로 모의 Bridge와 가짜 Jira를 사용해 네 화면과 접근권 변경을 확인할 수 있다.
-
-npm run check는 Forge 도구 버전 고정 확인, TypeScript 타입 검사와 빌드, 프로젝트 설정과 명세·개발 계획 정합성 테스트, 하네스 회귀 테스트를 실행한다. Forge CLI 16.2.0의 자체 shrinkwrap이 두 패키지의 구버전을 다시 설치하므로 postinstall에서 lockfile로 검증된 최상위 패치 버전을 해당 CLI 내부에 반영한다. npm audit에는 이전 버전이 계속 표시될 수 있다. CLI 업데이트 시 고정 필요성을 재검토한다.
-
-현재 실제 Jira 사이트 연결, Forge 앱 등록·배포 및 유료 모델 호출은 포함하지 않는다. 첫 통합은 실제 Forge 사이트의 전역·프로젝트·이슈 3개 진입점에서 Jira 읽기와 팀 위임을 검증한다. 전체 회귀에는 프로젝트 설정 전용 진입점과 승인된 Jira 변경도 포함한다.
+</details>
