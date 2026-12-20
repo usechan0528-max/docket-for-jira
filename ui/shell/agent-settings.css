@@ -1,0 +1,162 @@
+.docket:has(> .agent-settings) { max-width: 56rem; }
+.docket .agent-settings {
+  container: settings / inline-size;
+  --row-space: var(--ds-space-075, 6px);
+  --section-space: var(--ds-space-250, 20px);
+  --field-space: var(--ds-space-150, 12px);
+  font-size: 14px;
+  line-height: 20px;
+}
+.docket .agent-settings > section,
+.agent-settings .analysis-summary,
+.agent-settings .analysis-progress,
+.agent-settings .analysis-rules [aria-label="Rule preview"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--field-space);
+  align-content: start;
+}
+.agent-settings > section + section {
+  margin-block-start: var(--section-space);
+  padding-block-start: var(--section-space);
+  border-block-start: 1px solid var(--line);
+}
+.docket .agent-settings h3 { font-size: 16px; line-height: 24px; }
+.agent-settings .analysis-progress { gap: var(--gap); font-size: 16px; line-height: 24px; font-variant-numeric: tabular-nums; }
+.agent-settings .analysis-progress progress {
+  appearance: none;
+  border: none;
+  width: 100%;
+  height: var(--row-space);
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--ds-background-neutral, #091e420f);
+  accent-color: var(--accent);
+}
+.agent-settings progress::-webkit-progress-bar { background: transparent; }
+.agent-settings progress::-webkit-progress-value { background: var(--ds-background-brand-bold, #0c66e4); }
+.agent-settings progress::-moz-progress-bar { background: var(--ds-background-brand-bold, #0c66e4); }
+.agent-settings .analysis-summary ul { list-style: none; padding: 0; margin: 0; }
+.agent-settings .analysis-summary li {
+  border-inline-start: 3px solid var(--ds-border-information, #579dff);
+  padding-inline-start: var(--gap);
+}
+.agent-settings .analysis-summary li + li { margin-top: var(--gap); }
+.agent-settings [data-reason="check_failed"] { color: var(--ds-text-danger, #ae2e24); }
+.agent-settings .analysis-summary :is([data-reason="paused"],[data-reason="limit_reached"]) {
+  border-color: var(--ds-border-warning, #e2b203);
+}
+.agent-settings .analysis-summary [data-reason="check_failed"] { border-color: var(--ds-border-danger, #f87462); }
+.agent-settings .analysis-time,
+.agent-settings .analysis-heading > span,
+.agent-settings #docket-reviewers-hint,
+.agent-settings .analysis-rules p:not([role]) {
+  font-size: 13px;
+  color: var(--muted);
+}
+.agent-settings .analysis-time time { display: block; color: var(--ds-text, #172b4d); font-variant-numeric: tabular-nums; }
+.agent-settings table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.agent-settings table caption { text-align: start; font-weight: 600; padding-bottom: var(--gap); }
+.agent-settings th, .agent-settings td {
+  padding: var(--row-space) var(--gap);
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+  vertical-align: middle;
+  font-weight: 400;
+}
+.agent-settings thead th {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--ds-background-neutral, #091e420f);
+}
+.agent-settings .analysis-counts caption,
+.agent-settings [aria-label="Tracked issues"] caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.agent-settings .analysis-counts th:first-child { padding-inline-end: var(--inset); }
+.agent-settings .analysis-counts tr > :last-child {
+  text-align: end;
+  white-space: nowrap;
+  width: 5rem;
+  padding-inline-start: var(--field-space);
+}
+.analysis-counts tr[data-active="false"] { color: var(--muted); }
+.analysis-counts tr[data-active="true"] > * { font-weight: 600; }
+.analysis-counts tr[data-active="true"] {
+  background: var(--selected);
+  color: var(--accent);
+}
+.analysis-counts [data-active="true"][data-state="current"] {
+  background: var(--ds-background-success, #dcfff1);
+  color: var(--ds-text-success, #216e4e);
+}
+.analysis-counts [data-active="true"]:is([data-state="held"],[data-state="stale"]) {
+  background: var(--ds-background-warning, #fff7d6);
+  color: var(--ds-text-warning, #974f0c);
+}
+.analysis-counts [data-active="true"][data-state="failed"] {
+  background: var(--ds-background-danger, #ffeceb);
+  color: var(--ds-text-danger, #ae2e24);
+}
+.analysis-counts [data-active="true"][data-state="excluded"] {
+  background: var(--ds-background-neutral, #091e420f);
+  color: inherit;
+}
+.agent-settings .analysis-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--gap); }
+.agent-settings .analysis-heading .analysis-mode {
+  border-radius: var(--ds-radius-small, 4px);
+  padding-inline: var(--row-space);
+  background: var(--ds-background-neutral, #091e420f);
+  font-weight: 600;
+}
+.agent-settings .analysis-heading .analysis-mode[data-enabled="true"] {
+  background: var(--ds-background-success, #dcfff1);
+  color: var(--ds-text-success, #216e4e);
+}
+.analysis-operation::first-letter { text-transform: uppercase; }
+.docket .agent-settings .analysis-scope {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  margin-block-start: var(--gap);
+}
+.agent-settings .analysis-scope > :is(.analysis-reviewers,button,#docket-reviewers-hint) { grid-column: 1 / -1; }
+.agent-settings .analysis-scope input { width: 100%; }
+.agent-settings #docket-reviewers-hint { margin-block-start: calc(-1 * var(--row-space)); }
+.agent-settings .analysis-rules label { margin: 0; }
+.agent-settings .analysis-rules :is(input:not([type="checkbox"]),textarea) {
+  display: block;
+  margin-top: var(--row-space);
+  font-size: 14px;
+  font-weight: 400;
+}
+.agent-settings .analysis-rules .docket-tools > div { display: grid; flex-basis: 100%; gap: var(--gap); }
+.agent-settings .analysis-rules [aria-label="Rule preview"] {
+  border-inline-start: 3px solid var(--accent);
+  padding-inline-start: var(--inset);
+}
+.agent-settings blockquote { margin: 0; white-space: pre-wrap; }
+@container settings (min-width: 36rem) {
+  .docket .agent-settings .analysis-scope { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@container settings (min-width: 44rem) {
+  .docket .agent-settings .analysis-status:has(table) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: var(--ds-space-400, 32px);
+    align-items: start;
+  }
+}
+@container settings (max-width: 25rem) {
+  .docket .agent-settings .docket-tools > button, .agent-settings .analysis-scope button { width: 100%; }
+  .agent-settings .analysis-counts tr > :last-child { width: auto; }
+}

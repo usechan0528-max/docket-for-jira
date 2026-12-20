@@ -1,0 +1,117 @@
+modules:
+  jira:globalPage:
+    - key: docket-global
+      title: Docket
+      resource: shell
+      resolver:
+        function: resolve-global
+  jira:projectPage:
+    - key: docket-project
+      title: Docket
+      resource: shell
+      resolver:
+        function: resolve-project
+  jira:projectSettingsPage:
+    - key: docket-settings
+      title: Docket
+      resource: shell
+      resolver:
+        function: resolve-settings
+  jira:issuePanel:
+    - key: docket-issue
+      title: Completion Check
+      icon: resource:shell;icon.svg
+      resource: shell
+      resolver:
+        function: resolve-issue
+  jira:issueContext:
+    - key: docket-issue-context
+      title: Docket
+      label: Completion Check
+      resource: shell
+      resolver:
+        function: resolve-issue
+  sql:
+    - key: docket-sql
+      engine: mysql
+  trigger:
+    - key: initialize-storage
+      function: migrate-storage
+      events:
+        - avi:forge:installed:app
+        - avi:forge:upgraded:app
+    - key: jira-project-events
+      function: project-event
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+        - avi:jira:deleted:issue
+        - avi:jira:commented:issue
+        - avi:jira:deleted:comment
+  scheduledTrigger:
+    - key: project-reconcile
+      function: project-sync
+      interval: hour
+    - key: scheduled-messages
+      function: deliver-messages
+      interval: fiveMinute
+    - key: migration-hourly
+      function: migrate-storage
+      interval: hour
+  consumer:
+    - key: project-worker
+      queue: docket-projects
+      function: process-project
+    - key: messenger-worker
+      queue: docket-workflows
+      function: process-workflow
+    - key: release-review-worker
+      queue: docket-reviews
+      function: process-review
+    - key: run-worker
+      queue: docket-runs
+      function: process-run
+  function:
+    - key: process-workflow
+      handler: workflow.consume
+      timeoutSeconds: 180
+    - key: process-review
+      handler: review.consume
+      timeoutSeconds: 180
+    - key: process-project
+      handler: analysis.consume
+      timeoutSeconds: 120
+    - key: project-event
+      handler: analysis.intake
+    - key: project-sync
+      handler: analysis.reconcile
+    - key: deliver-messages
+      handler: delivery.tick
+    - key: process-run
+      handler: consumer.consume
+    - key: migrate-storage
+      handler: database.migrate
+    - key: resolve-global
+      handler: index.global
+    - key: resolve-project
+      handler: index.project
+    - key: resolve-settings
+      handler: index.settings
+    - key: resolve-issue
+      handler: index.issue
+resources:
+  - key: shell
+    path: ui/dist
+permissions:
+  external:
+    fetch:
+      backend:
+        - address: https://api.anthropic.com
+  scopes:
+    read:jira-work:
+      allowImpersonation: true
+    storage:app: {}
+app:
+  id: ari:cloud:ecosystem::app/60fb820c-42f0-4d80-81e2-486a7f08744f
+  runtime:
+    name: nodejs26.x

@@ -1,0 +1,71 @@
+.docket[data-density="compact"] {
+  --gap: var(--ds-space-050, 4px);
+  --inset: var(--ds-space-100, 8px);
+}
+
+.docket-ai {
+  color: var(--ds-text-discovery, #5e4db2);
+  background: var(--ds-background-discovery, #f3f0ff);
+  font: var(--ds-font-body-small, 12px/16px sans-serif);
+  padding: 0 var(--ds-space-050, 4px);
+  border-radius: var(--ds-radius-small, 4px);
+}
+
+.docket-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.docket-list > li {
+  padding-block: var(--gap);
+}
+
+.docket-list > li + li {
+  border-top: 1px solid var(--ds-border, #dcdfe4);
+}
+
+.docket .docket-note, .docket-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gap);
+}
+
+.docket-error {
+  color: var(--ds-text-danger, #ae2e24);
+}
+
+.docket dialog {
+  padding: var(--inset);
+  max-width: min(28rem, calc(100% - 2 * var(--inset)));
+  max-height: calc(100% - 2 * var(--inset));
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--ds-radius-large, 8px);
+  background: var(--ds-surface-overlay, white);
+  color: inherit;
+  box-shadow: var(--ds-shadow-overlay, 0 4px 12px #091e4233);
+}
+
+.docket dialog::backdrop {
+  background: var(--ds-blanket, #091e427d);
+}
+
+.docket dialog h2 {
+  margin-block-end: var(--inset);
+}
+
+.docket dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--gap);
+  margin-block-start: var(--inset);
+}
+
+.docket-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  flex-wrap: wrap;
+}
