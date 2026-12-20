@@ -422,11 +422,17 @@ export class ProjectReviewService {
       ...this.reviewerRows.map((row, i) => ({ ...row, seq: 1_000_000 + i }))
         .filter(row => this.options.runtime.isShown(row.issueId))
     ];
+    const tracked = all.filter(row => requests.get(row.issueId)?.has(row.requestId));
+    // One access check per issue, a few at a time, so a busy project stays inside the read deadline.
+    const issueIds = [...new Set(tracked.map(row => row.issueId))];
     const readable = new Map<string, boolean>();
+    for (let offset = 0; offset < issueIds.length; offset += 5) {
+      const batch = issueIds.slice(offset, offset + 5);
+      const grants = await Promise.all(batch.map(id => this.options.access.canReadIssue(viewer, id)));
+      batch.forEach((id, i) => readable.set(id, grants[i]!));
+    }
     const visible: ActivityItem[] = [];
-    for (const row of all) {
-      if (!requests.get(row.issueId)?.has(row.requestId)) continue;
-      if (!readable.has(row.issueId)) readable.set(row.issueId, await this.options.access.canReadIssue(viewer, row.issueId));
+    for (const row of tracked) {
       if (!readable.get(row.issueId)) continue;
       const label = named.get(row.issueId);
       const deliverable = label?.text.get(row.requestId);

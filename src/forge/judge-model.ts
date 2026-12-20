@@ -6,7 +6,7 @@ import type {ProjectJiraPort} from "./project/types";
 import type {RuntimeSettings} from "./project/runtime";
 import {decodeClaude} from "./anthropic";
 import {providers,reserve,type Provider} from "./judging";
-import {extractShared} from "./shared-evidence";
+import {EXTRACTION_RULES,extractShared} from "./shared-evidence";
 import {intentBudget} from "./sol";
 import {complete,selection} from "./sol-transport";
 import {sendResponses} from "./trial-send";
@@ -21,7 +21,7 @@ export function judgeModel(id:Provider,scope:{installationId:string;cloudId:stri
   const stop=(code:string):never=>{reason??=code;throw Error("NOT_AVAILABLE");};
   const available=()=>providers(getAppContext().environmentType).includes(id);
   // Keep cached assessments from other reasoning levels separate.
-  const interpreter:Interpreter={role:"reviewer",modelVersion:(id==="openai"?selection.model:claude)+":"+effort,
+  const interpreter:Interpreter={role:"reviewer",modelVersion:(id==="openai"?selection.model:claude)+":"+effort+":"+EXTRACTION_RULES,
     async interpret(input){
       async function fresh(){
         const issue=await jira.getIssue(scope.issueId);

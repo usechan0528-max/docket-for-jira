@@ -42,6 +42,15 @@ test('opening one issue checks access to that issue only', async () => {
   assert.deepEqual([...new Set(checked)], ['PAY-142']);
 });
 
+// D-12: Agent Activity timed out on a project of 18 issues because it checked access one issue at a time.
+test('agent activity checks each issue once and concurrently', async () => {
+  const { service, checked, peak } = await world();
+  const page = await service.activity(MINA);
+  assert.ok(page.items.length > 0);
+  assert.equal(checked.length, new Set(checked).size, 'an issue was checked twice');
+  assert.ok(peak() > 1, 'access checks ran one at a time');
+});
+
 test('list views check stored issues concurrently and keep their order', async () => {
   const { service, checked, peak } = await world();
   const groups = await service.waitingOn(MINA, 'team', { timeZone: KST });

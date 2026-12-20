@@ -3,6 +3,7 @@ import {expect,test,vi,afterEach} from "vitest";
 import {RevisionStore,schema} from "../src/forge/storage";
 import {debit,empty,prices,providers,reserve,handle} from "../src/forge/judging";
 import {judgeModel} from "../src/forge/judge-model";
+import {EXTRACTION_RULES} from "../src/forge/shared-evidence";
 import {modelSources,shareableSources} from "../src/domain/requests";
 import {ProjectRecords,PROJECT_RESOURCES} from "../src/forge/hosts/project";
 vi.mock("@forge/api",()=>({getAppContext:()=>({environmentType:"PRODUCTION"}),fetch:(...args:any[])=>globalThis.fetch(...args as [string,RequestInit])}));
@@ -57,7 +58,10 @@ test.each(["openai","claude"] as const)("%s accepts only fresh shared evidence a
       {model:"claude-opus-5-5",type:"message",role:"assistant",stop_reason:"end_turn",usage,content:[{type:"text",text}]});
   });
   await expect(model().interpreter.interpret(input)).resolves.toEqual({candidates:[],claims:[]});
-  expect(model().interpreter.modelVersion).toBe((id==="openai"?"gpt-6.2-sol":"claude-opus-5-5")+":medium");
+  // The extraction rules revision is part of the identity, so a rules fix is never answered from
+  // an interpretation stored under older rules (judge install verification D-11).
+  expect(model().interpreter.modelVersion).toBe((id==="openai"?"gpt-6.2-sol":"claude-opus-5-5")+":medium:"+EXTRACTION_RULES);
+  expect(EXTRACTION_RULES).toMatch(/^r[2-9]\d*$/);
   revoked=true;
   await expect(model().interpreter.interpret(input)).rejects.toThrow();
   expect(sent).toBe(1);
