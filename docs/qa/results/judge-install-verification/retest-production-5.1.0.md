@@ -46,6 +46,23 @@
 - 실제: 10초 뒤 "Docket took too long to respond. Try again."
 - 원인(추정): `activity()`가 이슈별 권한 확인을 순서대로 한다. D-02에서 병렬화한 `visibleAssessments`와 달리 이 경로는 그대로다. Overview의 Agent Activity 위젯은 같은 호출을 25초 제한으로 읽어 표시된다.
 
+## 5.2.0 후속 재검증 (2026-12-20 07:04Z 배포)
+
+- 소스: `codex/fix-judge-stale-cache` `2ac5c03` (`main` `313322e` + D-11, D-12 수정). 배포 시점에 `main`에는 병합되지 않았다.
+- 패키지 구성과 주 버전(5)은 5.1.0과 같다. 환경변수·예산·심사 설정은 바꾸지 않았다.
+- 배포 전 `lint`, `build`, `test`, `harness:test` 통과. `forge-pins --check`는 실행하지 않았다.
+
+| ID | 수정 | 실제 | 결과 |
+| --- | --- | --- | --- |
+| D-11 | 판정 모델 식별자에 추출 규칙 버전(`r2`)을 넣어 옛 해석을 재사용하지 않는다 | KAN-3: 실행 전 `1/1 fulfilled`(저장된 옛 결과) → OpenAI 재실행 뒤 `0/1 fulfilled · 1 waiting`, 사유 "Reply acknowledges the request but does not complete it" | PASS |
+| D-12 | Agent Activity의 권한 확인을 이슈당 한 번, 5개씩 동시에 한다 | DJV Agent Activity가 12초 안에 목록 표시(`requested · DJV-18 · Approve the deployment`, `Rules v1 · Result v1`) | PASS |
+
+수정 전에 저장된 결과는 다시 분석하기 전까지 화면에 그대로 남는다. 자동으로 다시 분석하지는 않는다.
+
+### 권한 검증 (BLOCKED 유지)
+
+테스트 사이트의 사람 계정은 관리자 하나뿐이고, 연결된 브라우저도 그 계정으로만 로그인돼 있다. 두 번째 계정을 사이트에 초대하고 그 계정으로 로그인하는 일은 계정 소유자만 할 수 있어 실행하지 못했다.
+
 ## 예산
 
 이번 재검증의 예약액은 OpenAI 3–4회, Claude 2회로 약 US$0.29–0.34다(KAN-3 재실행이 캐시를 써서 예약됐는지는 화면으로 알 수 없다). 사이트 누적은 약 US$2.7–2.8 / US$3으로 추정한다. 실제 청구액은 확인할 수 없다.
